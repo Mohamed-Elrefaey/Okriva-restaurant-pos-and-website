@@ -1,0 +1,37 @@
+{
+  "type": "DELIVERY",
+  "customerPhone": "01012345678",
+  "customerName": "محمد أحمد",
+  "areaId": "cmoz2f4em0009lch4k5f6h4de",
+  "deliveryAddress": "المعادي - شارع 9",
+  "deliveryFee": 15,
+  "tax": 0,
+  "paymentMethod": "CASH",
+  "isPaid": false,
+  "subtotal": 270,
+  "total": 285,
+  "discount": 0,
+  "source": "POS",
+  "createdById": "cmoz2f4er000dlch4jqocd78b",
+  "items": [
+    {
+      "productId": "cmoz2j6gc000llch4j8fkku12",
+      "productName": "بيتزا مارجريتا",
+      "sizeId": "cmoz2j6gc000nlch4s65lqgeq",
+      "sizeName": "Medium",
+      "sizePrice": 120,
+      "quantity": 2,
+      "unitPrice": 120,
+      "totalPrice": 240,
+      "extras": [
+        {
+          "extraId": "cmoz2i72r000flch4ff604aeq",
+          "extraName": "جبنة إضافية",
+          "quantity": 1,
+          "unitPrice": 15,
+          "totalPrice": 15
+        }
+      ]
+    }
+  ]
+}

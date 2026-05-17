@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__plugin_prisma_Prisma-Local__migrate-dev",
+      "Bash(node -e \"const p = require\\('@prisma/client'\\); console.log\\(require\\('./node_modules/prisma/package.json'\\).version\\)\")",
+      "Bash(node node_modules\\\\prisma\\\\bin.js migrate dev --name \"add_version_sync_metadata\" --skip-generate)",
+      "Bash(npx --no-install prisma migrate dev --name \"add_version_sync_metadata\")",
+      "PowerShell(cd \"D:\\\\pos resturant\\\\backend\"; $env:PRISMA_MIGRATE_SKIP_GENERATE = \"true\"; npx prisma migrate dev --name \"add_version_sync_metadata\" 2>&1)",
+      "Bash(node -e 'const {PrismaClient}=require\\('\\\\''@prisma/client'\\\\''\\);const p=new PrismaClient\\(\\);p.syncMetadata.count\\(\\).then\\(n=>console.log\\('\\\\''SyncMetadata table OK, rows:'\\\\'',n\\)\\).catch\\(e=>console.error\\(e\\)\\).finally\\(\\(\\)=>p.$disconnect\\(\\)\\)')",
+      "Bash(node -e 'const {PrismaClient}=require\\('\\\\''@prisma/client'\\\\''\\);const p=new PrismaClient\\(\\);p.product.findFirst\\({select:{id:true,version:true}}\\).then\\(r=>console.log\\('\\\\''Product.version field OK:'\\\\'',r\\)\\).catch\\(e=>console.error\\(e\\)\\).finally\\(\\(\\)=>p.$disconnect\\(\\)\\)')",
+      "Bash(node -e 'const {PrismaClient}=require\\('\\\\''@prisma/client'\\\\''\\);const p=new PrismaClient\\(\\);p.order.findFirst\\({select:{id:true,version:true}}\\).then\\(r=>console.log\\('\\\\''Order.version field OK:'\\\\'',r\\)\\).catch\\(e=>console.error\\(e\\)\\).finally\\(\\(\\)=>p.$disconnect\\(\\)\\)')",
+      "Bash(npx tsc *)",
+      "Bash(Get-ChildItem \"D:\\\\pos resturant\\\\restaurant_system\\\\lib\" -Recurse -Name)",
+      "PowerShell($bytes = [System.IO.File]::ReadAllBytes\\(\"D:\\\\pos resturant\\\\restaurant_system\\\\lib\\\\main.dart\"\\); \"Size: $\\($bytes.Length\\) bytes\"; [System.Text.Encoding]::UTF8.GetString\\($bytes\\) | Select-String \".\" | Select-Object -First 5)",
+      "PowerShell([System.IO.File]::ReadAllText\\(\"D:\\\\pos resturant\\\\restaurant_system\\\\lib\\\\main.dart\", [System.Text.UTF8Encoding]::new\\($false\\)\\) | Select-String -Pattern \"ProxyProvider|SettingsProvider|ProductsProvider\" -AllMatches | ForEach-Object { $_.Line })",
+      "Bash(cmd.exe /c \"cd /d \\\\\"D:\\\\pos resturant\\\\restaurant_system\\\\\" && flutter clean\")",
+      "Bash(cmd.exe /c \"rd /s /q \\\\\"D:\\\\pos resturant\\\\restaurant_system\\\\build\\\\windows\\\\\"\")",
+      "Bash(echo \"exit: $?\")",
+      "Bash(npx prisma *)",
+      "Bash(timeout 8 npx ts-node src/index.ts)",
+      "Bash(Start-Process -NoNewWindow npx -ArgumentList \"ts-node src/index.ts\")",
+      "Bash(Start-Sleep -Seconds 3)",
+      "Bash(curl -s -X POST http://localhost:4000/api/dev/restaurants -H \"Content-Type: application/json\" -d '{\\\\\"name\\\\\":\\\\\"QuickServe\\\\\",\\\\\"nameAr\\\\\":\\\\\"كويك سيرف\\\\\",\\\\\"adminPin\\\\\":\\\\\"1111\\\\\",\\\\\"cashierPin\\\\\":\\\\\"2222\\\\\",\\\\\"branchName\\\\\":\\\\\"Main Branch\\\\\",\\\\\"branchNameAr\\\\\":\\\\\"الفرع الرئيسي\\\\\"}')",
+      "PowerShell(Start-Process -FilePath \"npx\" -ArgumentList \"ts-node\", \"src/index.ts\" -WorkingDirectory \"D:\\\\pos resturant\\\\backend\" -WindowStyle Hidden)",
+      "PowerShell(Invoke-RestMethod -Uri \"http://localhost:4000/api/dev/restaurants\" -Method POST -ContentType \"application/json\" -Body '{\"name\":\"QuickServe\",\"nameAr\":\"???? ????\",\"adminPin\":\"1111\",\"cashierPin\":\"2222\",\"branchName\":\"Main Branch\",\"branchNameAr\":\"????? ???????\"}')",
+      "Bash(Get-ChildItem -Path \"D:\\\\pos resturant\\\\restaurant_system\\\\lib\" -Recurse -File)",
+      "Bash(Select-Object -ExpandProperty FullName)",
+      "Bash(Get-ChildItem -Path \"D:\\\\pos resturant\" -Directory)",
+      "Bash(Select-Object Name)",
+      "Bash(flutter analyze *)",
+      "Bash(flutter build *)"
+    ]
+  }
+}

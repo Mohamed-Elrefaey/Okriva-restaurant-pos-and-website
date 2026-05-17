@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.local
+*.db
+*.db-journal
+.git
+.gitignore
+README.md
+_check.js
+.tsbuildinfo

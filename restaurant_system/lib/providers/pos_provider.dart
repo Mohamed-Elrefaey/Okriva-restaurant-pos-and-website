@@ -1,0 +1,254 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
+import 'package:quickserve_shared/providers/products_provider.dart';
+import 'package:quickserve_shared/providers/orders_provider.dart';
+import 'package:quickserve_shared/models/area_model.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
+import '../services/pos_local_storage.dart';
+import '../services/pos_socket_service.dart';
+import '../services/restaurant_api_service.dart';
+import '../services/socket_service.dart';
+
+class PosProvider extends ChangeNotifier {
+  final RestaurantApiService _apiService;
+  final PosSocketService socketService = PosSocketService();
+  final Uuid _uuid = const Uuid();
+
+  ProductsProvider? _productsProvider;
+  OrdersProvider? _ordersProvider;
+
+  List<Area> _areas = [];
+  bool _isLoading = true;
+  bool _isOnline = true;
+  String? _error;
+  bool _socketConnected = false;
+  int _webOrdersBadge = 0;
+  int _unpaidOrdersBadge = 0;
+  bool _isAcceptingWebOrders = true;
+  bool _isToggling = false;
+
+  PosProvider(this._apiService);
+
+  List<Area> get areas => _areas;
+  bool get isLoading => _isLoading;
+  bool get isOnline => _isOnline;
+  String? get error => _error;
+  bool get socketConnected => _socketConnected;
+  int get webOrdersBadge => _webOrdersBadge;
+  int get unpaidOrdersBadge => _unpaidOrdersBadge;
+  bool get isAcceptingWebOrders => _isAcceptingWebOrders;
+  bool get showWebOrdersPanel => _isAcceptingWebOrders;
+  bool get isToggling => _isToggling;
+
+  /// Expose SocketService's connection status for UI indicators
+  Stream<bool> get socketConnectionStatus => SocketService.connectionStatus;
+
+  Future<void> init(
+    ProductsProvider productsProvider,
+    OrdersProvider ordersProvider,
+  ) async {
+    _productsProvider = productsProvider;
+    _ordersProvider = ordersProvider;
+    await PosLocalStorage.init();
+    await loadData();
+  }
+
+  Future<void> loadData({String? restaurantId}) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      if (_productsProvider != null) {
+        await _productsProvider!.loadData(restaurantId: restaurantId);
+      }
+
+      // Load areas from local DB first (offline-first)
+      if (restaurantId != null && restaurantId.isNotEmpty) {
+        final localAreas = await OfflineDatabaseService.getAreas(restaurantId);
+        _areas = localAreas.map((a) => Area.fromJson({
+          'id': a['id'],
+          'name': a['name'],
+          'nameAr': a['name_ar'],
+          'deliveryFee': a['delivery_fee'],
+          'minOrder': a['min_order'],
+          'estimatedTime': a['estimated_time'],
+          'isActive': a['is_active'] == 1,
+          'createdAt': DateTime.now().toIso8601String(),
+          'updatedAt': DateTime.now().toIso8601String(),
+        })).toList();
+      } else {
+        _areas = await PosLocalStorage.getAreas();
+      }
+
+      if (_areas.isEmpty) {
+        await syncFromServer();
+      }
+    } catch (e) {
+      _error = e.toString();
+    }
+    _isLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> loadWebOrdersStatus() async {
+    try {
+      final status = await _apiService.getWebOrdersStatus();
+      _isAcceptingWebOrders = status.acceptingWebOrders;
+      print('📡 Web orders status loaded: ${_isAcceptingWebOrders ? "مفعل" : "متوقف"}');
+    } catch (e) {
+      print('Error loading web orders status: $e');
+      _isAcceptingWebOrders = true;
+    }
+    notifyListeners();
+  }
+
+  void updateWebOrdersStatus(bool accepting) {
+    _isAcceptingWebOrders = accepting;
+    notifyListeners();
+    print('📡 Web orders status updated: ${accepting ? "مفعل" : "متوقف"}');
+  }
+
+  Future<bool> toggleWebOrders(bool newValue) async {
+    if (_isToggling) return false;
+
+    _isToggling = true;
+    notifyListeners();
+
+    try {
+      final result = await _apiService.toggleWebOrders(newValue);
+
+      if (result.success) {
+        _isAcceptingWebOrders = result.acceptingWebOrders;
+        print('✅ Web orders toggled to: ${result.acceptingWebOrders ? "مفعل" : "متوقف"}');
+        _isToggling = false;
+        notifyListeners();
+        return true;
+      }
+
+      _isToggling = false;
+      notifyListeners();
+      return false;
+
+    } catch (e) {
+      print('Toggle web orders error: $e');
+      _isToggling = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> syncFromServer() async {
+    try {
+      _areas = await _apiService.getAreas();
+      await PosLocalStorage.saveAreas(_areas);
+      _isOnline = true;
+    } catch (e) {
+      _isOnline = false;
+      _error = 'Offline mode - using cached data';
+    }
+    notifyListeners();
+  }
+
+  void connectSocket(String restaurantId) {
+    final token = _apiService.token ?? '';
+    if (token.isNotEmpty) {
+      SocketService.connect(restaurantId, token, type: 'pos');
+      SocketService.onNewOrder((data) => _handleWebOrderNew(data));
+      SocketService.onOrderStatus((data) => _handleOrderStatusUpdate(data));
+      SocketService.onWebOrdersStatus((data) {
+        final isAccepting = data['acceptingWebOrders'] == true;
+        updateWebOrdersStatus(isAccepting);
+      });
+    }
+
+    socketService.connect(
+      deviceId: _uuid.v4(),
+      restaurantId: restaurantId,
+      token: token,
+      onNewOrder: _handleNewOrder,
+      onOrderStatusUpdate: _handleOrderStatusUpdate,
+      onConnected: () {
+        _socketConnected = true;
+        _isOnline = true;
+        _ordersProvider?.loadWebOrders();
+        _ordersProvider?.loadOrders();
+        notifyListeners();
+      },
+      onDisconnected: () {
+        _socketConnected = false;
+        _isOnline = false;
+        notifyListeners();
+      },
+      onOrderPaid: _handleOrderPaid,
+      onWebOrderNew: _handleWebOrderNew,
+      onWebOrderAccepted: _handleWebOrderAccepted,
+      onWebOrderRejected: _handleWebOrderRejected,
+    );
+  }
+
+  void _handleOrderPaid(Map<String, dynamic> data) {
+    _ordersProvider?.loadOrders();
+    _ordersProvider?.loadWebOrders();
+    notifyListeners();
+  }
+
+  void _handleNewOrder(Map<String, dynamic> data) {
+    _ordersProvider?.loadWebOrders();
+    _ordersProvider?.loadOrders();
+    notifyListeners();
+  }
+
+  void _handleOrderStatusUpdate(Map<String, dynamic> data) {
+    _ordersProvider?.loadWebOrders();
+    _ordersProvider?.loadOrders();
+    notifyListeners();
+  }
+
+  void _handleWebOrderNew(Map<String, dynamic> data) {
+    _ordersProvider?.loadWebOrders();
+    _ordersProvider?.loadOrders();
+    notifyListeners();
+  }
+
+  void _handleWebOrderAccepted(Map<String, dynamic> data) {
+    _ordersProvider?.loadWebOrders();
+    _ordersProvider?.loadOrders();
+    notifyListeners();
+  }
+
+  void _handleWebOrderRejected(Map<String, dynamic> data) {
+    _ordersProvider?.loadWebOrders();
+    _ordersProvider?.loadOrders();
+    notifyListeners();
+  }
+
+  Area? getArea(String id) {
+    try {
+      return _areas.firstWhere((a) => a.id == id);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  void setOnlineStatus(bool status) {
+    _isOnline = status;
+    notifyListeners();
+  }
+
+  void updateWebOrdersBadge(int count) {
+    _webOrdersBadge = count;
+    notifyListeners();
+  }
+
+  void updateUnpaidOrdersBadge(int count) {
+    _unpaidOrdersBadge = count;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    socketService.disconnect();
+    super.dispose();
+  }
+}

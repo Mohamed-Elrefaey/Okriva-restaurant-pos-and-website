@@ -1,0 +1,557 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:quickserve_shared/models/web_order_model.dart';
+import 'package:restaurant_system/services/print_service.dart';
+import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/socket_service.dart';
+
+class WebOrdersPanel extends StatefulWidget {
+  const WebOrdersPanel({super.key});
+
+  @override
+  State<WebOrdersPanel> createState() => _WebOrdersPanelState();
+}
+
+class _WebOrdersPanelState extends State<WebOrdersPanel> {
+  List<WebOrder> _webOrders = [];
+  bool _isLoading = true;
+  Timer? _pollingTimer;
+  bool _isMounted = false;
+  void Function(Map<String, dynamic>)? _onNewOrderHandler;
+  void Function(Map<String, dynamic>)? _onAcceptedHandler;
+  void Function(Map<String, dynamic>)? _onRejectedHandler;
+  void Function(Map<String, dynamic>)? _onCancelledHandler;
+  void Function(Map<String, dynamic>)? _onExpiredHandler;
+
+  @override
+  void initState() {
+    super.initState();
+    _isMounted = true;
+    _loadWebOrders();
+    _startPolling();
+    _setupSocketListeners();
+  }
+
+  void _setupSocketListeners() {
+    _onNewOrderHandler = (data) {
+      if (!_isMounted) return;
+      print('📦 New order received, refreshing list');
+      _loadWebOrders();
+    };
+    SocketService.onNewOrder(_onNewOrderHandler!);
+    SocketService.onOrderStatus(_onNewOrderHandler!);
+
+    _onAcceptedHandler = (data) {
+      if (!_isMounted) return;
+      final orderId = data['orderId'] as String?;
+      if (orderId == null) return;
+      print('✅ Order $orderId accepted - removing from panel');
+      setState(() {
+        _webOrders.removeWhere((o) => o.id == orderId);
+      });
+      _showMessage('تم قبول الطلب', Colors.green);
+    };
+    SocketService.onOrderAccepted(_onAcceptedHandler!);
+
+    _onRejectedHandler = (data) {
+      if (!_isMounted) return;
+      final orderId = data['orderId'] as String?;
+      if (orderId == null) return;
+      print('❌ Order $orderId rejected - removing from panel');
+      setState(() {
+        _webOrders.removeWhere((o) => o.id == orderId);
+      });
+      _showMessage('تم رفض الطلب', Colors.orange);
+    };
+    SocketService.onOrderRejected(_onRejectedHandler!);
+
+    _onCancelledHandler = (data) {
+      if (!_isMounted) return;
+      final orderId = data['orderId'] as String?;
+      if (orderId == null) return;
+      print('🚫 Order $orderId cancelled - removing from panel');
+      setState(() {
+        _webOrders.removeWhere((o) => o.id == orderId);
+      });
+      _showMessage('تم إلغاء الطلب', Colors.orange);
+    };
+    SocketService.onOrderCancelledByCustomer(_onCancelledHandler!);
+    SocketService.onOrderCancelled(_onCancelledHandler!);
+
+    _onExpiredHandler = (data) {
+      if (!_isMounted) return;
+      final orderId = data['orderId'] as String?;
+      if (orderId == null) return;
+      print('⏰ Order $orderId expired - removing from panel');
+      setState(() {
+        _webOrders.removeWhere((o) => o.id == orderId);
+      });
+      _showMessage('انتهت مهلة الطلب', Colors.orange);
+    };
+    SocketService.onOrderExpired(_onExpiredHandler!);
+  }
+
+  void _startPolling() {
+    _pollingTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (!_isMounted) {
+        timer.cancel();
+        return;
+      }
+      _loadWebOrders();
+    });
+  }
+
+  Future<void> _loadWebOrders() async {
+    if (!_isMounted) return;
+    try {
+      final api = context.read<RestaurantApiService>();
+      final orders = await api.getPendingWebOrders();
+      if (_isMounted) {
+        setState(() {
+          _webOrders = orders.where((o) => o.isPending).toList();
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      print('Error loading web orders: $e');
+      if (_isMounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _acceptOrder(WebOrder order) async {
+    if (!_isMounted) return;
+    // Optimistic remove from panel — re-added on failure
+    setState(() {
+      _webOrders.removeWhere((o) => o.id == order.id);
+    });
+    try {
+      final api = context.read<RestaurantApiService>();
+      final result = await api.acceptWebOrder(order.id);
+
+      if (result == null) {
+        // Backend returned an error (non-200). Restore order in panel.
+        if (_isMounted) {
+          _loadWebOrders();
+          _showMessage('فشل قبول الطلب — حاول مجدداً', Colors.red);
+        }
+        return;
+      }
+
+      // Print kitchen receipt
+      try {
+        final printService = context.read<PrintService>();
+        await printService.printKitchenReceipt(order);
+      } catch (e) {
+        debugPrint('⚠️ Kitchen print error: $e');
+        if (_isMounted) _showMessage(
+          'تم القبول ولكن فشلت طباعة المطبخ:\n${e.toString().replaceFirst("Exception: ", "")}',
+          Colors.orange,
+        );
+      }
+
+      _showMessage('تم قبول الطلب #${order.orderNumber}', Colors.green);
+    } catch (e) {
+      if (e.toString().contains('already_processed')) {
+        // Another terminal already handled this order — just keep it removed from panel.
+        _showMessage('تمت معالجة الطلب مسبقاً', Colors.orange);
+        return;
+      }
+      print('Error accepting order: $e');
+      if (_isMounted) {
+        _loadWebOrders();
+        _showMessage('فشل قبول الطلب', Colors.red);
+      }
+    }
+  }
+
+  Future<void> _rejectOrder(WebOrder order) async {
+    if (!_isMounted) return;
+
+    final reason = await _showRejectReasonDialog();
+    if (reason == null) return;
+
+    setState(() {
+      _webOrders.removeWhere((o) => o.id == order.id);
+    });
+    try {
+      final api = context.read<RestaurantApiService>();
+      final result = await api.rejectWebOrder(order.id, reason: reason);
+      if (result == null) {
+        if (_isMounted) {
+          _loadWebOrders();
+          _showMessage('فشل رفض الطلب — حاول مجدداً', Colors.red);
+        }
+        return;
+      }
+      _showMessage('تم رفض الطلب #${order.orderNumber}', Colors.orange);
+    } catch (e) {
+      if (e.toString().contains('already_processed')) {
+        _showMessage('تمت معالجة الطلب مسبقاً', Colors.orange);
+        return;
+      }
+      print('Error rejecting order: $e');
+      if (_isMounted) {
+        _loadWebOrders();
+        _showMessage('فشل رفض الطلب', Colors.red);
+      }
+    }
+  }
+
+  Future<String?> _showRejectReasonDialog() async {
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => _RejectReasonDialog(),
+    );
+  }
+
+  void _showMessage(String message, Color color) {
+    if (!_isMounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: color,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _isMounted = false;
+    _pollingTimer?.cancel();
+    if (_onNewOrderHandler != null) {
+      SocketService.removeCallback(_onNewOrderHandler!);
+    }
+    if (_onAcceptedHandler != null) {
+      SocketService.removeCallback(_onAcceptedHandler!);
+    }
+    if (_onRejectedHandler != null) {
+      SocketService.removeCallback(_onRejectedHandler!);
+    }
+    if (_onCancelledHandler != null) {
+      SocketService.removeCallback(_onCancelledHandler!);
+    }
+    if (_onExpiredHandler != null) {
+      SocketService.removeCallback(_onExpiredHandler!);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(right: BorderSide(color: Colors.grey.shade200)),
+      ),
+      child: Column(
+        children: [
+          _buildHeader(),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _webOrders.isEmpty
+                ? _buildEmptyState()
+                : ListView.builder(
+                    padding: const EdgeInsets.all(8),
+                    itemCount: _webOrders.length,
+                    itemBuilder: (context, index) =>
+                        _buildOrderCard(_webOrders[index]),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.language, color: Colors.blue, size: 18),
+          const SizedBox(width: 8),
+          const Text(
+            'طلبات الموقع الإلكتروني',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+          ),
+          const Spacer(),
+          if (_webOrders.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.red,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '${_webOrders.length}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          const SizedBox(width: 8),
+          IconButton(
+            icon: const Icon(Icons.refresh, size: 20),
+            onPressed: _loadWebOrders,
+            tooltip: 'تحديث',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.inbox_outlined, size: 48, color: Colors.grey[400]),
+          const SizedBox(height: 12),
+          Text(
+            'لا توجد طلبات جديدة',
+            style: TextStyle(fontSize: 16, color: Colors.grey[500]),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'سيتم التحديث تلقائياً كل 3 ثوانٍ',
+            style: TextStyle(fontSize: 12, color: Colors.grey[400]),
+          ),
+          const SizedBox(height: 16),
+          TextButton.icon(
+            onPressed: _loadWebOrders,
+            icon: const Icon(Icons.refresh, size: 16),
+            label: const Text('تحديث الآن'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOrderCard(WebOrder order) {
+    final isPending = order.isPending;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isPending
+                ? Colors.orange.withAlpha(76)
+                : Colors.green.withAlpha(76),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '#${order.orderNumber.split('-').last}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: order.orderType == 'DELIVERY'
+                          ? Colors.blue.withAlpha(26)
+                          : Colors.green.withAlpha(26),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      order.orderType == 'DELIVERY' ? 'توصيل' : 'استلام',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: order.orderType == 'DELIVERY'
+                            ? Colors.blue
+                            : Colors.green,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${order.total.toStringAsFixed(0)} ج.م',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: Colors.green,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.person, size: 14, color: Colors.blue),
+                  const SizedBox(width: 4),
+                  Text(
+                    order.customerName,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ],
+              ),
+              if (order.customerPhone.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(Icons.phone, size: 14, color: Colors.green),
+                    const SizedBox(width: 4),
+                    Text(
+                      order.customerPhone,
+                      style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                    ),
+                  ],
+                ),
+              ],
+              if (order.deliveryAddress != null &&
+                  order.deliveryAddress!.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(Icons.location_on, size: 14, color: Colors.red),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        order.deliveryAddress!,
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (order.items.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '${order.items.length} أصناف',
+                  style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (isPending) ...[
+                    OutlinedButton.icon(
+                      onPressed: () => _rejectOrder(order),
+                      icon: const Icon(Icons.close, size: 16),
+                      label: const Text('رفض', style: TextStyle(fontSize: 12)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red,
+                        side: const BorderSide(color: Colors.red),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: () => _acceptOrder(order),
+                      icon: const Icon(Icons.check, size: 16),
+                      label: const Text('قبول', style: TextStyle(fontSize: 12)),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.green,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RejectReasonDialog extends StatefulWidget {
+  @override
+  State<_RejectReasonDialog> createState() => _RejectReasonDialogState();
+}
+
+class _RejectReasonDialogState extends State<_RejectReasonDialog> {
+  static const _predefined = [
+    'المنتج غير متوفر',
+    'الفرع مغلق',
+    'منطقة التوصيل خارج الخدمة',
+    'سبب آخر',
+  ];
+
+  String? _selected;
+  final _otherController = TextEditingController();
+
+  @override
+  void dispose() {
+    _otherController.dispose();
+    super.dispose();
+  }
+
+  String? get _resolvedReason {
+    if (_selected == null) return null;
+    if (_selected == 'سبب آخر') {
+      final text = _otherController.text.trim();
+      return text.isEmpty ? null : text;
+    }
+    return _selected;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('سبب الرفض', textAlign: TextAlign.right),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ..._predefined.map((reason) => RadioListTile<String>(
+                value: reason,
+                groupValue: _selected,
+                title: Text(reason, textAlign: TextAlign.right),
+                onChanged: (v) => setState(() => _selected = v),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+              )),
+          if (_selected == 'سبب آخر') ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _otherController,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'اكتب السبب...',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              maxLines: 2,
+              onChanged: (_) => setState(() {}),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, null),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: _resolvedReason != null
+              ? () => Navigator.pop(context, _resolvedReason)
+              : null,
+          style: FilledButton.styleFrom(backgroundColor: Colors.red),
+          child: const Text('تأكيد الرفض'),
+        ),
+      ],
+    );
+  }
+}

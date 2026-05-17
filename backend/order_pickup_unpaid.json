@@ -1,0 +1,26 @@
+{
+  "type": "PICKUP_UNPAID",
+  "customerPhone": "01123456789",
+  "customerName": "أحمد كاشير",
+  "deliveryFee": 0,
+  "tax": 0,
+  "paymentMethod": "CASH",
+  "isPaid": false,
+  "subtotal": 160,
+  "total": 160,
+  "discount": 0,
+  "source": "POS",
+  "createdById": "cmoz2f4er000dlch4jqocd78b",
+  "items": [
+    {
+      "productId": "cmoz2j6gc000llch4j8fkku12",
+      "productName": "بيتزا مارجريتا",
+      "sizeId": "cmoz2j6gc000olch4yvmybrhu",
+      "sizeName": "Large",
+      "sizePrice": 160,
+      "quantity": 1,
+      "unitPrice": 160,
+      "totalPrice": 160
+    }
+  ]
+}
