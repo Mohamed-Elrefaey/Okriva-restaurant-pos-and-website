@@ -140,12 +140,17 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       }
 
       // Assign a local web order number (WEB-1000 … WEB-2000) for this branch.
+      // branchId must come from the logged-in session, NOT from the web order
+      // payload (order.restaurantId) — they can differ for multi-branch setups
+      // and would cause the order to be saved under the wrong restaurant_id,
+      // making it invisible to every screen that queries by the current branchId.
+      final branchId = context.read<BranchProvider>().currentBranchId
+          ?? context.read<AuthProvider>().currentUser?.branchId
+          ?? context.read<AuthProvider>().currentUser?.restaurantId
+          ?? 'default';
+
       String? webNumber;
       try {
-        final branchId = context.read<BranchProvider>().currentBranchId
-            ?? context.read<AuthProvider>().currentUser?.branchId
-            ?? context.read<AuthProvider>().currentUser?.restaurantId
-            ?? 'default';
         webNumber = await LocalDatabase.getNextWebOrderNumber(branchId);
 
         // Persist to local DB so the orders list shows the web number.
@@ -155,8 +160,8 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         final localId = result.orderId ?? order.id;
         await OfflineDatabaseService.saveOrder({
           'id': localId,
-          'branchId': order.restaurantId,
-          'restaurantId': order.restaurantId,
+          'branchId': branchId,
+          'restaurantId': branchId,
           'orderNumber': order.orderNumber,
           'simpleOrderNumber': webNumber,
           'type': order.orderType,
@@ -175,8 +180,9 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           'createdAt': order.createdAt.toIso8601String(),
           'items': order.items.map((i) => i.toJson()).toList(),
         });
-      } catch (e) {
-        debugPrint('⚠️ Web order number assignment error: $e');
+      } catch (e, stack) {
+        debugPrint('❌ Web order save failed (order will not appear in lists): $e\n$stack');
+        if (_isMounted) _showMessage('تم القبول ولكن فشل حفظ الطلب محلياً', Colors.orange);
       }
 
       // Print kitchen receipt with the assigned web number
@@ -222,11 +228,45 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         }
         return;
       }
+
+      // Write to local DB so the order appears in All Orders with status=REJECTED.
+      // Must not appear in Unpaid Orders (that query already excludes REJECTED).
+      // branchId from session — same logic as _acceptOrder.
+      final branchId = context.read<BranchProvider>().currentBranchId
+          ?? context.read<AuthProvider>().currentUser?.branchId
+          ?? context.read<AuthProvider>().currentUser?.restaurantId
+          ?? 'default';
+      final localId = result.orderId ?? order.id;
+      try {
+        await OfflineDatabaseService.saveOrder({
+          'id': localId,
+          'branchId': branchId,
+          'restaurantId': branchId,
+          'orderNumber': order.orderNumber,
+          'type': order.orderType,
+          'status': 'REJECTED',
+          'source': 'WEB',
+          'customerName': order.customerName,
+          'customerPhone': order.customerPhone,
+          'areaId': order.areaId,
+          'deliveryAddress': order.deliveryAddress,
+          'deliveryFee': order.deliveryFee,
+          'subtotal': order.subtotal,
+          'total': order.total,
+          'notes': order.notes,
+          'isPaid': false,
+          'isSynced': true,
+          'createdAt': order.createdAt.toIso8601String(),
+          'items': order.items.map((i) => i.toJson()).toList(),
+        });
+      } catch (e, stack) {
+        debugPrint('❌ Rejected order save failed: $e\n$stack');
+      }
     } catch (e) {
       if (e.toString().contains('already_processed')) {
         return;
       }
-      print('Error rejecting order: $e');
+      debugPrint('Error rejecting order: $e');
       if (_isMounted) {
         _loadWebOrders();
         _showMessage('فشل رفض الطلب', Colors.red);
