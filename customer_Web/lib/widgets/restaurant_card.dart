@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../services/customer_api_service.dart';
 
@@ -23,7 +24,7 @@ class RestaurantCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Hero image placeholder
+            // Logo / hero image
             Container(
               height: 120,
               color: isAccepting
@@ -32,13 +33,7 @@ class RestaurantCard extends StatelessWidget {
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  Icon(
-                    Icons.restaurant,
-                    size: 48,
-                    color: isAccepting
-                        ? theme.colorScheme.primary.withAlpha(100)
-                        : Colors.grey.withAlpha(80),
-                  ),
+                  _buildLogoWidget(theme, isAccepting),
                   Positioned(
                     top: 8,
                     left: 8,
@@ -97,6 +92,44 @@ class RestaurantCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildLogoWidget(ThemeData theme, bool isAccepting) {
+    final logoUrl = restaurant.logoUrl;
+    if (logoUrl != null) {
+      if (logoUrl.startsWith('http://') || logoUrl.startsWith('https://')) {
+        return Padding(
+          padding: const EdgeInsets.all(12),
+          child: Image.network(
+            logoUrl,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => _defaultIcon(theme, isAccepting),
+            loadingBuilder: (_, child, progress) =>
+                progress == null ? child : const Center(child: CircularProgressIndicator()),
+          ),
+        );
+      }
+      if (logoUrl.contains(',')) {
+        try {
+          final bytes = base64Decode(logoUrl.split(',').last);
+          return Padding(
+            padding: const EdgeInsets.all(12),
+            child: Image.memory(bytes, fit: BoxFit.contain),
+          );
+        } catch (_) {}
+      }
+    }
+    return _defaultIcon(theme, isAccepting);
+  }
+
+  Widget _defaultIcon(ThemeData theme, bool isAccepting) {
+    return Icon(
+      Icons.restaurant,
+      size: 48,
+      color: isAccepting
+          ? theme.colorScheme.primary.withAlpha(100)
+          : Colors.grey.withAlpha(80),
     );
   }
 

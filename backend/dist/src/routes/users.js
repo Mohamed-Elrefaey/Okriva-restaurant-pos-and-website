@@ -1,8 +1,27 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
+const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const index_1 = require("../index");
 const auth_1 = require("../middleware/auth");
+const BCRYPT_ROUNDS = 10;
+async function isPinAlreadyUsed(pin, restaurantId, excludeUserId) {
+    const users = await index_1.prisma.user.findMany({
+        where: { branch: { restaurantId }, ...(excludeUserId ? { id: { not: excludeUserId } } : {}) },
+        select: { id: true, pin: true },
+    });
+    for (const u of users) {
+        const isMatch = u.pin.startsWith('$2')
+            ? await bcryptjs_1.default.compare(pin, u.pin)
+            : u.pin === pin;
+        if (isMatch)
+            return true;
+    }
+    return false;
+}
 const router = (0, express_1.Router)();
 router.get('/', auth_1.requireAdmin, async (req, res) => {
     try {
@@ -88,17 +107,15 @@ router.post('/', auth_1.requireAdmin, async (req, res) => {
                 return res.status(400).json({ error: 'الفرع المحدد غير صالح' });
             }
         }
-        const existing = await index_1.prisma.user.findFirst({
-            where: { pin, branch: { restaurantId } }
-        });
-        if (existing) {
+        if (await isPinAlreadyUsed(pin, restaurantId)) {
             return res.status(400).json({ error: 'الرقم السري مستخدم بالفعل' });
         }
+        const hashedPin = await bcryptjs_1.default.hash(pin, BCRYPT_ROUNDS);
         const user = await index_1.prisma.user.create({
             data: {
                 name,
                 username: username || name.toLowerCase().replace(/\s+/g, '_') + '_' + Date.now(),
-                pin,
+                pin: hashedPin,
                 phone,
                 role: role || 'CASHIER',
                 isActive: isActive ?? true,
@@ -140,11 +157,16 @@ router.put('/:id', auth_1.requireAdmin, async (req, res) => {
                 return res.status(400).json({ error: 'الفرع المحدد غير صالح' });
             }
         }
+        if (pin !== undefined) {
+            if (await isPinAlreadyUsed(pin, restaurantId, id)) {
+                return res.status(400).json({ error: 'الرقم السري مستخدم بالفعل' });
+            }
+        }
         const updateData = {};
         if (name !== undefined)
             updateData.name = name;
         if (pin !== undefined)
-            updateData.pin = pin;
+            updateData.pin = await bcryptjs_1.default.hash(pin, BCRYPT_ROUNDS);
         if (phone !== undefined)
             updateData.phone = phone;
         if (role !== undefined)
@@ -182,9 +204,15 @@ router.post('/:id/reset-pin', auth_1.requireAdmin, async (req, res) => {
         if (!user) {
             return res.status(404).json({ error: 'المستخدم غير موجود' });
         }
+        const hashedNewPin = await bcryptjs_1.default.hash(newPin, BCRYPT_ROUNDS);
         const updatedUser = await index_1.prisma.user.update({
             where: { id },
-            data: { pin: newPin }
+            data: { pin: hashedNewPin },
+        });
+        // Keep OfflineUserCache in sync
+        await index_1.prisma.offlineUserCache.updateMany({
+            where: { userId: id },
+            data: { pin: hashedNewPin },
         });
         res.json({ success: true, message: 'تم إعادة تعيين الرقم السري', user: updatedUser });
     }

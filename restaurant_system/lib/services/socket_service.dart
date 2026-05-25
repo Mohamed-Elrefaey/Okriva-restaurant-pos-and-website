@@ -33,11 +33,19 @@ class SocketService {
   static final List<Function(Map<String, dynamic>)> _orderCancelledByCustomerCallbacks = [];
   static final List<Function(Map<String, dynamic>)> _orderExpiredCallbacks = [];
   static final List<Function(Map<String, dynamic>)> _orderStatusBroadcastCallbacks = [];
+  static final List<Function(Map<String, dynamic>)> _areasUpdatedCallbacks = [];
   static final List<VoidCallback> _connectCallbacks = [];
   static final List<VoidCallback> _disconnectCallbacks = [];
 
+  // ── Permanent callbacks (survive disconnect/reconnect) ──────────────────
+  // Used by BranchSyncService which must re-register on every socket connect.
+  static final List<VoidCallback> _permanentConnectCallbacks = [];
+  static final List<Function(Map<String, dynamic>)> _branchOrderCallbacks = [];
+  static final List<Function(Map<String, dynamic>)> _catalogSyncCallbacks = [];
+
   static bool get isConnected => _isConnected;
   static String? get currentToken => _currentToken;
+  static String? get currentRestaurantId => _currentRestaurantId;
 
   static void connect(String restaurantId, String token, {String type = 'pos'}) {
     if (_socket != null && _isConnected) {
@@ -55,9 +63,9 @@ class SocketService {
       'transports': ['websocket'],
       'autoConnect': true,
       'reconnection': true,
-      'reconnectionAttempts': 10,
+      'reconnectionAttempts': 999,
       'reconnectionDelay': 1000,
-      'reconnectionDelayMax': 5000,
+      'reconnectionDelayMax': 30000,
       'query': {
         'restaurantId': restaurantId,
         'type': type,
@@ -73,6 +81,7 @@ class SocketService {
       print('   Socket ID: ${_socket?.id}');
       print('   Connected to room: ${type}_$restaurantId');
       _registerServerListeners();
+      for (var cb in _permanentConnectCallbacks) { _safeInvoke(cb, label: 'onConnectPermanent'); }
       for (var cb in _connectCallbacks) { _safeInvoke(cb, label: 'onConnect'); }
     });
 
@@ -94,6 +103,7 @@ class SocketService {
       _connectionController.add(true);
       print('✅ Socket reconnected successfully! (attempt $attempt)');
       _registerServerListeners();
+      for (var cb in _permanentConnectCallbacks) { _safeInvoke(cb, label: 'onReconnectPermanent'); }
       for (var cb in _connectCallbacks) { _safeInvoke(cb, label: 'onReconnect'); }
     });
 
@@ -265,6 +275,15 @@ class SocketService {
       }
     });
 
+    _socket?.off('areas:updated');
+    _socket?.on('areas:updated', (data) {
+      print('📡 Socket: areas:updated received');
+      final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+      for (var callback in _areasUpdatedCallbacks) {
+        _safeInvoke(() => callback(map), label: 'areas:updated');
+      }
+    });
+
     _socket?.off('force_logout');
     _socket?.on('force_logout', (data) {
       print('🔴 Force logout received: ${data['reason']}');
@@ -273,6 +292,30 @@ class SocketService {
         for (var callback in _forceLogoutCallbacks) {
           final cb = callback;
           _safeInvoke(() => cb(map), label: 'force_logout');
+        }
+      }
+    });
+
+    // ── Branch-to-branch events ─────────────────────────────────────────────
+
+    _socket?.off('branch:order_received');
+    _socket?.on('branch:order_received', (data) {
+      print('📦 Socket: branch:order_received');
+      if (data is Map) {
+        final map = Map<String, dynamic>.from(data);
+        for (var callback in _branchOrderCallbacks) {
+          _safeInvoke(() => callback(map), label: 'branch:order_received');
+        }
+      }
+    });
+
+    _socket?.off('catalog:sync');
+    _socket?.on('catalog:sync', (data) {
+      print('📡 Socket: catalog:sync received');
+      if (data is Map) {
+        final map = Map<String, dynamic>.from(data);
+        for (var callback in _catalogSyncCallbacks) {
+          _safeInvoke(() => callback(map), label: 'catalog:sync');
         }
       }
     });
@@ -326,6 +369,10 @@ class SocketService {
     _orderStatusBroadcastCallbacks.add(callback);
   }
 
+  static void onAreasUpdated(Function(Map<String, dynamic>) callback) {
+    _areasUpdatedCallbacks.add(callback);
+  }
+
   static void on(String event, Function(dynamic) callback) {
     _socket?.on(event, (data) {
       print('📡 Socket event received: $event');
@@ -352,15 +399,70 @@ class SocketService {
     _orderCancelledByCustomerCallbacks.remove(callback);
     _orderExpiredCallbacks.remove(callback);
     _orderStatusBroadcastCallbacks.remove(callback);
+    _areasUpdatedCallbacks.remove(callback);
   }
 
   static void removeConnectCallback(VoidCallback callback) {
     _connectCallbacks.remove(callback);
+    _permanentConnectCallbacks.remove(callback);
   }
 
   static void removeDisconnectCallback(VoidCallback callback) {
     _disconnectCallbacks.remove(callback);
   }
+
+  // ── Branch-to-branch API ──────────────────────────────────────────────────
+
+  /// Register permanently called on every connect — survives disconnect().
+  static void onConnectPermanent(VoidCallback callback) {
+    if (!_permanentConnectCallbacks.contains(callback)) {
+      _permanentConnectCallbacks.add(callback);
+    }
+  }
+
+  /// Listen for orders forwarded from other branches (main branch only).
+  static void onBranchOrderReceived(Function(Map<String, dynamic>) callback) {
+    if (!_branchOrderCallbacks.contains(callback)) {
+      _branchOrderCallbacks.add(callback);
+    }
+  }
+
+  /// Listen for catalog sync events from main branch (other branches only).
+  static void onCatalogSync(Function(Map<String, dynamic>) callback) {
+    if (!_catalogSyncCallbacks.contains(callback)) {
+      _catalogSyncCallbacks.add(callback);
+    }
+  }
+
+  /// Emit branch registration as main branch (admin HQ).
+  static void registerAsMainBranch(String branchId, String branchName) {
+    _socket?.emit('register_main_branch', {
+      'branchId': branchId,
+      'branchName': branchName,
+    });
+    debugPrint('🏢 SocketService: register_main_branch emitted for $branchId');
+  }
+
+  /// Emit branch registration as a regular branch (cashier POS).
+  static void registerAsBranch(String branchId, String branchName) {
+    _socket?.emit('register_branch', {
+      'branchId': branchId,
+      'branchName': branchName,
+    });
+    debugPrint('🏪 SocketService: register_branch emitted for $branchId');
+  }
+
+  /// Emit a newly created order to the server for forwarding to main branch.
+  static void emitBranchOrder(Map<String, dynamic> orderData) {
+    _socket?.emit('branch:order_created', orderData);
+  }
+
+  /// Emit a catalog change from main branch to target branches.
+  static void emitCatalogSync(Map<String, dynamic> syncData) {
+    _socket?.emit('catalog:sync', syncData);
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
 
   /// Update the token used by the socket without reconnecting
   static void refreshToken(String newToken) {
@@ -391,9 +493,13 @@ class SocketService {
     _orderCancelledByCustomerCallbacks.clear();
     _orderExpiredCallbacks.clear();
     _orderStatusBroadcastCallbacks.clear();
+    _areasUpdatedCallbacks.clear();
     _connectCallbacks.clear();
     _disconnectCallbacks.clear();
     _connectionController.add(false);
+    // NOTE: _permanentConnectCallbacks, _branchOrderCallbacks, and
+    // _catalogSyncCallbacks are intentionally kept — BranchSyncService
+    // must survive login/logout cycles.
     print('🔌 Socket disconnected and cleaned up');
   }
 }

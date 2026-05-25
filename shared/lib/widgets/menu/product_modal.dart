@@ -68,12 +68,7 @@ class _ProductModalState extends State<ProductModal> {
       quantity: _isWeightBased ? 1 : _quantity,
       weightGrams: _isWeightBased ? _weightGrams : null,
     );
-    final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
-    messenger.showSnackBar(SnackBar(
-      content: Text('تم إضافة ${widget.product.nameAr}'),
-      duration: const Duration(seconds: 1),
-    ));
   }
 
   @override

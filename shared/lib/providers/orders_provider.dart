@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:quickserve_shared/models/order_model.dart';
+import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 
@@ -20,7 +21,8 @@ class OrdersProvider extends ChangeNotifier {
   int get webPendingCount => _webOrders.where((o) => o.status == 'NEW').length;
 
   List<Order> get todayOrders => _orders.where((o) {
-    final now = DateTime.now();
+    // Use TimeHelper.now() so manual-mode / offset adjustments are respected.
+    final now = TimeHelper.now();
     return o.createdAt.year == now.year &&
         o.createdAt.month == now.month &&
         o.createdAt.day == now.day;
@@ -49,15 +51,15 @@ class OrdersProvider extends ChangeNotifier {
           _orders = await _apiService.getOrders(status: status);
         }
 
-        // Non-blocking background sync
+        // Background sync: merge server orders into local DB, then re-read
+        // local DB so unsynced offline orders are preserved in the list.
         try {
           final serverOrders = await _apiService.getOrders(status: status);
-          if (serverOrders.isNotEmpty) {
-            for (final order in serverOrders) {
-              await OfflineDatabaseService.saveOrder(order.toJson());
-            }
-            _orders = serverOrders;
+          for (final order in serverOrders) {
+            await OfflineDatabaseService.saveOrder(order.toJson());
           }
+          final merged = await OfflineDatabaseService.getAllOrders(rid, status: status);
+          _orders = merged.map((o) => Order.fromJson(o)).toList();
         } catch (_) {}
       } else {
         _orders = await _apiService.getOrders(status: status);
@@ -76,8 +78,31 @@ class OrdersProvider extends ChangeNotifier {
       restaurantId,
       status: status,
     );
-    _orders = ordersData.map((o) => Order.fromJson(o)).toList();
-    _orders.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    // Deduplicate: a POS order saved locally (local UUID) and later also saved
+    // as a server order (server UUID) produces two rows with the same
+    // order_number but different IDs.  Keep the row with the highest
+    // last_modified so the freshest state wins.  Rows without an order_number
+    // use their own ID as key and are always kept individually.
+    final Map<String, Map<String, dynamic>> seen = {};
+    for (final row in ordersData) {
+      final num = (row['order_number'] as String?)?.trim() ?? '';
+      final key = num.isNotEmpty ? 'num_$num' : 'id_${row['id']}';
+      if (!seen.containsKey(key)) {
+        seen[key] = row;
+      } else {
+        final existingTs = seen[key]!['last_modified'] as int? ?? 0;
+        final newTs      = row['last_modified'] as int? ?? 0;
+        if (newTs > existingTs) seen[key] = row;
+      }
+    }
+
+    final parsed = <Order>[];
+    for (final row in seen.values) {
+      try { parsed.add(Order.fromJson(row)); } catch (_) {}
+    }
+    parsed.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    _orders = parsed;
     notifyListeners();
   }
 
@@ -242,18 +267,22 @@ class OrdersProvider extends ChangeNotifier {
   }
 
   Future<bool> deleteOrder(String orderId) async {
+    // Delete locally first — works offline and for orders that never reached
+    // the server (local UUID won't exist on server until synced).
     try {
-      final success = await _apiService.deleteOrder(orderId);
-      if (success) {
-        _orders.removeWhere((o) => o.id == orderId);
-        _webOrders.removeWhere((o) => o.id == orderId);
-        notifyListeners();
-        return true;
-      }
-    } catch (e) {
-      _error = 'فشل حذف الطلب';
-    }
-    return false;
+      await OfflineDatabaseService.deleteOrder(orderId);
+    } catch (_) {}
+    _orders.removeWhere((o) => o.id == orderId);
+    _webOrders.removeWhere((o) => o.id == orderId);
+    notifyListeners();
+
+    // Best-effort server delete — backend now also matches by offlineId so
+    // POS-created orders are found even when Flutter holds the local UUID.
+    try {
+      await _apiService.deleteOrder(orderId);
+    } catch (_) {}
+
+    return true;
   }
 
   Future<bool> payWebOrder(String orderId, String paymentMethod) async {

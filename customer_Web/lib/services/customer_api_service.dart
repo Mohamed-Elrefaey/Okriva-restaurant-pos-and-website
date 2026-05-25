@@ -12,6 +12,7 @@ class RestaurantSummary {
   final String slug;
   final int branchCount;
   final bool acceptingWebOrders;
+  final String? logoUrl;
 
   const RestaurantSummary({
     required this.id,
@@ -20,6 +21,7 @@ class RestaurantSummary {
     required this.slug,
     this.branchCount = 0,
     this.acceptingWebOrders = false,
+    this.logoUrl,
   });
 
   factory RestaurantSummary.fromJson(Map<String, dynamic> j) =>
@@ -30,6 +32,7 @@ class RestaurantSummary {
         slug: j['slug'] ?? '',
         branchCount: j['branchCount'] ?? j['_count']?['branches'] ?? 0,
         acceptingWebOrders: j['acceptingWebOrders'] ?? false,
+        logoUrl: j['logoUrl'],
       );
 
   String get displayName => nameAr?.isNotEmpty == true ? nameAr! : name;
@@ -73,6 +76,7 @@ class RestaurantDetail {
   final bool acceptingWebOrders;
   final List<BranchSummary> branches;
   final int branchCount;
+  final String? logoUrl;
 
   const RestaurantDetail({
     required this.id,
@@ -83,6 +87,7 @@ class RestaurantDetail {
     this.acceptingWebOrders = false,
     this.branches = const [],
     this.branchCount = 0,
+    this.logoUrl,
   });
 
   factory RestaurantDetail.fromJson(Map<String, dynamic> j) => RestaurantDetail(
@@ -97,6 +102,7 @@ class RestaurantDetail {
                 .toList() ??
             [],
         branchCount: j['branchCount'] ?? 0,
+        logoUrl: j['logoUrl'],
       );
 
   String get displayName => nameAr?.isNotEmpty == true ? nameAr! : name;
@@ -638,7 +644,7 @@ class CustomerApiService implements ApiService {
       throw UnsupportedError('');
   @override
   Future<List<Order>> getOrders(
-          {String? status, String? type, String? date, String? source}) =>
+          {String? status, String? type, String? date, String? source, int limit = 500}) =>
       throw UnsupportedError('');
   @override
   Future<Order?> acceptOrder(String orderId) => throw UnsupportedError('');
@@ -943,6 +949,21 @@ class CustomerApiService implements ApiService {
   Future<Map<String, dynamic>> forceDeleteBranchArea(
           String branchId, String areaId) =>
       throw UnsupportedError('');
+
+  // ── Logo ──────────────────────────────────────────────────────────────
+
+  @override
+  Future<bool> uploadLogo(String base64DataUri) => throw UnsupportedError('');
+  @override
+  Future<bool> uploadLogoUrl(String imageUrl) => throw UnsupportedError('');
+  @override
+  Future<bool> deleteLogo() => throw UnsupportedError('');
+  @override
+  Future<bool> updateRestaurantNameAndPhones({String? nameAr, String? nameEn, String? phoneNumbers}) => throw UnsupportedError('');
+  @override
+  Future<Map<String, dynamic>?> getTimeSettings() => throw UnsupportedError('');
+  @override
+  Future<bool> updateTimeSettings(Map<String, dynamic> data) => throw UnsupportedError('');
 }
 
 // ── Merge helpers (file-private) ─────────────────────────────────────────────

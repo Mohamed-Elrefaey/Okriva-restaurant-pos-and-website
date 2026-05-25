@@ -20,5 +20,6 @@ export declare function guardBranch(req: AuthRequest, res: Response, branchId: s
     currentSerialNumber: number;
     serialNumberUpdatedAt: Date;
     serialDate: Date;
+    logoUrl: string | null;
 } | null>;
 //# sourceMappingURL=_branchGuard.d.ts.map

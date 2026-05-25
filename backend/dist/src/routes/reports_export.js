@@ -123,11 +123,14 @@ router.get('/products', async (req, res) => {
         const productStats = {};
         orders.forEach(order => {
             order.items.forEach(item => {
-                if (!productStats[item.productId]) {
-                    productStats[item.productId] = { name: item.productName, quantity: 0, total: 0 };
+                const pid = item.productId;
+                if (!pid)
+                    return;
+                if (!productStats[pid]) {
+                    productStats[pid] = { name: item.productName, quantity: 0, total: 0 };
                 }
-                productStats[item.productId].quantity += item.quantity;
-                productStats[item.productId].total += item.totalPrice;
+                productStats[pid].quantity += item.quantity;
+                productStats[pid].total += item.totalPrice;
             });
         });
         const topProducts = Object.entries(productStats)

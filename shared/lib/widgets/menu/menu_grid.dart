@@ -74,10 +74,6 @@ class _MenuGridState extends State<MenuGrid> {
       final cart = context.read<CartProvider>();
       final size = product.sizes.isNotEmpty ? product.sizes.first : null;
       cart.addItem(product: product, size: size);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('تم إضافة ${product.nameAr}'),
-        duration: const Duration(seconds: 1),
-      ));
       return;
     }
     showModalBottomSheet(
@@ -90,6 +86,13 @@ class _MenuGridState extends State<MenuGrid> {
     );
   }
 
+  Category? get _selectedCategory {
+    if (_searchQuery.isNotEmpty) return null;
+    if (widget.categories.isEmpty) return null;
+    if (_selectedCategoryIndex >= widget.categories.length) return null;
+    return widget.categories[_selectedCategoryIndex];
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.isLoading) {
@@ -100,8 +103,38 @@ class _MenuGridState extends State<MenuGrid> {
       if (widget.showSearch) _buildSearchBar(),
       if (_searchQuery.isEmpty && widget.categories.isNotEmpty)
         _buildCategoryTabs(),
+      if (_selectedCategory != null &&
+          _selectedCategory!.details != null &&
+          _selectedCategory!.details!.isNotEmpty)
+        _buildDetailsNotesBanner(_selectedCategory!),
       Expanded(child: _buildProductGrid(products)),
     ]);
+  }
+
+  Widget _buildDetailsNotesBanner(Category category) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.amber.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.amber.shade200),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, color: Colors.amber.shade700, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              category.details!,
+              style: TextStyle(fontSize: 13, color: Colors.amber.shade900),
+              textDirection: TextDirection.rtl,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildSearchBar() {
@@ -151,7 +184,19 @@ class _MenuGridState extends State<MenuGrid> {
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
               avatar: Icon(icon, size: 16),
-              label: Text(category.nameAr),
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(category.nameAr),
+                  if (category.details != null &&
+                      category.details!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Icon(Icons.info_outline,
+                          size: 14, color: Colors.amber),
+                    ),
+                ],
+              ),
               selected: isSelected,
               onSelected: (selected) => setState(() {
                 _selectedCategoryIndex =

@@ -71,25 +71,36 @@ class RestaurantInfo {
   final String id;
   final String name;
   final String? nameAr;
+  final String? nameEn;
   final String? slug;
   final bool isActive;
   final bool acceptingWebOrders;
+  final String? logoUrl;
+  final String? phoneNumbers; // JSON array string e.g. '["010...","011..."]'
+
   RestaurantInfo({
     required this.id,
     required this.name,
     this.nameAr,
+    this.nameEn,
     this.slug,
     this.isActive = true,
     this.acceptingWebOrders = true,
+    this.logoUrl,
+    this.phoneNumbers,
   });
+
   factory RestaurantInfo.fromJson(Map<String, dynamic> json) {
     return RestaurantInfo(
       id: json['id'] ?? '',
       name: json['name'] ?? '',
       nameAr: json['nameAr'],
+      nameEn: json['nameEn'],
       slug: json['slug'],
       isActive: json['isActive'] ?? true,
       acceptingWebOrders: json['acceptingWebOrders'] ?? true,
+      logoUrl: json['logoUrl'],
+      phoneNumbers: json['phoneNumbers'],
     );
   }
 }
@@ -106,6 +117,12 @@ abstract class ApiService {
   Future<List<Map<String, dynamic>>> getActiveRestaurants();
   Future<List<Map<String, dynamic>>> getBranchesForRestaurant(String restaurantSlug);
   Future<RestaurantInfo?> getRestaurantStatus(String slug);
+  Future<bool> uploadLogo(String base64DataUri);
+  Future<bool> uploadLogoUrl(String imageUrl);
+  Future<bool> deleteLogo();
+  Future<bool> updateRestaurantNameAndPhones({String? nameAr, String? nameEn, String? phoneNumbers});
+  Future<Map<String, dynamic>?> getTimeSettings();
+  Future<bool> updateTimeSettings(Map<String, dynamic> data);
   void setToken(String token);
   void clearToken();
   String? get token;
@@ -144,7 +161,7 @@ abstract class ApiService {
 
   Future<Order?> createOrder(Map<String, dynamic> data);
   Future<Order?> updateOrderStatus(String orderId, String status);
-  Future<List<Order>> getOrders({String? status, String? type, String? date, String? source});
+  Future<List<Order>> getOrders({String? status, String? type, String? date, String? source, int limit = 500});
   Future<Order?> acceptOrder(String orderId);
   Future<Order?> rejectOrder(String orderId, {String? reason});
   Future<Order?> updateOrder(String orderId, Map<String, dynamic> data);

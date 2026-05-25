@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:quickserve_shared/models/global_extra_model.dart';
 import 'package:quickserve_shared/services/api_service.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 
 class GlobalExtrasProvider extends ChangeNotifier {
   final ApiService _apiService;
@@ -15,14 +16,41 @@ class GlobalExtrasProvider extends ChangeNotifier {
   String? get error => _error;
 
   Future<void> loadExtras(String branchId) async {
-    _isLoading = true;
-    notifyListeners();
+    // Load from local SQLite first so the list appears immediately, even offline.
+    List<Map<String, dynamic>> rows = [];
     try {
-      _extras = await _apiService.getBranchExtras(branchId);
+      final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+      if (slug != null) {
+        final restaurant = await OfflineDatabaseService.getRestaurant(slug);
+        final restaurantId = restaurant?['id'] as String?;
+        if (restaurantId != null) {
+          rows = await OfflineDatabaseService.getAllGlobalExtras(restaurantId);
+        }
+      }
+    } catch (_) {}
+
+    if (rows.isNotEmpty) {
+      _extras = rows.map((r) => GlobalExtra(
+        id: r['id'] as String? ?? '',
+        name: r['name'] as String? ?? '',
+        nameAr: r['name_ar'] as String? ?? r['name'] as String? ?? '',
+        price: (r['price'] as num?)?.toDouble() ?? 0,
+        isActive: (r['is_active'] as int?) == 1,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      )).toList();
+    }
+    _isLoading = false;
+    notifyListeners();
+
+    // Background refresh from server.
+    try {
+      final fresh = await _apiService.getBranchExtras(branchId)
+          .timeout(const Duration(seconds: 5));
+      _extras = fresh;
     } catch (e) {
       _error = e.toString();
     }
-    _isLoading = false;
     notifyListeners();
   }
 

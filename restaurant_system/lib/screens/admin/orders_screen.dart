@@ -4,12 +4,14 @@ import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/orders_provider.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/utils/formatters.dart';
 import 'package:restaurant_system/providers/pos_provider.dart';
 import 'package:restaurant_system/providers/branch_provider.dart';
 import 'package:restaurant_system/widgets/branch_tab_wrapper.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/print_service.dart';
 
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key});
@@ -20,11 +22,25 @@ class OrdersScreen extends StatefulWidget {
 class _OrdersScreenState extends State<OrdersScreen> {
   String _sourceFilter = 'ALL';
   String _statusFilter = 'ALL';
-  final Set<String> _expandedOrders = {};
   bool _isMounted = false;
   Timer? _refreshTimer;
   BranchProvider? _branchProvider;
   String? _lastBranchId;
+
+  /// Loads orders using the SELECTED BRANCH ID so local SQLite queries match.
+  /// Admin JWT carries the parent restaurant ID, not the branch ID, so using
+  /// auth.currentUser.restaurantId would always return 0 rows from local DB.
+  void _loadOrders() {
+    if (!_isMounted) return;
+    try {
+      final branchId = context.read<BranchProvider>().currentBranchId;
+      if (branchId != null && branchId.isNotEmpty) {
+        // Local DB only — avoids duplicates that arise when loadOrders() also
+        // calls api.getOrders() and saves server UUIDs alongside local UUIDs.
+        context.read<OrdersProvider>().loadLocalOrders(branchId);
+      }
+    } catch (_) {}
+  }
 
   @override
   void initState() {
@@ -33,17 +49,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
     // Immediate load on init
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_isMounted) return;
-      try {
-        context.read<OrdersProvider>().loadOrders();
-        _setupSocketListeners();
-      } catch (_) {}
+      _loadOrders();
+      _setupSocketListeners();
     });
     // Periodic refresh
     _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!_isMounted) return;
-      try {
-        context.read<OrdersProvider>().loadOrders();
-      } catch (_) {}
+      _loadOrders();
     });
   }
 
@@ -63,25 +74,20 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final id = _branchProvider?.currentBranchId;
     if (id == null || id == _lastBranchId) return;
     _lastBranchId = id;
-    if (_isMounted) {
-      try { context.read<OrdersProvider>().loadOrders(); } catch (_) {}
-    }
+    _loadOrders();
   }
 
   void _setupSocketListeners() {
     try {
       final posProvider = context.read<PosProvider>();
       posProvider.socketService.on('order:status_updated', (data) {
-        if (!_isMounted) return;
-        context.read<OrdersProvider>().loadOrders();
+        _loadOrders();
       });
       posProvider.socketService.on('order:cash_collected', (data) {
-        if (!_isMounted) return;
-        context.read<OrdersProvider>().loadOrders();
+        _loadOrders();
       });
       posProvider.socketService.on('order:paid', (_) {
-        if (!_isMounted) return;
-        context.read<OrdersProvider>().loadOrders();
+        _loadOrders();
       });
     } catch (_) {}
   }
@@ -180,7 +186,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
             else
               Expanded(
                 child: RefreshIndicator(
-                  onRefresh: () => provider.loadOrders(),
+                  onRefresh: () async => _loadOrders(),
                   child: SingleChildScrollView(
                     child: _buildOrdersTable(orders, provider),
                   ),
@@ -444,19 +450,30 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         decoration: const InputDecoration(
                           labelText: 'نوع الطلب',
                         ),
-                        items: const [
-                          DropdownMenuItem(
+                        items: [
+                          const DropdownMenuItem(
                             value: 'DINE_IN',
                             child: Text('🍽️ صالة'),
                           ),
-                          DropdownMenuItem(
+                          const DropdownMenuItem(
                             value: 'PICKUP_UNPAID',
                             child: Text('🍔 استلام'),
                           ),
-                          DropdownMenuItem(
+                          const DropdownMenuItem(
                             value: 'DELIVERY',
                             child: Text('🚚 توصيل'),
                           ),
+                          // Fallback item — an order may carry a type outside
+                          // the three editable options (PICKUP, PICKUP_PAID,
+                          // WEB_PICKUP, DELIVERY_PAID …). DropdownButtonFormField
+                          // asserts (and red-screens the whole dialog) if its
+                          // `value` has no matching item, so always include it.
+                          if (!const {'DINE_IN', 'PICKUP_UNPAID', 'DELIVERY'}
+                              .contains(selectedType))
+                            DropdownMenuItem(
+                              value: selectedType,
+                              child: Text(order.typeLabel),
+                            ),
                         ],
                         onChanged: (v) =>
                             setDialogState(() => selectedType = v!),
@@ -466,47 +483,52 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       DropdownButtonFormField<String>(
                         value: selectedStatus,
                         decoration: const InputDecoration(labelText: 'الحالة'),
-                        items: order.source == 'POS'
-                            ? const [
-                                DropdownMenuItem(
-                                  value: 'NEW',
-                                  child: Text('جديد'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'COMPLETED',
-                                  child: Text('مكتمل'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'CANCELLED',
-                                  child: Text('ملغي'),
-                                ),
-                              ]
-                            : const [
-                                DropdownMenuItem(
-                                  value: 'NEW',
-                                  child: Text('جديد'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'ACCEPTED',
-                                  child: Text('مقبول'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'PREPARING',
-                                  child: Text('قيد التحضير'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'READY',
-                                  child: Text('جاهز'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'COMPLETED',
-                                  child: Text('مكتمل'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'CANCELLED',
-                                  child: Text('ملغي'),
-                                ),
-                              ],
+                        items: [
+                          if (order.source == 'POS') ...const [
+                            DropdownMenuItem(
+                                value: 'NEW', child: Text('جديد')),
+                            DropdownMenuItem(
+                                value: 'COMPLETED', child: Text('مكتمل')),
+                            DropdownMenuItem(
+                                value: 'CANCELLED', child: Text('ملغي')),
+                          ] else ...const [
+                            DropdownMenuItem(
+                                value: 'NEW', child: Text('جديد')),
+                            DropdownMenuItem(
+                                value: 'ACCEPTED', child: Text('مقبول')),
+                            DropdownMenuItem(
+                                value: 'PREPARING',
+                                child: Text('قيد التحضير')),
+                            DropdownMenuItem(
+                                value: 'READY', child: Text('جاهز')),
+                            DropdownMenuItem(
+                                value: 'COMPLETED', child: Text('مكتمل')),
+                            DropdownMenuItem(
+                                value: 'CANCELLED', child: Text('ملغي')),
+                          ],
+                          // Fallback item — orders legitimately carry
+                          // statuses the fixed lists don't cover (e.g.
+                          // DELIVERY_PENDING, DINE_IN_PENDING,
+                          // PICKUP_PENDING_UNPAID, DELIVERY_WITH_DRIVER).
+                          // Without a matching item the dropdown asserts and
+                          // red-screens the edit dialog. order.statusLabel
+                          // gives a human-readable label for any status.
+                          if (!(order.source == 'POS'
+                                  ? const ['NEW', 'COMPLETED', 'CANCELLED']
+                                  : const [
+                                      'NEW',
+                                      'ACCEPTED',
+                                      'PREPARING',
+                                      'READY',
+                                      'COMPLETED',
+                                      'CANCELLED'
+                                    ])
+                              .contains(selectedStatus))
+                            DropdownMenuItem(
+                              value: selectedStatus,
+                              child: Text(order.statusLabel),
+                            ),
+                        ],
                         onChanged: (v) =>
                             setDialogState(() => selectedStatus = v!),
                       ),
@@ -790,6 +812,415 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
   }
 
+  // ─── Order Details Dialog ─────────────────────────────────────
+
+  /// Fetches the order with items, extras, area name, and driver info from
+  /// local SQLite. `loadLocalOrders` uses `getAllOrders` which does not JOIN
+  /// order_item, so items are always empty on the in-memory Order objects.
+  Future<Order> _fetchOrderWithDetails(Order order) async {
+    try {
+      final rawOrder = await OfflineDatabaseService.getOrderById(order.id);
+      if (rawOrder == null) return order;
+
+      final enriched = Map<String, dynamic>.from(rawOrder);
+      final db = await OfflineDatabaseService.database;
+
+      // Enrich with Arabic area name
+      final areaId = enriched['area_id'] as String?;
+      if (areaId != null && areaId.isNotEmpty) {
+        final rows = await db.query(
+          'area',
+          where: 'id = ?',
+          whereArgs: [areaId],
+          limit: 1,
+        );
+        if (rows.isNotEmpty) {
+          enriched['area'] = {
+            'name': rows.first['name_ar'] ?? rows.first['name'] ?? '',
+          };
+        }
+      }
+
+      // Enrich with driver info so driverDelivery is populated
+      final driverId = enriched['driver_id'] as String?;
+      if (driverId != null && driverId.isNotEmpty) {
+        final rows = await db.query(
+          'driver',
+          where: 'id = ?',
+          whereArgs: [driverId],
+          limit: 1,
+        );
+        if (rows.isNotEmpty) {
+          enriched['driverDelivery'] = {
+            'driver': {
+              'id': driverId,
+              'name': rows.first['name'] as String? ?? '',
+              'phone': rows.first['phone'] as String? ?? '',
+            },
+          };
+        }
+      }
+
+      return Order.fromJson(enriched);
+    } catch (_) {
+      return order;
+    }
+  }
+
+  Future<void> _showOrderDetailsDialog(Order order) async {
+    if (!mounted) return;
+    final fullOrder = await _fetchOrderWithDetails(order);
+    if (!mounted) return;
+    await showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          titlePadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'تفاصيل الطلب  ${fullOrder.simpleOrderNumber.isNotEmpty ? fullOrder.simpleOrderNumber : '#${fullOrder.orderNumber}'}',
+                  style: const TextStyle(fontSize: 16),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _getStatusColor(fullOrder.status).withAlpha(30),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  fullOrder.statusLabel,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: _getStatusColor(fullOrder.status),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 720,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 12),
+                  // Row 1: Order info + Customer info side by side
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _sectionCard(
+                          icon: Icons.receipt_long,
+                          title: 'معلومات الطلب',
+                          children: [
+                            _infoRow('رقم الطلب', '#${fullOrder.orderNumber}'),
+                            if (fullOrder.simpleOrderNumber.isNotEmpty)
+                              _infoRow('الرقم التسلسلي', fullOrder.simpleOrderNumber),
+                            _infoRow('نوع الطلب', fullOrder.typeLabel),
+                            _infoRow('المصدر', fullOrder.source == 'POS' ? 'كاشير' : 'ويب'),
+                            _infoRow('التاريخ', Formatters.formatDateTime(fullOrder.createdAt)),
+                            _infoRow(
+                              'الدفع',
+                              fullOrder.isPaid
+                                  ? 'مدفوع${fullOrder.paymentMethod != null ? ' (${_paymentMethodLabel(fullOrder.paymentMethod!)})' : ''}'
+                                  : 'غير مدفوع',
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _sectionCard(
+                          icon: Icons.person,
+                          title: 'بيانات العميل',
+                          children: [
+                            _infoRow('الاسم', fullOrder.customerName ?? 'غير محدد'),
+                            _infoRow('الهاتف', Formatters.formatPhoneNumber(fullOrder.customerPhone)),
+                            if (fullOrder.type == 'DELIVERY') ...[
+                              if (fullOrder.areaName != null)
+                                _infoRow('المنطقة', fullOrder.areaName!),
+                              if (fullOrder.deliveryAddress != null)
+                                _infoRow('العنوان', fullOrder.deliveryAddress!),
+                              if ((fullOrder.driverDelivery?['driver']?['name'] as String?)?.isNotEmpty == true)
+                                _infoRow('السائق', fullOrder.driverDelivery!['driver']['name'].toString()),
+                            ],
+                            if (fullOrder.type == 'DINE_IN' && fullOrder.tableNumber != null)
+                              _infoRow('رقم الطاولة', fullOrder.tableNumber!),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // Items section
+                  _sectionCard(
+                    icon: Icons.shopping_bag,
+                    title: 'المنتجات (${fullOrder.items.length})',
+                    children: fullOrder.items.isEmpty
+                        ? [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Text(
+                                'لا توجد منتجات مسجلة',
+                                style: TextStyle(
+                                  color: Colors.grey[500],
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ]
+                        : fullOrder.items.map((item) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(vertical: 7),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  bottom: BorderSide(color: Colors.grey.withAlpha(20)),
+                                ),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.primaryColor.withAlpha(20),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      '${item.quantity}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          item.productName,
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
+                                        if (item.sizeName != null)
+                                          Text(
+                                            item.sizeName!,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: Colors.grey[500],
+                                            ),
+                                          ),
+                                        if (item.extras.isNotEmpty)
+                                          Text(
+                                            item.extras.map((e) => e.extraName).join('، '),
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: Colors.blue[600],
+                                            ),
+                                          ),
+                                        if (item.notes != null && item.notes!.isNotEmpty)
+                                          Text(
+                                            'ملاحظة: ${item.notes}',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: Colors.orange[700],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        Formatters.formatCurrency(item.totalPrice),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${Formatters.formatCurrency(item.unitPrice)} / حبة',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.grey[500],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  // Totals section
+                  _sectionCard(
+                    icon: Icons.calculate,
+                    title: 'الإجماليات',
+                    children: [
+                      _totalRow('المجموع الفرعي', fullOrder.subtotal),
+                      if (fullOrder.deliveryFee > 0)
+                        _totalRow('رسوم التوصيل', fullOrder.deliveryFee),
+                      if (fullOrder.discount > 0)
+                        _totalRow('الخصم', fullOrder.discount, isNegative: true),
+                      if (fullOrder.tax > 0) _totalRow('الضريبة', fullOrder.tax),
+                      const Divider(height: 10),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: [
+                            const Text(
+                              'الإجمالي الكلي',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              Formatters.formatCurrency(fullOrder.total),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                                color: AppTheme.primaryColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // Cashier attribution
+                  _buildCashierAttribution(fullOrder),
+                  // Timestamps
+                  const SizedBox(height: 12),
+                  _sectionCard(
+                    icon: Icons.schedule,
+                    title: 'التوقيتات',
+                    children: [
+                      _infoRow('الإنشاء', Formatters.formatDateTime(fullOrder.createdAt)),
+                      if (fullOrder.acceptedAt != null)
+                        _infoRow('القبول', Formatters.formatDateTime(fullOrder.acceptedAt!)),
+                      if (fullOrder.rejectedAt != null)
+                        _infoRow('الرفض', Formatters.formatDateTime(fullOrder.rejectedAt!)),
+                      if (fullOrder.handedToDriverAt != null)
+                        _infoRow('التسليم للسائق', Formatters.formatDateTime(fullOrder.handedToDriverAt!)),
+                      if (fullOrder.paidAt != null)
+                        _infoRow('الدفع', Formatters.formatDateTime(fullOrder.paidAt!)),
+                      if (fullOrder.completedAt != null)
+                        _infoRow('الاكتمال', Formatters.formatDateTime(fullOrder.completedAt!)),
+                    ],
+                  ),
+                  // Notes
+                  if (fullOrder.notes != null && fullOrder.notes!.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    _sectionCard(
+                      icon: Icons.notes,
+                      title: 'ملاحظات',
+                      children: [
+                        Text(
+                          fullOrder.notes!,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                ],
+              ),
+            ),
+          ),
+          actionsAlignment: MainAxisAlignment.spaceBetween,
+          actions: [
+            TextButton.icon(
+              icon: const Icon(Icons.history, size: 16),
+              label: const Text('سجل الإجراءات'),
+              onPressed: () {
+                Navigator.pop(ctx);
+                _showActionLogsDialog(fullOrder);
+              },
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton.icon(
+                  icon: const Icon(Icons.print, size: 16),
+                  label: const Text('طباعة'),
+                  onPressed: () => _showPrintDialog(fullOrder),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('إغلاق'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionCard({
+    required IconData icon,
+    required String title,
+    required List<Widget> children,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.grey.withAlpha(10),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.grey.withAlpha(30)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 14, color: Colors.grey[600]),
+              const SizedBox(width: 6),
+              Text(
+                title,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  color: Colors.grey[700],
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 10),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  String _paymentMethodLabel(String method) {
+    switch (method) {
+      case 'CASH':
+        return 'كاش';
+      case 'CARD':
+        return 'بطاقة';
+      case 'ONLINE':
+        return 'أونلاين';
+      default:
+        return method;
+    }
+  }
+
   Widget _infoRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -967,14 +1398,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     });
 
     if (!mounted) return;
-    if (updated != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تم تحديث الطلب #${order.orderNumber}'),
-          backgroundColor: Colors.green,
-        ),
-      );
-    } else {
+    if (updated == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('فشل تحديث الطلب'),
@@ -1039,34 +1463,26 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
     if (confirmed != true || !mounted) return;
 
-    final success = await provider.deleteOrder(order.id);
+    await provider.deleteOrder(order.id);
     if (!mounted) return;
-    if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تم حذف الطلب #${order.orderNumber}'),
-          backgroundColor: Colors.green,
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('فشل حذف الطلب'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('تم حذف الطلب'),
+        backgroundColor: Colors.green,
+        duration: Duration(seconds: 2),
+      ),
+    );
   }
 
   // ─── Accept / Reject ──────────────────────────────────────────
 
   Future<void> _acceptOrder(String orderId, OrdersProvider provider) async {
     final success = await provider.acceptOrder(orderId);
-    if (mounted) {
+    if (!success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(success ? 'تم قبول الطلب' : 'فشل قبول الطلب'),
-          backgroundColor: success ? Colors.green : Colors.red,
+        const SnackBar(
+          content: Text('فشل قبول الطلب'),
+          backgroundColor: Colors.red,
         ),
       );
     }
@@ -1096,11 +1512,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
     if (confirmed != true || !mounted) return;
     final success = await provider.rejectOrder(orderId);
-    if (mounted) {
+    if (!success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(success ? 'تم رفض الطلب' : 'فشل رفض الطلب'),
-          backgroundColor: success ? Colors.orange : Colors.red,
+        const SnackBar(
+          content: Text('فشل رفض الطلب'),
+          backgroundColor: Colors.red,
         ),
       );
     }
@@ -1187,22 +1603,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Widget _buildOrderRow(Order order, OrdersProvider provider) {
-    final isExpanded = _expandedOrders.contains(order.id);
     final isPosSource = order.source == 'POS';
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         InkWell(
-          onTap: () {
-            setState(() {
-              if (isExpanded) {
-                _expandedOrders.remove(order.id);
-              } else {
-                _expandedOrders.add(order.id);
-              }
-            });
-          },
+          onTap: () => _showOrderDetailsDialog(order),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
@@ -1336,105 +1743,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
             ),
           ),
         ),
-        if (isExpanded) _buildOrderDetails(order, provider),
       ],
-    );
-  }
-
-  Widget _buildOrderDetails(Order order, OrdersProvider provider) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.grey.withAlpha(8),
-        border: Border(bottom: BorderSide(color: Colors.grey.withAlpha(25))),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.person, size: 16, color: Colors.grey[600]),
-              const SizedBox(width: 4),
-              Text(order.customerName ?? 'بدون اسم'),
-              const SizedBox(width: 16),
-              Icon(Icons.phone, size: 16, color: Colors.grey[600]),
-              const SizedBox(width: 4),
-              Text(Formatters.formatPhoneNumber(order.customerPhone)),
-            ],
-          ),
-          if (order.deliveryAddress != null) ...[
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Icon(Icons.location_on, size: 16, color: Colors.grey[600]),
-                const SizedBox(width: 4),
-                Expanded(child: Text(order.deliveryAddress!)),
-              ],
-            ),
-          ],
-          const Divider(height: 12),
-          ...order.items.map(
-            (item) => Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Row(
-                children: [
-                  Text('${item.quantity}x '),
-                  Expanded(
-                    child: Text(
-                      item.productName +
-                          (item.sizeName != null ? ' (${item.sizeName})' : ''),
-                    ),
-                  ),
-                  Text(Formatters.formatCurrency(item.totalPrice)),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'المجموع: ${Formatters.formatCurrency(order.total)}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: order.isPaid
-                      ? Colors.green.withAlpha(26)
-                      : Colors.orange.withAlpha(26),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  order.isPaid ? 'مدفوع' : 'غير مدفوع',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: order.isPaid ? Colors.green : Colors.orange,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const Divider(height: 12),
-          _buildCashierAttribution(order),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              TextButton.icon(
-                icon: const Icon(Icons.history, size: 16),
-                label: const Text('سجل الإجراءات', style: TextStyle(fontSize: 12)),
-                onPressed: () => _showActionLogsDialog(order),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: _buildActions(context, order, provider),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 
@@ -1515,6 +1824,70 @@ class _OrdersScreenState extends State<OrdersScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _showPrintDialog(Order order) async {
+    if (!mounted) return;
+    final type = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SimpleDialog(
+          title: const Text('اختر نوع الطباعة'),
+          children: [
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, 'kitchen'),
+              child: const Row(
+                children: [Icon(Icons.restaurant, size: 18), SizedBox(width: 8), Text('طبخ')],
+              ),
+            ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, 'invoice'),
+              child: const Row(
+                children: [Icon(Icons.receipt_long, size: 18), SizedBox(width: 8), Text('فاتورة')],
+              ),
+            ),
+            if (order.type == 'DELIVERY')
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, 'delivery'),
+                child: const Row(
+                  children: [Icon(Icons.delivery_dining, size: 18), SizedBox(width: 8), Text('توصيل')],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (type == null || !mounted) return;
+    await _executePrint(order, type);
+  }
+
+  Future<void> _executePrint(Order order, String type) async {
+    try {
+      final printService = context.read<PrintService>();
+      switch (type) {
+        case 'kitchen':
+          await printService.printKitchenReceiptFromOrder(order);
+          break;
+        case 'invoice':
+          await printService.printCustomerInvoice(order);
+          break;
+        case 'delivery':
+          if (order.type == 'DELIVERY') {
+            await printService.printDeliveryReceiptFromOrder(order, copies: 2);
+          }
+          break;
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('خطأ في الطباعة: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _showActionLogsDialog(Order order) async {

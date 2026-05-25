@@ -41,6 +41,13 @@ router.post('/sync', async (req, res) => {
                 }
                 // Auto-save address if new
                 if (offlineOrder.deliveryAddress && offlineOrder.type === 'DELIVERY') {
+                    // Validate area exists before using as FK (prevents P2003 on stale areaId)
+                    if (offlineOrder.areaId) {
+                        const area = await index_1.prisma.area.findUnique({ where: { id: offlineOrder.areaId } });
+                        if (!area) {
+                            console.warn(`⚠️ Area ${offlineOrder.areaId} not found for branch ${req.branchId} — saving address without area`);
+                        }
+                    }
                     const existingAddress = await index_1.prisma.customerAddress.findFirst({
                         where: {
                             customerId: customer.id,
@@ -53,7 +60,7 @@ router.post('/sync', async (req, res) => {
                                 customerId: customer.id,
                                 label: 'مندوب التوصيل',
                                 address: offlineOrder.deliveryAddress,
-                                areaId: offlineOrder.areaId,
+                                areaId: offlineOrder.areaId || undefined,
                                 isDefault: true,
                             },
                         });

@@ -18,7 +18,7 @@ router.get('/settings', requireAdmin, async (req: AuthRequest, res) => {
 
     console.log(`📋 Fetching settings for restaurant: ${branchId}`);
 
-    const restaurant = await prisma.branch.findUnique({
+    const branch = await prisma.branch.findUnique({
       where: { id: branchId },
       select: {
         id: true,
@@ -27,16 +27,135 @@ router.get('/settings', requireAdmin, async (req: AuthRequest, res) => {
         slug: true,
         isActive: true,
         acceptingWebOrders: true,
+        logoUrl: true,
+        restaurant: {
+          select: {
+            id: true,
+            name: true,
+            nameAr: true,
+            nameEn: true,
+            phoneNumbers: true,
+          },
+        },
       },
     });
 
-    if (!restaurant) {
+    if (!branch) {
       return res.status(404).json({ error: 'Restaurant not found' });
     }
 
-    res.json(restaurant);
+    res.json({
+      ...branch,
+      nameEn: branch.restaurant?.nameEn ?? null,
+      phoneNumbers: branch.restaurant?.phoneNumbers ?? null,
+      restaurantId: branch.restaurant?.id,
+    });
   } catch (error: any) {
     console.error('Get settings error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * PUT /api/restaurants/settings — update Restaurant-level name/phone fields
+ * Body: { nameAr?, nameEn?, phoneNumbers? }
+ */
+router.put('/settings', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const branchId = req.user?.branchId;
+    if (!branchId) return res.status(400).json({ error: 'Branch ID not found' });
+
+    const branch = await prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { restaurantId: true },
+    });
+    if (!branch) return res.status(404).json({ error: 'Branch not found' });
+
+    const { nameAr, nameEn, phoneNumbers } = req.body as {
+      nameAr?: string;
+      nameEn?: string;
+      phoneNumbers?: string; // JSON array string
+    };
+
+    const data: Record<string, any> = {};
+    if (nameAr !== undefined) data.nameAr = nameAr;
+    if (nameEn !== undefined) data.nameEn = nameEn;
+    if (phoneNumbers !== undefined) data.phoneNumbers = phoneNumbers;
+
+    await prisma.restaurant.update({
+      where: { id: branch.restaurantId },
+      data,
+    });
+
+    console.log(`✅ Restaurant settings updated for restaurantId: ${branch.restaurantId}`);
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('Update restaurant settings error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * GET /api/restaurants/time — get time/date settings for the branch's restaurant
+ */
+router.get('/time', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const branchId = req.user?.branchId;
+    if (!branchId) return res.status(400).json({ error: 'Branch ID not found' });
+
+    const branch = await prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { restaurant: { select: { timeMode: true, timeOffsetMinutes: true, manualBaseTime: true, manualBaseSetAt: true, timezone: true, timeFormat: true, dateFormat: true } } },
+    });
+    if (!branch) return res.status(404).json({ error: 'Branch not found' });
+
+    res.json(branch.restaurant ?? {});
+  } catch (error: any) {
+    console.error('Get time settings error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * PUT /api/restaurants/time — update time/date settings
+ * Body: { timeMode, timeOffsetMinutes, manualBaseTime, manualBaseSetAt, timezone, timeFormat, dateFormat }
+ */
+router.put('/time', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const branchId = req.user?.branchId;
+    if (!branchId) return res.status(400).json({ error: 'Branch ID not found' });
+
+    const branch = await prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { restaurantId: true },
+    });
+    if (!branch) return res.status(404).json({ error: 'Branch not found' });
+
+    const { timeMode, timeOffsetMinutes, manualBaseTime, manualBaseSetAt, timezone, timeFormat, dateFormat } = req.body as {
+      timeMode?: string;
+      timeOffsetMinutes?: number;
+      manualBaseTime?: string;
+      manualBaseSetAt?: string;
+      timezone?: string;
+      timeFormat?: string;
+      dateFormat?: string;
+    };
+
+    const data: Record<string, any> = {};
+    if (timeMode !== undefined) data.timeMode = timeMode;
+    if (timeOffsetMinutes !== undefined) data.timeOffsetMinutes = timeOffsetMinutes;
+    if (manualBaseTime !== undefined) data.manualBaseTime = manualBaseTime;
+    if (manualBaseSetAt !== undefined) data.manualBaseSetAt = manualBaseSetAt;
+    if (timezone !== undefined) data.timezone = timezone;
+    if (timeFormat !== undefined) data.timeFormat = timeFormat;
+    if (dateFormat !== undefined) data.dateFormat = dateFormat;
+
+    await prisma.restaurant.update({ where: { id: branch.restaurantId }, data });
+
+    console.log(`✅ Time settings updated for restaurant: ${branch.restaurantId}`);
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('Update time settings error:', error);
     res.status(500).json({ error: error.message });
   }
 });
@@ -168,6 +287,107 @@ router.patch('/toggle-web-orders', requireAuth, async (req: AuthRequest, res) =>
 
   } catch (error: any) {
     console.error('Toggle web orders error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * POST /api/restaurants/logo — upload or replace the branch logo
+ * Body (base64): { logoData: "data:image/png;base64,..." }
+ * Body (URL):    { logoUrl: "https://example.com/logo.png" }
+ */
+router.post('/logo', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const branchId = req.user?.branchId;
+    if (!branchId) return res.status(400).json({ error: 'Branch ID not found' });
+
+    const { logoData, logoUrl } = req.body as { logoData?: string; logoUrl?: string };
+
+    let valueToStore: string;
+
+    if (logoData) {
+      // ── Base64 data URI ──────────────────────────────────────────────────────
+      if (!logoData.startsWith('data:image/')) {
+        return res.status(400).json({ error: 'صيغة الصورة غير صحيحة — يجب أن تكون data URI' });
+      }
+      const mimeMatch = logoData.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,/);
+      if (!mimeMatch) {
+        return res.status(400).json({ error: 'الصيغة المدعومة: PNG، JPG، JPEG، WEBP' });
+      }
+      // Enforce 2 MB limit (base64 ≈ 4/3 of binary size)
+      const base64Part = logoData.split(',')[1] ?? '';
+      const approxBytes = Math.ceil(base64Part.length * 0.75);
+      if (approxBytes > 2 * 1024 * 1024) {
+        return res.status(413).json({ error: 'حجم الصورة يتجاوز 2 ميغابايت' });
+      }
+      valueToStore = logoData;
+
+    } else if (logoUrl) {
+      // ── External URL ─────────────────────────────────────────────────────────
+      if (!logoUrl.startsWith('http://') && !logoUrl.startsWith('https://')) {
+        return res.status(400).json({ error: 'رابط الصورة غير صحيح — يجب أن يبدأ بـ http أو https' });
+      }
+      try {
+        new URL(logoUrl); // structural validation
+      } catch {
+        return res.status(400).json({ error: 'رابط الصورة غير صالح' });
+      }
+      valueToStore = logoUrl;
+
+    } else {
+      return res.status(400).json({ error: 'يجب توفير logoData أو logoUrl' });
+    }
+
+    await prisma.branch.update({
+      where: { id: branchId },
+      data: { logoUrl: valueToStore },
+    });
+
+    console.log(`✅ Logo updated for branch: ${branchId} (${logoUrl ? 'url' : 'base64'})`);
+    res.json({ success: true, message: 'تم رفع الشعار بنجاح' });
+  } catch (error: any) {
+    console.error('Logo upload error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * DELETE /api/restaurants/logo — remove the branch logo
+ */
+router.delete('/logo', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const branchId = req.user?.branchId;
+    if (!branchId) return res.status(400).json({ error: 'Branch ID not found' });
+
+    await prisma.branch.update({
+      where: { id: branchId },
+      data: { logoUrl: null },
+    });
+
+    console.log(`🗑️ Logo removed for branch: ${branchId}`);
+    res.json({ success: true, message: 'تم حذف الشعار' });
+  } catch (error: any) {
+    console.error('Logo delete error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * GET /api/restaurants/logo — retrieve the branch logo
+ */
+router.get('/logo', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const branchId = req.user?.branchId;
+    if (!branchId) return res.status(400).json({ error: 'Branch ID not found' });
+
+    const branch = await prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { logoUrl: true },
+    });
+
+    res.json({ logoUrl: branch?.logoUrl ?? null });
+  } catch (error: any) {
+    console.error('Logo get error:', error);
     res.status(500).json({ error: error.message });
   }
 });

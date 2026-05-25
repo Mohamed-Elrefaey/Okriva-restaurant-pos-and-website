@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' hide Category;
 import 'package:http/http.dart' as http;
 import 'package:dio/dio.dart';
 import 'package:quickserve_shared/services/api_service.dart';
@@ -41,7 +42,7 @@ class RestaurantApiService implements ApiService {
       },
       onError: (error, handler) {
         if (error.response?.statusCode == 401) {
-          print('⚠️ Auth error — token may be expired or missing');
+          debugPrint('⚠️ Auth error — token may be expired or missing');
         }
         return handler.next(error);
       },
@@ -51,20 +52,20 @@ class RestaurantApiService implements ApiService {
   /// Log warning if no token is set for authenticated endpoints
   void _ensureToken(String endpoint) {
     if (_token == null) {
-      print('⚠️ No token available for: $endpoint — request may fail with 401');
+      debugPrint('⚠️ No token available for: $endpoint — request may fail with 401');
     }
   }
 
   @override
   void setToken(String token) {
     _token = token;
-    print('✅ Token set in RestaurantApiService (length: ${token.length})');
+    debugPrint('✅ Token set in RestaurantApiService (length: ${token.length})');
   }
 
   @override
   void clearToken() {
     _token = null;
-    print('🗑️ Token cleared from RestaurantApiService');
+    debugPrint('🗑️ Token cleared from RestaurantApiService');
   }
 
   @override
@@ -75,29 +76,29 @@ class RestaurantApiService implements ApiService {
     String? restaurantSlug,
   }) async {
     final slug = restaurantSlug ?? UrlHelper.getRestaurantSlug();
-    print('🔐 Login request: pin=$pin, appType=$appType, restaurantSlug=$slug');
+    debugPrint('🔐 Login request: pin=$pin, appType=$appType, restaurantSlug=$slug');
     final body = jsonEncode({
       'pin': pin,
       if (username != null) 'username': username,
       'appType': appType ?? 'unified',
       'restaurantSlug': slug,
     });
-    print('📦 Request body: $body');
+    debugPrint('📦 Request body: $body');
     final response = await http.post(
       Uri.parse('${UrlHelper.getApiUrl()}/auth/login'),
       headers: {'Content-Type': 'application/json'},
       body: body,
     );
-    print('📡 Response status: ${response.statusCode}');
+    debugPrint('📡 Response status: ${response.statusCode}');
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
       final authResponse = AuthResponse.fromJson(data);
       _token = authResponse.token;
       if (restaurantSlug != null) UrlHelper.setRestaurantSlug(slug);
-      print('✅ Login successful for: ${authResponse.user.name} (role: ${authResponse.user.role})');
+      debugPrint('✅ Login successful for: ${authResponse.user.name} (role: ${authResponse.user.role})');
       return authResponse;
     }
-    print('❌ Login failed: ${response.body}');
+    debugPrint('❌ Login failed: ${response.body}');
     return null;
   }
 
@@ -143,7 +144,7 @@ class RestaurantApiService implements ApiService {
         );
       }
     } catch (e) {
-      print('Get web orders status error: $e');
+      debugPrint('Get web orders status error: $e');
     }
     return WebOrdersStatus(acceptingWebOrders: true, isActive: true);
   }
@@ -179,6 +180,122 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
+  Future<bool> uploadLogo(String base64DataUri) async {
+    _ensureToken('uploadLogo');
+    try {
+      final response = await http.post(
+        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/logo'),
+        headers: _headers,
+        body: jsonEncode({'logoData': base64DataUri}),
+      );
+      if (response.statusCode == 200) return true;
+      debugPrint('⚠️ uploadLogo: HTTP ${response.statusCode} — ${response.body}');
+      return false;
+    } catch (e) {
+      debugPrint('⚠️ uploadLogo error: $e');
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> uploadLogoUrl(String imageUrl) async {
+    _ensureToken('uploadLogoUrl');
+    try {
+      final response = await http.post(
+        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/logo'),
+        headers: _headers,
+        body: jsonEncode({'logoUrl': imageUrl}),
+      );
+      if (response.statusCode == 200) return true;
+      debugPrint('⚠️ uploadLogoUrl: HTTP ${response.statusCode} — ${response.body}');
+      return false;
+    } catch (e) {
+      debugPrint('⚠️ uploadLogoUrl error: $e');
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> deleteLogo() async {
+    _ensureToken('deleteLogo');
+    try {
+      final response = await http.delete(
+        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/logo'),
+        headers: _headers,
+      );
+      if (response.statusCode == 200) return true;
+      debugPrint('⚠️ deleteLogo: HTTP ${response.statusCode} — ${response.body}');
+      return false;
+    } catch (e) {
+      debugPrint('⚠️ deleteLogo error: $e');
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> updateRestaurantNameAndPhones({
+    String? nameAr,
+    String? nameEn,
+    String? phoneNumbers,
+  }) async {
+    _ensureToken('updateRestaurantNameAndPhones');
+    try {
+      final body = <String, dynamic>{};
+      if (nameAr != null) body['nameAr'] = nameAr;
+      if (nameEn != null) body['nameEn'] = nameEn;
+      if (phoneNumbers != null) body['phoneNumbers'] = phoneNumbers;
+      final response = await http.put(
+        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/settings'),
+        headers: _headers,
+        body: jsonEncode(body),
+      );
+      if (response.statusCode == 200) return true;
+      debugPrint('⚠️ updateRestaurantNameAndPhones: HTTP ${response.statusCode} — ${response.body}');
+      return false;
+    } catch (e) {
+      debugPrint('⚠️ updateRestaurantNameAndPhones error: $e');
+      return false;
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> getTimeSettings() async {
+    _ensureToken('getTimeSettings');
+    try {
+      final response = await http.get(
+        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/time'),
+        headers: _headers,
+      );
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body));
+      }
+      debugPrint('⚠️ getTimeSettings: HTTP ${response.statusCode}');
+      return null;
+    } catch (e) {
+      debugPrint('⚠️ getTimeSettings error: $e');
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> updateTimeSettings(Map<String, dynamic> data) async {
+    _ensureToken('updateTimeSettings');
+    try {
+      final response = await http.put(
+        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/time'),
+        headers: _headers,
+        body: jsonEncode(data),
+      );
+      if (response.statusCode == 200) return true;
+      debugPrint('⚠️ updateTimeSettings: HTTP ${response.statusCode} — ${response.body}');
+      return false;
+    } catch (e) {
+      debugPrint('⚠️ updateTimeSettings error: $e');
+      return false;
+    }
+  }
+
+  @override
   Future<UpdateWebOrdersResult> updateWebOrdersStatus(bool accepting) async {
     _ensureToken('updateWebOrdersStatus');
     try {
@@ -192,7 +309,7 @@ class RestaurantApiService implements ApiService {
       }
       return UpdateWebOrdersResult(success: false);
     } catch (e) {
-      print('Update web orders status error: $e');
+      debugPrint('Update web orders status error: $e');
       return UpdateWebOrdersResult(success: false);
     }
   }
@@ -215,7 +332,7 @@ class RestaurantApiService implements ApiService {
       }
       return ToggleWebOrdersResult(success: false);
     } catch (e) {
-      print('Toggle web orders error: $e');
+      debugPrint('Toggle web orders error: $e');
       return ToggleWebOrdersResult(success: false);
     }
   }
@@ -267,17 +384,17 @@ class RestaurantApiService implements ApiService {
     final uri = slug.isNotEmpty
         ? Uri.parse('${UrlHelper.getApiUrl()}/categories?restaurantSlug=$slug')
         : Uri.parse('${UrlHelper.getApiUrl()}/categories');
-    print('📦 Fetching categories from: $uri');
+    debugPrint('📦 Fetching categories from: $uri');
     final response = await http.get(uri, headers: _headers);
-    print('   Response status: ${response.statusCode}');
+    debugPrint('   Response status: ${response.statusCode}');
     if (response.statusCode == 200) {
       final list = (jsonDecode(response.body) as List)
           .map((c) => Category.fromJson(c))
           .toList();
-      print('   Categories loaded: ${list.length}');
+      debugPrint('   Categories loaded: ${list.length}');
       return list;
     }
-    print('   ⚠️ Failed to load categories, body: ${response.body}');
+    debugPrint('   ⚠️ Failed to load categories, body: ${response.body}');
     return [];
   }
 
@@ -330,17 +447,17 @@ class RestaurantApiService implements ApiService {
     final uri = slug.isNotEmpty
         ? Uri.parse('${UrlHelper.getApiUrl()}/products?restaurantSlug=$slug')
         : Uri.parse('${UrlHelper.getApiUrl()}/products');
-    print('📦 Fetching products from: $uri');
+    debugPrint('📦 Fetching products from: $uri');
     final response = await http.get(uri, headers: _headers);
-    print('   Response status: ${response.statusCode}');
+    debugPrint('   Response status: ${response.statusCode}');
     if (response.statusCode == 200) {
       final list = (jsonDecode(response.body) as List)
           .map((p) => Product.fromJson(p))
           .toList();
-      print('   Products loaded: ${list.length}');
+      debugPrint('   Products loaded: ${list.length}');
       return list;
     }
-    print('   ⚠️ Failed to load products, body: ${response.body}');
+    debugPrint('   ⚠️ Failed to load products, body: ${response.body}');
     return [];
   }
 
@@ -516,26 +633,42 @@ class RestaurantApiService implements ApiService {
     String? type,
     String? date,
     String? source,
+    int limit = 500,
   }) async {
     _ensureToken('getOrders');
-    final queryParams = <String, String>{};
+    final queryParams = <String, String>{'limit': limit.toString()};
     if (status != null) queryParams['status'] = status;
     if (type != null) queryParams['type'] = type;
     if (date != null) queryParams['date'] = date;
     if (source != null) queryParams['source'] = source;
     final uri = Uri.parse(
       '${UrlHelper.getApiUrl()}/orders',
-    ).replace(queryParameters: queryParams.isNotEmpty ? queryParams : null);
-    final response = await http.get(uri, headers: _headers);
-    if (response.statusCode == 200) {
-      return (jsonDecode(response.body) as List)
-          .map((o) => Order.fromJson(o))
-          .toList();
+    ).replace(queryParameters: queryParams);
+    try {
+      final response = await http.get(uri, headers: _headers);
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is! List) {
+          debugPrint('⚠️ getOrders: expected List, got ${decoded.runtimeType}: ${response.body.substring(0, 200)}');
+          return [];
+        }
+        final orders = <Order>[];
+        for (final o in decoded) {
+          try {
+            orders.add(Order.fromJson(o));
+          } catch (e) {
+            debugPrint('⚠️ getOrders: failed to parse order ${o['id']}: $e');
+          }
+        }
+        debugPrint('✅ getOrders: parsed ${orders.length}/${decoded.length} orders');
+        return orders;
+      }
+      debugPrint('⚠️ getOrders: HTTP ${response.statusCode} — ${response.body}');
+      return [];
+    } catch (e) {
+      debugPrint('⚠️ getOrders: exception — $e');
+      return [];
     }
-    if (response.statusCode == 401) {
-      print('⚠️ getOrders: 401 — token may be expired');
-    }
-    return [];
   }
 
   @override
@@ -549,7 +682,7 @@ class RestaurantApiService implements ApiService {
       return Order.fromJson(jsonDecode(response.body));
     }
     if (response.statusCode == 401) {
-      print('⚠️ acceptOrder: 401 — token may be expired');
+      debugPrint('⚠️ acceptOrder: 401 — token may be expired');
     }
     return null;
   }
@@ -566,7 +699,7 @@ class RestaurantApiService implements ApiService {
       return Order.fromJson(jsonDecode(response.body));
     }
     if (response.statusCode == 401) {
-      print('⚠️ rejectOrder: 401 — token may be expired');
+      debugPrint('⚠️ rejectOrder: 401 — token may be expired');
     }
     return null;
   }
@@ -866,7 +999,7 @@ class RestaurantApiService implements ApiService {
       );
       return response.statusCode == 200;
     } catch (e) {
-      print('Reset PIN error: $e');
+      debugPrint('Reset PIN error: $e');
       return false;
     }
   }
@@ -985,7 +1118,7 @@ class RestaurantApiService implements ApiService {
             .toList();
       }
       if (response.statusCode == 401) {
-        print('⚠️ getPendingWebOrders: 401 — token may be expired');
+        debugPrint('⚠️ getPendingWebOrders: 401 — token may be expired');
       }
     } catch (_) {}
     return [];
@@ -1001,13 +1134,13 @@ class RestaurantApiService implements ApiService {
       if (response.statusCode == 200) {
         return WebOrder.fromJson(jsonDecode(response.body));
       }
-      print('⚠️ acceptWebOrder: ${response.statusCode} — ${response.body}');
+      debugPrint('⚠️ acceptWebOrder: ${response.statusCode} — ${response.body}');
       if (response.statusCode == 400) {
         throw Exception('already_processed');
       }
     } catch (e) {
       if (e is Exception && e.toString().contains('already_processed')) rethrow;
-      print('❌ acceptWebOrder error: $e');
+      debugPrint('❌ acceptWebOrder error: $e');
     }
     return null;
   }
@@ -1023,13 +1156,13 @@ class RestaurantApiService implements ApiService {
       if (response.statusCode == 200) {
         return WebOrder.fromJson(jsonDecode(response.body));
       }
-      print('⚠️ rejectWebOrder: ${response.statusCode} — ${response.body}');
+      debugPrint('⚠️ rejectWebOrder: ${response.statusCode} — ${response.body}');
       if (response.statusCode == 400) {
         throw Exception('already_processed');
       }
     } catch (e) {
       if (e is Exception && e.toString().contains('already_processed')) rethrow;
-      print('❌ rejectWebOrder error: $e');
+      debugPrint('❌ rejectWebOrder error: $e');
     }
     return null;
   }
@@ -1135,6 +1268,18 @@ class RestaurantApiService implements ApiService {
   @override
   Future<Map<String, List<Order>>> getUnpaidOrders({String? type}) async {
     _ensureToken('getUnpaidOrders');
+    List<Order> _parseList(List raw, String label) {
+      final result = <Order>[];
+      for (final o in raw) {
+        try {
+          result.add(Order.fromJson(o));
+        } catch (e) {
+          debugPrint('⚠️ getUnpaidOrders[$label]: failed to parse order ${o['id']}: $e');
+        }
+      }
+      return result;
+    }
+
     try {
       final uri = Uri.parse(
         '${UrlHelper.getApiUrl()}/orders/unpaid',
@@ -1142,19 +1287,18 @@ class RestaurantApiService implements ApiService {
       final response = await http.get(uri, headers: _headers);
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        return {
-          'dineIn': (data['dineIn'] as List)
-              .map((o) => Order.fromJson(o))
-              .toList(),
-          'delivery': (data['delivery'] as List)
-              .map((o) => Order.fromJson(o))
-              .toList(),
-          'pickup': (data['pickup'] as List)
-              .map((o) => Order.fromJson(o))
-              .toList(),
+        final result = {
+          'dineIn': _parseList(data['dineIn'] as List, 'dineIn'),
+          'delivery': _parseList(data['delivery'] as List, 'delivery'),
+          'pickup': _parseList(data['pickup'] as List, 'pickup'),
         };
+        debugPrint('✅ getUnpaidOrders: dineIn=${result['dineIn']!.length} delivery=${result['delivery']!.length} pickup=${result['pickup']!.length}');
+        return result;
       }
-    } catch (_) {}
+      debugPrint('⚠️ getUnpaidOrders: HTTP ${response.statusCode} — ${response.body}');
+    } catch (e) {
+      debugPrint('⚠️ getUnpaidOrders: exception — $e');
+    }
     return {'dineIn': [], 'delivery': [], 'pickup': []};
   }
 
@@ -1193,27 +1337,27 @@ class RestaurantApiService implements ApiService {
   Future<CustomerWithAddress?> getCustomerWithAddress(String phone) async {
     _ensureToken('getCustomerWithAddress');
     try {
-      print('🔍 API: Fetching customer with phone=$phone');
+      debugPrint('🔍 API: Fetching customer with phone=$phone');
       final response = await http.get(
         Uri.parse('${UrlHelper.getApiUrl()}/customers/by-phone/$phone'),
         headers: _headers,
       );
-      print('📡 API: Status=${response.statusCode}');
+      debugPrint('📡 API: Status=${response.statusCode}');
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         final addresses = data['allAddresses'] as List?;
-        print('📦 API: addresses=${addresses?.length ?? 0}');
+        debugPrint('📦 API: addresses=${addresses?.length ?? 0}');
         if (addresses != null && addresses.isNotEmpty) {
-          print('📦 API: first address="${addresses[0]['address']}"');
+          debugPrint('📦 API: first address="${addresses[0]['address']}"');
         }
         return CustomerWithAddress.fromJson(data);
       }
       if (response.statusCode == 404) {
-        print('❌ API: Customer not found');
+        debugPrint('❌ API: Customer not found');
       }
       return null;
     } catch (e) {
-      print('❌ API: getCustomerWithAddress error: $e');
+      debugPrint('❌ API: getCustomerWithAddress error: $e');
       return null;
     }
   }
@@ -1228,7 +1372,7 @@ class RestaurantApiService implements ApiService {
       );
       return response.statusCode == 200;
     } catch (e) {
-      print('Mark cash collected error: $e');
+      debugPrint('Mark cash collected error: $e');
       return false;
     }
   }
@@ -1640,7 +1784,7 @@ class RestaurantApiService implements ApiService {
         return List<Map<String, dynamic>>.from(jsonDecode(response.body));
       }
     } catch (e) {
-      print('Get branches error: $e');
+      debugPrint('Get branches error: $e');
     }
     return [];
   }
@@ -1662,7 +1806,7 @@ class RestaurantApiService implements ApiService {
         );
       }
     } catch (e) {
-      print('Toggle branch web orders error: $e');
+      debugPrint('Toggle branch web orders error: $e');
     }
     return ToggleWebOrdersResult(success: false);
   }
@@ -1679,7 +1823,7 @@ class RestaurantApiService implements ApiService {
         return List<Map<String, dynamic>>.from(jsonDecode(response.body));
       }
     } catch (e) {
-      print('Get printers error: $e');
+      debugPrint('Get printers error: $e');
     }
     return [];
   }
@@ -1696,7 +1840,7 @@ class RestaurantApiService implements ApiService {
         return Map<String, dynamic>.from(jsonDecode(response.body));
       }
     } catch (e) {
-      print('Add printer error: $e');
+      debugPrint('Add printer error: $e');
     }
     return null;
   }
@@ -1713,7 +1857,7 @@ class RestaurantApiService implements ApiService {
         return Map<String, dynamic>.from(jsonDecode(response.body));
       }
     } catch (e) {
-      print('Update printer error: $e');
+      debugPrint('Update printer error: $e');
     }
     return null;
   }
@@ -1726,9 +1870,58 @@ class RestaurantApiService implements ApiService {
           .timeout(const Duration(seconds: 5));
       return response.statusCode == 200 || response.statusCode == 204;
     } catch (e) {
-      print('Delete printer error: $e');
+      debugPrint('Delete printer error: $e');
     }
     return false;
+  }
+
+  // ─── Sync API ───────────────────────────────────────────────
+
+  /// دفع التغييرات المحلية للسيرفر — POST /api/sync/push
+  Future<List<Map<String, dynamic>>> syncPush(
+    String table,
+    List<Map<String, dynamic>> records,
+  ) async {
+    _ensureToken('syncPush');
+    try {
+      final response = await _dio
+          .post('/sync/push', data: {'table': table, 'records': records})
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        final data = response.data as Map<String, dynamic>? ?? {};
+        final results = data['results'];
+        if (results is List) {
+          return results.whereType<Map<String, dynamic>>().toList();
+        }
+      }
+    } catch (e) {
+      debugPrint('syncPush error ($table): $e');
+      rethrow;
+    }
+    return [];
+  }
+
+  /// سحب التغييرات من السيرفر منذ آخر مزامنة — GET /api/sync/pull
+  Future<List<Map<String, dynamic>>> syncPull(
+    String table,
+    String since,
+  ) async {
+    _ensureToken('syncPull');
+    try {
+      final response = await _dio
+          .get('/sync/pull', queryParameters: {'table': table, 'after': since})
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        final data = response.data as Map<String, dynamic>? ?? {};
+        final records = data['records'];
+        if (records is List) {
+          return records.whereType<Map<String, dynamic>>().toList();
+        }
+      }
+    } catch (e) {
+      debugPrint('syncPull error ($table): $e');
+    }
+    return [];
   }
 }
 

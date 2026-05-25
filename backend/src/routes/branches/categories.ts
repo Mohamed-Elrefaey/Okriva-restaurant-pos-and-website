@@ -178,12 +178,12 @@ router.post('/', requireAdmin, async (req: AuthRequest, res) => {
   try {
     const { branchId } = req.params;
     if (!await guardBranch(req, res, branchId)) return;
-    const { name, nameAr, sortOrder, isActive } = req.body;
+    const { name, nameAr, sortOrder, isActive, details } = req.body;
     if (!nameAr) return res.status(400).json({ error: 'اسم الفئة مطلوب' });
     const existing = await prisma.category.findFirst({ where: { branchId, nameAr } });
     if (existing) return res.status(400).json({ error: 'هذه الفئة موجودة بالفعل في هذا الفرع' });
     const category = await prisma.category.create({
-      data: { branchId, name: name || nameAr, nameAr, sortOrder: sortOrder ?? 0, isActive: isActive ?? true },
+      data: { branchId, name: name || nameAr, nameAr, sortOrder: sortOrder ?? 0, isActive: isActive ?? true, details },
     });
     console.log(`✅ Category created in branch ${branchId}: ${category.nameAr}`);
     res.status(201).json(category);
@@ -199,7 +199,7 @@ router.put('/:categoryId', requireAdmin, async (req: AuthRequest, res) => {
     if (!await guardBranch(req, res, branchId)) return;
     const existing = await prisma.category.findFirst({ where: { id: categoryId, branchId } });
     if (!existing) return res.status(404).json({ error: 'الفئة غير موجودة في هذا الفرع' });
-    const { name, nameAr, sortOrder, isActive } = req.body;
+    const { name, nameAr, sortOrder, isActive, details } = req.body;
     const category = await prisma.category.update({
       where: { id: categoryId },
       data: {
@@ -207,6 +207,7 @@ router.put('/:categoryId', requireAdmin, async (req: AuthRequest, res) => {
         ...(nameAr !== undefined && { nameAr }),
         ...(sortOrder !== undefined && { sortOrder }),
         ...(isActive !== undefined && { isActive }),
+        ...(details !== undefined && { details }),
       },
     });
     console.log(`✅ Category updated in branch ${branchId}: ${category.nameAr}`);

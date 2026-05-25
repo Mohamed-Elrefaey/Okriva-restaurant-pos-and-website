@@ -1,8 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:quickserve_shared/models/driver_model.dart';
 import 'package:quickserve_shared/models/order_model.dart';
+import 'package:quickserve_shared/providers/auth_provider.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:restaurant_system/providers/pos_provider.dart';
+import 'package:restaurant_system/providers/branch_provider.dart';
+import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/socket_service.dart';
@@ -23,10 +28,19 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
   int _totalUnpaidCount = 0;
   bool _isLoading = true;
   bool _isMounted = false;
+  // Tracks order IDs currently being processed to prevent double-payment
+  final _processingOrderIds = <String>{};
   Timer? _pollTimer;
+  // Diagnostic — last successful fetch timestamp. Surfaced in the footer so
+  // when a user thinks "my order isn't appearing" they can see whether the
+  // screen is actually polling. Was previously invisible — fetches happened
+  // silently every 5 s, so the user couldn't tell stale-display from no-data.
+  DateTime? _lastFetchAt;
   // Managed callbacks — survive socket reconnects
   Function(Map<String, dynamic>)? _orderAcceptedHandler;
   Function(Map<String, dynamic>)? _statusBroadcastHandler;
+  // Tracks the PosProvider version so we can detect new local orders
+  int _lastLocalOrdersVersion = -1;
 
   @override
   void initState() {
@@ -38,7 +52,24 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
       const Duration(seconds: 5),
       (_) => _fetchOrders(),
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _listenSocket());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _listenSocket();
+      // Subscribe to immediate local-order notifications from CartPanel
+      final posProvider = context.read<PosProvider>();
+      _lastLocalOrdersVersion = posProvider.localOrdersVersion;
+      posProvider.addListener(_onPosProviderChanged);
+    });
+  }
+
+  void _onPosProviderChanged() {
+    if (!_isMounted) return;
+    try {
+      final version = context.read<PosProvider>().localOrdersVersion;
+      if (version != _lastLocalOrdersVersion) {
+        _lastLocalOrdersVersion = version;
+        _fetchOrders();
+      }
+    } catch (_) {}
   }
 
   void _listenSocket() {
@@ -52,6 +83,16 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
       if (_isMounted) _fetchOrders();
     };
     SocketService.onOrderStatusBroadcast(_statusBroadcastHandler!);
+
+    // New POS order created on this branch → refresh immediately so the
+    // user doesn't wait up to 5 s for the polling timer. This event is
+    // emitted by backend POST /orders for every order created on the
+    // branch (POS-initiated and web-initiated). Without it the unpaid
+    // screen would silently lag behind cart confirmation by up to 5 s,
+    // which felt like "the order didn't show up at all".
+    SocketService.on('order:created', (_) {
+      if (_isMounted) _fetchOrders();
+    });
 
     // Raw socket listeners for events not yet in the managed system
     SocketService.on('order:paid', (data) {
@@ -120,27 +161,52 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
     if (_statusBroadcastHandler != null) {
       SocketService.removeCallback(_statusBroadcastHandler!);
     }
+    try {
+      context.read<PosProvider>().removeListener(_onPosProviderChanged);
+    } catch (_) {}
     super.dispose();
   }
 
   Future<void> _fetchOrders() async {
+    // Local SQLite is the ONLY source of truth — no server read.
+    // getUnpaidOrdersWithItems() loads items + extras so printing works offline.
+    // The query excludes deleted, COMPLETED, CANCELLED, and REJECTED orders, so
+    // marking-paid locally removes the order from view on the very next poll.
     try {
-      final api = context.read<RestaurantApiService>();
-      final result = await api.getUnpaidOrders();
-      if (mounted) {
-        setState(() {
-          _dineInOrders = (result['dineIn'] as List?)?.cast<Order>() ?? [];
-          _deliveryOrders = (result['delivery'] as List?)?.cast<Order>() ?? [];
-          _pickupOrders = (result['pickup'] as List?)?.cast<Order>() ?? [];
-          _totalUnpaidCount =
-              _dineInOrders.length +
-              _deliveryOrders.length +
-              _pickupOrders.length;
-          _isLoading = false;
-        });
-        _updateBadgeInParent();
+      // BranchProvider is the primary source; fall back to the JWT restaurantId
+      // (which equals branchId for cashiers) in case BranchProvider hasn't been
+      // initialized yet on this particular session startup.
+      final branchId = context.read<BranchProvider>().currentBranchId
+          ?? context.read<AuthProvider>().currentUser?.restaurantId
+          ?? '';
+      if (branchId.isEmpty) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
       }
-    } catch (_) {
+      final localRows =
+          await OfflineDatabaseService.getUnpaidOrdersWithItems(branchId);
+      if (!mounted) return;
+      final parsed = <Order>[];
+      for (final row in localRows) {
+        try {
+          parsed.add(Order.fromJson(row));
+        } catch (_) {}
+      }
+      setState(() {
+        _dineInOrders =
+            parsed.where((o) => o.type.toUpperCase().contains('DINE_IN')).toList();
+        _deliveryOrders =
+            parsed.where((o) => o.type.toUpperCase().contains('DELIVERY')).toList();
+        _pickupOrders =
+            parsed.where((o) => o.type.toUpperCase().contains('PICKUP')).toList();
+        _totalUnpaidCount =
+            _dineInOrders.length + _deliveryOrders.length + _pickupOrders.length;
+        _isLoading = false;
+        _lastFetchAt = DateTime.now();
+      });
+      _updateBadgeInParent();
+    } catch (e) {
+      debugPrint('⚠️ UnpaidOrders: local load error: $e');
       if (mounted) setState(() => _isLoading = false);
     }
   }
@@ -157,91 +223,181 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
   }
 
   Future<void> _markPaid(Order order) async {
-    // Print first (non-blocking — failure shows warning but does not abort payment)
+    if (_processingOrderIds.contains(order.id)) return;
+    _processingOrderIds.add(order.id);
     try {
+      // Capture services before any async gap
       final printService = context.read<PrintService>();
-      await printService.printDineInInvoice(order);
-      await printService.openCashDrawer();
-    } catch (e) {
-      debugPrint('⚠️ Dine-in print error: $e');
-      if (mounted) _showSnackbar(
-        'تم الطلب ولكن فشلت الطباعة:\n${e.toString().replaceFirst("Exception: ", "")}',
-        color: Colors.orange,
-      );
-    }
-    // Mark paid regardless of print result
-    try {
       final api = context.read<RestaurantApiService>();
-      final result = await api.markOrderPaid(order.id, paymentMethod: 'cash');
-      if (!mounted) return;
-      if (result != null) {
-        _fetchOrders();
-        _showSnackbar('تم إتمام الطلب #${order.orderNumber}');
-      } else {
-        _showSnackbar('فشل تأكيد الدفع', color: Colors.red);
+
+      // Step 1: Update local DB FIRST — before print, before any await that
+      // allows the user to navigate away. If navigation happens during print
+      // the new widget's _fetchOrders will see the updated DB and skip this order.
+      await OfflineDatabaseService.markOrderCompletedAndPaid(order.id, order.orderNumber);
+
+      // Step 2: Remove from UI immediately (optimistic)
+      if (!_isMounted) return;
+      setState(() {
+        _dineInOrders.removeWhere((o) => o.id == order.id);
+        _totalUnpaidCount =
+            _dineInOrders.length + _deliveryOrders.length + _pickupOrders.length;
+      });
+      _updateBadgeInParent();
+
+      // Step 3: Print (slow — DB already committed above so navigation is safe)
+      try {
+        await printService.printDineInInvoice(order);
+        await printService.openCashDrawer();
+      } catch (e) {
+        debugPrint('⚠️ Dine-in print error: $e');
+        if (_isMounted) {
+          _showSnackbar(
+            'تم الطلب ولكن فشلت الطباعة:\n${e.toString().replaceFirst("Exception: ", "")}',
+            color: Colors.orange,
+          );
+        }
       }
-    } catch (e) {
-      if (mounted) _showSnackbar('خطأ في تأكيد الدفع: $e', color: Colors.red);
+
+      // Step 4: Sync to server.
+      // POS orders have a local UUID that the server doesn't know; look up the
+      // server-assigned UUID from the sync queue so markOrderPaid doesn't 404.
+      final serverId =
+          await LocalDatabase.getServerIdForLocalId('orders', order.id);
+      final apiId = serverId ?? order.id;
+      final result = await api.markOrderPaid(apiId, paymentMethod: 'cash');
+      if (result != null) {
+        await OfflineDatabaseService.markOrderAsSynced(order.id);
+      } else {
+        // Server unreachable or order not yet pushed — patch the INSERT queue
+        // entry so the order is created as paid when connectivity returns.
+        await LocalDatabase.updateQueueAsPaid(order.id, 'cash');
+      }
+    } finally {
+      _processingOrderIds.remove(order.id);
     }
   }
 
   Future<void> _processPickupPayment(Order order) async {
-    // Print first (non-blocking — failure shows warning but does not abort payment)
+    if (_processingOrderIds.contains(order.id)) return;
+    _processingOrderIds.add(order.id);
     try {
+      // Capture services before any async gap
       final printService = context.read<PrintService>();
-      await printService.printCustomerInvoice(order);
-      await printService.openCashDrawer();
-    } catch (e) {
-      debugPrint('⚠️ Pickup print error: $e');
-      if (mounted) _showSnackbar(
-        'تم الدفع ولكن فشلت الطباعة:\n${e.toString().replaceFirst("Exception: ", "")}',
-        color: Colors.orange,
-      );
-    }
-    // Mark paid regardless of print result
-    try {
       final api = context.read<RestaurantApiService>();
-      final result = await api.markOrderPaid(order.id, paymentMethod: 'cash');
-      if (!mounted) return;
-      if (result != null) {
-        _fetchOrders();
-        _showSnackbar('تم دفع الطلب #${order.orderNumber} وطباعة الفاتورة');
-      } else {
-        _showSnackbar('فشل تأكيد الدفع', color: Colors.red);
+
+      // Step 1: Update local DB FIRST
+      await OfflineDatabaseService.markOrderCompletedAndPaid(order.id, order.orderNumber);
+
+      // Step 2: Remove from UI immediately
+      if (!_isMounted) return;
+      setState(() {
+        _pickupOrders.removeWhere((o) => o.id == order.id);
+        _totalUnpaidCount =
+            _dineInOrders.length + _deliveryOrders.length + _pickupOrders.length;
+      });
+      _updateBadgeInParent();
+
+      // Step 3: Print (DB already committed)
+      try {
+        await printService.printCustomerInvoice(order);
+        await printService.openCashDrawer();
+      } catch (e) {
+        debugPrint('⚠️ Pickup print error: $e');
+        if (_isMounted) {
+          _showSnackbar(
+            'تم الدفع ولكن فشلت الطباعة:\n${e.toString().replaceFirst("Exception: ", "")}',
+            color: Colors.orange,
+          );
+        }
       }
-    } catch (e) {
-      if (mounted) _showSnackbar('خطأ في تأكيد الدفع: $e', color: Colors.red);
+
+      // Step 4: Sync to server — use server UUID to avoid 404 on POS orders
+      final serverId =
+          await LocalDatabase.getServerIdForLocalId('orders', order.id);
+      final apiId = serverId ?? order.id;
+      final result = await api.markOrderPaid(apiId, paymentMethod: 'cash');
+      if (result != null) {
+        await OfflineDatabaseService.markOrderAsSynced(order.id);
+      } else {
+        await LocalDatabase.updateQueueAsPaid(order.id, 'cash');
+      }
+    } finally {
+      _processingOrderIds.remove(order.id);
     }
   }
 
   Future<void> _markCashCollected(Order order) async {
+    if (_processingOrderIds.contains(order.id)) return;
+    _processingOrderIds.add(order.id);
     try {
-      // Delivery: customer already has web confirmation OR receipt was printed
-      // at handoff. No additional receipt needed on cash collection.
-
       final api = context.read<RestaurantApiService>();
-      final success = await api.markCashCollected(order.id);
+      // Step 1: Update local DB FIRST
+      await OfflineDatabaseService.markOrderCompletedAndPaid(order.id, order.orderNumber);
+      // Step 2: Remove from UI immediately
       if (!_isMounted) return;
-      if (success) {
-        setState(() {
-          _deliveryOrders.removeWhere((o) => o.id == order.id);
-        });
-        _showSnackbar(
-          'تم تحصيل المبلغ من الدليفري للطلب #${order.orderNumber}',
-        );
+      setState(() {
+        _deliveryOrders.removeWhere((o) => o.id == order.id);
+        _totalUnpaidCount =
+            _dineInOrders.length + _deliveryOrders.length + _pickupOrders.length;
+      });
+      _updateBadgeInParent();
+      // Step 3: Sync to server — use server UUID to avoid 404 on POS orders
+      final serverId =
+          await LocalDatabase.getServerIdForLocalId('orders', order.id);
+      final apiId = serverId ?? order.id;
+      final ok = await api.markCashCollected(apiId);
+      if (!ok) {
+        await LocalDatabase.updateQueueAsPaid(order.id, 'cash');
       } else {
-        _showSnackbar('فشل تحصيل المبلغ', color: Colors.red);
+        await OfflineDatabaseService.markOrderAsSynced(order.id);
       }
-    } catch (e) {
-      if (!_isMounted) return;
-      _showSnackbar('خطأ: $e', color: Colors.red);
+    } finally {
+      _processingOrderIds.remove(order.id);
     }
   }
 
   Future<void> _assignDriverAndPrint(Order order) async {
     try {
+      // Capture services and branchId before any async gap
       final api = context.read<RestaurantApiService>();
-      final drivers = await api.getDrivers(isActive: true);
+      final printService = context.read<PrintService>();
+      final branchId = context.read<BranchProvider>().currentBranchId
+          ?? context.read<AuthProvider>().currentUser?.restaurantId
+          ?? '';
+
+      // Offline-first: try branch-scoped API (getBranchDrivers uses Dio and
+      // throws on network errors, so the catch block correctly activates for
+      // the local-DB fallback). The old getDrivers() used http and silently
+      // returned [] on any error, so the fallback never ran.
+      List<Driver> drivers = [];
+      try {
+        if (branchId.isNotEmpty) {
+          drivers = await api.getBranchDrivers(branchId, isActive: true);
+        }
+        // Cache fetched drivers locally so next offline access is fresh
+        if (drivers.isNotEmpty && branchId.isNotEmpty) {
+          OfflineDatabaseService.syncDrivers(
+            drivers.map((d) => d.toJson()).toList(),
+            branchId,
+          ).catchError((_) {});
+        }
+      } catch (_) {
+        // Network error or server unreachable — load from local SQLite
+        if (branchId.isNotEmpty) {
+          final rows = await OfflineDatabaseService.getDrivers(branchId);
+          drivers = rows.map((row) => Driver.fromJson({
+            'id': row['id'],
+            'restaurantId': row['restaurant_id'] ?? branchId,
+            'name': row['name'] ?? '',
+            'phone': row['phone'] ?? '',
+            'isActive': (row['is_active'] as int?) == 1,
+            'totalDeliveries': row['total_deliveries'] ?? 0,
+            'totalCollected': (row['total_collected'] as num?)?.toDouble() ?? 0.0,
+            'createdAt': DateTime.now().toIso8601String(),
+            'updatedAt': DateTime.now().toIso8601String(),
+          })).toList();
+        }
+      }
       if (!_isMounted) return;
 
       final driverId = await showDialog<String>(
@@ -279,13 +435,35 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
       );
       if (driverId == null) return;
 
-      await api.assignDriver(order.id, driverId);
-      final printService = context.read<PrintService>();
-      await printService.printDeliveryReceiptFromOrder(order, copies: 2);
-      await _fetchOrders();
-      if (_isMounted) {
-        _showSnackbar('تم تسليم الطلب للسواق وطباعة الريست');
+      // 1. Update local DB immediately (offline-first) — sets driver_id +
+      //    status='handed_to_driver'. Next _fetchOrders call will synthesise
+      //    driverDelivery from the driver table so hasDriver becomes true and
+      //    the button flips to "تحصيل من الدليفري".
+      await OfflineDatabaseService.updateOrderDriver(order.id, driverId);
+
+      // 2. Assign driver server-side; use updated order for print if available,
+      //    otherwise fall back to local order so print always happens.
+      Order orderToPrint = order;
+      try {
+        final updatedOrder = await api.assignDriver(order.id, driverId);
+        if (updatedOrder != null) orderToPrint = updatedOrder;
+      } catch (e) {
+        debugPrint('⚠️ assignDriver failed — printing from local data: $e');
+        // Queue the assignment for background sync when connection returns
+        await LocalDatabase.enqueue(
+          entity: 'orders',
+          entityId: order.id,
+          action: 'UPDATE',
+          data: {'driverId': driverId, 'status': 'handed_to_driver'},
+        );
       }
+
+      if (!_isMounted) return;
+      // Single driver copy. The legacy 2-copy mode (driver + restaurant
+      // archive) was retired — restaurants keep order records in the
+      // backend, no paper duplicate needed.
+      await printService.printDeliveryReceiptFromOrder(orderToPrint, copies: 1);
+      await _fetchOrders();
     } catch (e) {
       if (_isMounted) {
         _showSnackbar('خطأ: $e', color: Colors.red);
@@ -329,18 +507,67 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : TabBarView(
-              controller: _tabController,
+          : Column(
               children: [
-                _buildPickupTab(),
-                _buildDeliveryTab(),
-                _buildDineInTab(),
+                Expanded(
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildPickupTab(),
+                      _buildDeliveryTab(),
+                      _buildDineInTab(),
+                    ],
+                  ),
+                ),
+                _buildFooter(),
               ],
             ),
     );
   }
 
+  /// Diagnostic footer — shows total unpaid count, per-tab counts, and the
+  /// timestamp of the most recent fetch + a manual refresh button. Lets the
+  /// user verify "the screen is actually polling, just zero matching orders"
+  /// vs "polling broken / endpoint never returns my order".
+  Widget _buildFooter() {
+    final ts = _lastFetchAt;
+    final fetchedAgo = ts == null
+        ? '—'
+        : '${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}:${ts.second.toString().padLeft(2, '0')}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade100,
+        border: Border(top: BorderSide(color: Colors.grey.shade300)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.refresh, size: 14, color: Colors.grey.shade600),
+          const SizedBox(width: 4),
+          Text(
+            'آخر تحديث: $fetchedAgo  •  الإجمالي: $_totalUnpaidCount  '
+            '(استلام: ${_pickupOrders.length}, '
+            'دليفري: ${_deliveryOrders.length}, '
+            'صالة: ${_dineInOrders.length})',
+            style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+          ),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: _fetchOrders,
+            icon: const Icon(Icons.refresh, size: 14),
+            label: const Text('تحديث', style: TextStyle(fontSize: 12)),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+              minimumSize: const Size(0, 28),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEmptyState(String message) {
+    final branchName = context.read<BranchProvider>().currentBranch?.name;
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -351,14 +578,22 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
             message,
             style: TextStyle(fontSize: 16, color: Colors.grey[500]),
           ),
+          if (branchName != null && branchName.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'الفرع الحالي: $branchName',
+              style: TextStyle(fontSize: 13, color: Colors.grey[400]),
+            ),
+          ],
         ],
       ),
     );
   }
 
   Widget _buildPickupTab() {
-    if (_pickupOrders.isEmpty)
+    if (_pickupOrders.isEmpty) {
       return _buildEmptyState('لا توجد طلبات استلام غير مدفوعة');
+    }
     return RefreshIndicator(
       onRefresh: _fetchOrders,
       child: ListView.builder(
@@ -760,7 +995,11 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.hourglass_top, size: 12, color: Colors.amber),
+                        Icon(
+                          Icons.hourglass_top,
+                          size: 12,
+                          color: Colors.amber,
+                        ),
                         SizedBox(width: 4),
                         Text(
                           'ينتظر العميل',
@@ -896,4 +1135,3 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
     );
   }
 }
-

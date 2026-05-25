@@ -107,7 +107,7 @@ router.get('/areas/all', async (req, res) => {
         }
         const areas = await index_1.prisma.area.findMany({
             where: {
-                branch: { restaurantId: restaurant.id, isActive: true },
+                branch: { restaurantId: restaurant.id, isActive: true, acceptingWebOrders: true },
                 isActive: true,
             },
             include: {
@@ -117,17 +117,12 @@ router.get('/areas/all', async (req, res) => {
                         name: true,
                         nameAr: true,
                         isMain: true,
-                        acceptingWebOrders: true,
-                        branchStatus: { select: { isPosConnected: true } },
                     },
                 },
             },
             orderBy: [{ branch: { isMain: 'desc' } }, { nameAr: 'asc' }],
         });
-        // Only include areas from branches that accept web orders
-        // POS connection is validated later in check-availability before order placement
-        const liveAreas = areas.filter((a) => a.branch.acceptingWebOrders);
-        res.json(liveAreas.map((a) => ({
+        res.json(areas.map((a) => ({
             id: a.id,
             name: a.name,
             nameAr: a.nameAr,
@@ -142,7 +137,7 @@ router.get('/areas/all', async (req, res) => {
                 name: a.branch.name,
                 nameAr: a.branch.nameAr,
                 isMain: a.branch.isMain,
-                acceptingWebOrders: true,
+                acceptingWebOrders: true, // guaranteed by DB where clause
             },
         })));
     }

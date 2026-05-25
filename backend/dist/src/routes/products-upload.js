@@ -59,7 +59,7 @@ router.post('/upload', auth_1.requireAdmin, upload.single('file'), async (req, r
             return res.status(400).json({ error: 'لم يتم رفع ملف' });
         }
         const categories = await index_1.prisma.category.findMany({
-            where: { branchId, isActive: true }
+            where: { branchId }
         });
         const categoryMap = new Map();
         for (const cat of categories) {
@@ -109,7 +109,7 @@ router.post('/upload', auth_1.requireAdmin, upload.single('file'), async (req, r
             }
             const categoryId = categoryMap.get(categoryName.toString().trim());
             if (!categoryId) {
-                errors.push({ row: rowNum, message: `القسم "${categoryName}" غير موجود` });
+                errors.push({ row: rowNum, message: `القسم "${categoryName}" غير موجود — يرجى رفع الأقسام أولاً` });
                 continue;
             }
             const sizes = [];

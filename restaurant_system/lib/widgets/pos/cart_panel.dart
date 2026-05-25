@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:quickserve_shared/models/area_model.dart';
+import 'package:uuid/uuid.dart';
+import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
-import 'package:quickserve_shared/models/customer_model.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/widgets/cart/unified_cart.dart';
 import 'package:restaurant_system/providers/pos_provider.dart';
+import 'package:restaurant_system/services/branch_sync_service.dart';
+import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/sync_service.dart';
 
 class CartPanel extends StatefulWidget {
   const CartPanel({super.key});
@@ -17,36 +21,119 @@ class CartPanel extends StatefulWidget {
 }
 
 class _CartPanelState extends State<CartPanel> {
-  List<Area> _areas = [];
   bool _isSubmitting = false;
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadAreas());
-  }
-
-  Future<void> _loadAreas() async {
-    try {
-      final pos = context.read<PosProvider>();
-      if (mounted) setState(() => _areas = pos.areas);
-    } catch (e) {
-      debugPrint('CartPanel: area load error: $e');
-    }
-  }
-
   Future<Customer?> _searchCustomer(String phone) async {
-    try {
-      final api = context.read<RestaurantApiService>();
-      return await api.getCustomerByPhone(phone);
-    } catch (_) {
-      return null;
+    // Capture services before any async gap
+    final auth = context.read<AuthProvider>();
+    final api = context.read<RestaurantApiService>();
+    final restaurantId = auth.currentUser?.restaurantId ?? '';
+
+    // Helper: load address rows from local DB and map to camelCase JSON list
+    Future<List<Map<String, dynamic>>> loadLocalAddresses(String customerId) async {
+      if (customerId.isEmpty) return [];
+      try {
+        final rows = await OfflineDatabaseService.getCustomerAddresses(customerId);
+        return rows.map((a) => <String, dynamic>{
+          'id': a['id'],
+          'customerId': a['customer_id'],
+          'areaId': a['area_id'],
+          'address': a['address'] ?? '',
+          'building': a['building'],
+          'floor': a['floor'],
+          'apartment': a['apartment'],
+          'label': a['label'],
+          'landmark': a['landmark'],
+          'isDefault': (a['is_default'] as int?) == 1,
+        }).toList();
+      } catch (_) {
+        return [];
+      }
     }
+
+    // 1. Local SQLite first — works offline immediately.
+    //    If the customer is found but has no cached addresses, save them as a
+    //    fallback and fall through to the API call so addresses are fetched and
+    //    cached on the spot (the initial bulk sync typically omits address data).
+    Customer? localCustomer;
+    if (restaurantId.isNotEmpty) {
+      try {
+        final row = await OfflineDatabaseService.getCustomer(restaurantId, phone);
+        if (row != null) {
+          final customerId = row['id'] as String? ?? '';
+          final addresses = await loadLocalAddresses(customerId);
+          final base = Customer.fromJson({
+            'id': customerId,
+            'phone': row['phone'] ?? phone,
+            'name': row['name'],
+            'totalOrders': row['total_orders'] ?? 0,
+            'totalSpent': row['total_spent'] ?? 0.0,
+            'firstOrderAt': row['first_order_at'],
+            'lastOrderAt': row['last_order_at'],
+            'addresses': addresses,
+          });
+          // Addresses already cached — return immediately, no network needed
+          if (addresses.isNotEmpty) return base;
+          // No addresses yet — keep as offline fallback and fall through to API
+          localCustomer = base;
+        }
+      } catch (e) {
+        debugPrint('⚠️ CartPanel: local customer search error: $e');
+      }
+    }
+
+    // 2. Fallback: extract customer info from locally-cached order history
+    //    Only runs when the customer isn't in the customer table at all.
+    if (localCustomer == null) {
+      try {
+        final orderRow =
+            await OfflineDatabaseService.getCustomerFromOrders(restaurantId, phone);
+        if (orderRow != null &&
+            (orderRow['customer_name'] as String?)?.isNotEmpty == true) {
+          final customerId = orderRow['customer_id'] as String? ?? '';
+          final addresses = await loadLocalAddresses(customerId);
+          final base = Customer.fromJson({
+            'id': customerId,
+            'phone': phone,
+            'name': orderRow['customer_name'],
+            'addresses': addresses,
+          });
+          if (addresses.isNotEmpty) return base;
+          localCustomer = base;
+        }
+      } catch (_) {}
+    }
+
+    // 3. API (online) — fetches full customer with addresses and caches them.
+    //    Runs both when no local record exists AND when a local record was found
+    //    but had no addresses (e.g. first delivery order after initial sync).
+    try {
+      final withAddr = await api.getCustomerWithAddress(phone);
+      if (withAddr != null) {
+        final customer = Customer(
+          id: withAddr.id,
+          phone: withAddr.phone,
+          name: withAddr.name,
+          totalOrders: withAddr.totalOrders,
+          totalSpent: withAddr.totalSpent,
+          addresses: withAddr.allAddresses,
+        );
+        if (restaurantId.isNotEmpty) {
+          OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
+              .catchError((_) {});
+        }
+        return customer;
+      }
+    } catch (_) {}
+
+    // API unreachable (offline) — return local record so name at least pre-fills
+    return localCustomer;
   }
 
   String? _getAreaName(String areaId) {
     try {
-      return _areas.firstWhere((a) => a.id == areaId).nameAr;
+      final areas = context.read<PosProvider>().areas;
+      return areas.firstWhere((a) => a.id == areaId).nameAr;
     } catch (_) {
       return null;
     }
@@ -60,86 +147,111 @@ class _CartPanelState extends State<CartPanel> {
       final api = context.read<RestaurantApiService>();
       final auth = context.read<AuthProvider>();
       final cart = context.read<CartProvider>();
+      final printService = context.read<PrintService>();
       final userId = auth.currentUser?.id ?? '';
       final restaurantId = auth.currentUser?.restaurantId ?? '';
+      final cashierName = auth.currentUser?.name;
+
+      // التقاط بيانات العميل قبل مسح السلة
+      final customerPhone = cart.customerPhone;
+      final customerName = cart.customerName;
+      final hasCustomer = cart.customer != null;
+
+      final posProvider = context.read<PosProvider>();
+
+      final orderType = (payload['type'] as String? ?? '').toUpperCase();
+      final bool localIsPaid = orderType == 'PICKUP' || orderType == 'PICKUP_PAID';
+      // ACCEPTED = active unpaid order visible in UnpaidOrdersScreen.
+      // COMPLETED = paid immediately (customer present pickup).
+      final String localStatus = localIsPaid ? 'COMPLETED' : 'ACCEPTED';
+
+      // ── رقم الطلب المحلي: يُنشأ فوراً حتى بدون اتصال ────────
+      final localOrderNumber =
+          await LocalDatabase.getNextLocalOrderNumber(restaurantId.isNotEmpty ? restaurantId : 'default');
+
+      // Stable UUID used as both the local DB primary key and as offlineId sent
+      // to the server. SyncService._mergeOrders matches by offlineId first, so
+      // when the server echoes the order back during a pull, it finds this row
+      // and skips the insert — preventing the duplicate-order bug.
+      final localOrderId = const Uuid().v4();
 
       final orderData = {
         ...payload,
+        'id': localOrderId,
+        'offlineId': localOrderId,
         'createdById': userId,
+        'orderNumber': localOrderNumber,
+        'simpleOrderNumber': localOrderNumber,
         if (restaurantId.isNotEmpty) 'restaurantId': restaurantId,
+        if (restaurantId.isNotEmpty) 'branchId': restaurantId,
       };
 
-      final order = await api.createOrder(orderData);
+      // ── الخطوة 1: حفظ محلي فوري (أقل من 100ms) ───────────────
+      final localId = await LocalDatabase.saveOrderAndEnqueue({
+        ...orderData,
+        'status': localStatus,
+        'isPaid': localIsPaid,
+        'source': 'POS',
+        'isSynced': false,
+        'lastModified': DateTime.now().millisecondsSinceEpoch,
+      });
 
       if (!mounted) return;
 
-      if (order != null) {
-        // Persist customer if phone was entered but no linked customer
-        if (cart.customerPhone.isNotEmpty && cart.customer == null) {
-          try {
-            await api.findOrCreateCustomer(
-              cart.customerPhone,
-              name: cart.customerName.isNotEmpty ? cart.customerName : null,
-            );
-          } catch (_) {}
-        }
+      // ── إشعار فوري لصفحة الطلبات غير المدفوعة ────────────────
+      // يجعل الطلب يظهر فوراً بدون انتظار 5 ثواني للـ poll timer
+      if (!localIsPaid) posProvider.notifyLocalOrderCreated();
 
-        // ── Print receipts based on order type ──────────────────────
-        try {
-          final printService = context.read<PrintService>();
+      // ── الخطوة 2: طباعة المطبخ فوراً من البيانات المحلية ──────
+      // تطبع حتى في وضع عدم الاتصال — لا حاجة لانتظار السيرفر
+      _printKitchenFromLocal(
+        printService: printService,
+        orderData: orderData,
+        localId: localId,
+        cashierName: cashierName,
+      ).catchError((e) => debugPrint('⚠️ خطأ طباعة المطبخ المحلي: $e'));
 
-          // All POS orders get a kitchen receipt
-          await printService.printKitchenReceiptFromOrder(order);
+      // ── الخطوة 2b: إرسال الطلب للفرع الرئيسي عبر Socket.io ──
+      BranchSyncService.emitNewOrder({
+        ...orderData,
+        'id': localId,
+      });
 
-          // Pickup orders also get a customer receipt (immediate payment assumed)
-          if (order.type == 'PICKUP') {
-            await printService.printPickupInvoice(order);
-            await printService.openCashDrawer();
-          }
-        } catch (e) {
-          debugPrint('⚠️ Print error after order creation: $e');
-          if (mounted) {
-            final msg = e.toString().replaceFirst('Exception: ', '');
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Row(
-                  children: [
-                    const Icon(Icons.print_disabled, color: Colors.white, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text('تم الطلب ولكن فشلت الطباعة:\n$msg')),
-                  ],
-                ),
-                backgroundColor: Colors.orange,
-                duration: const Duration(seconds: 5),
-              ),
-            );
-          }
-        }
+      // مسح السلة فوراً
+      cart.clearCart();
 
-        cart.clearCart();
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white, size: 18),
-                const SizedBox(width: 8),
-                Text(
-                  'تم تأكيد الطلب #${order.serialNumber > 0 ? order.serialNumber : ''}',
-                ),
-              ],
-            ),
-            backgroundColor: Colors.green,
-            duration: const Duration(seconds: 2),
-          ),
+      // ── الخطوة 3: إرسال للسيرفر ──────────────────────────────
+      // For immediately-paid orders (PICKUP/PICKUP_PAID): _syncOrderToServer
+      // handles the push AND prints the customer receipt from the server response.
+      //
+      // For unpaid orders (DINE_IN/DELIVERY/PICKUP_UNPAID): skip _syncOrderToServer
+      // and use SyncService as the sole push path. Running both concurrently creates
+      // a race condition where the server may create two UUIDs (S1 via createOrder,
+      // S2 via syncPush); SyncService pull then inserts S2 as a new local row,
+      // causing the order to appear twice in UnpaidOrdersScreen.
+      if (localIsPaid) {
+        _syncOrderToServer(
+          api: api,
+          orderData: orderData,
+          localId: localId,
+          customerPhone: customerPhone,
+          customerName: customerName,
+          hasCustomer: hasCustomer,
+          restaurantId: restaurantId,
         );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('فشل إرسال الطلب، حاول مجدداً'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        // Trigger an immediate sync cycle so the order reaches the server quickly.
+        SyncService.trySync().catchError((_) => false);
+        // Save new customer record for offline lookup (best-effort).
+        if (customerPhone.isNotEmpty && !hasCustomer && restaurantId.isNotEmpty) {
+          api.findOrCreateCustomer(
+            customerPhone,
+            name: customerName.isNotEmpty ? customerName : null,
+          ).then((customer) {
+            OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
+                .catchError((_) {});
+          }).catchError((_) {});
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -152,10 +264,143 @@ class _CartPanelState extends State<CartPanel> {
     }
   }
 
+  /// طباعة إيصال المطبخ فوراً من البيانات المحلية (قبل تأكيد السيرفر).
+  Future<void> _printKitchenFromLocal({
+    required PrintService printService,
+    required Map<String, dynamic> orderData,
+    required String localId,
+    String? cashierName,
+  }) async {
+    final rawItems = orderData['items'] as List? ?? [];
+    final items = rawItems.map<OrderItem>((item) {
+      final rawExtras = (item['extras'] as List?) ?? [];
+      final extras = rawExtras.map<OrderItemExtra>((e) => OrderItemExtra(
+        id: '',
+        extraId: e['extraId'] as String? ?? '',
+        extraName: e['extraName'] as String? ?? '',
+        quantity: (e['quantity'] as num?)?.toInt() ?? 1,
+        unitPrice: (e['unitPrice'] as num?)?.toDouble() ?? 0,
+        totalPrice: (e['totalPrice'] as num?)?.toDouble() ?? 0,
+      )).toList();
+      return OrderItem(
+        id: item['productId'] as String? ?? '',
+        productId: item['productId'] as String? ?? '',
+        productName: item['productName'] as String? ?? '',
+        sizeId: item['sizeId'] as String?,
+        sizeName: item['sizeName'] as String?,
+        sizePrice: (item['sizePrice'] as num?)?.toDouble() ?? 0,
+        quantity: (item['quantity'] as num?)?.toInt() ?? 1,
+        unitPrice: (item['unitPrice'] as num?)?.toDouble() ?? 0,
+        totalPrice: (item['totalPrice'] as num?)?.toDouble() ?? 0,
+        notes: item['notes'] as String?,
+        extras: extras,
+      );
+    }).toList();
+
+    final now = DateTime.now();
+    final syntheticOrder = Order(
+      id: localId,
+      orderNumber: orderData['orderNumber'] as String? ?? localId,
+      simpleOrderNumber: orderData['simpleOrderNumber'] as String? ?? orderData['orderNumber'] as String? ?? localId,
+      cashierName: cashierName,
+      type: orderData['type'] as String? ?? 'PICKUP',
+      status: 'PENDING',
+      customerId: '',
+      customerPhone: orderData['customerPhone'] as String? ?? '',
+      customerName: orderData['customerName'] as String?,
+      tableNumber: orderData['tableNumber'] as String?,
+      subtotal: (orderData['subtotal'] as num?)?.toDouble() ?? 0,
+      total: (orderData['total'] as num?)?.toDouble() ?? 0,
+      items: items,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    await printService.printKitchenReceiptFromOrder(syntheticOrder);
+  }
+
+  /// إرسال الطلب للسيرفر في الخلفية بدون إيقاف الواجهة.
+  Future<void> _syncOrderToServer({
+    required RestaurantApiService api,
+    required Map<String, dynamic> orderData,
+    required String localId,
+    required String customerPhone,
+    required String customerName,
+    required bool hasCustomer,
+    required String restaurantId,
+  }) async {
+    try {
+      final order = await api
+          .createOrder(orderData)
+          .timeout(const Duration(seconds: 10));
+
+      if (order != null) {
+        // المزامنة نجحت — تحديث السجل المحلي
+        await OfflineDatabaseService.markOrderAsSynced(localId);
+        await LocalDatabase.markSyncedByEntityId('orders', localId, serverId: order.id);
+
+        // حفظ بيانات العميل إن لم يكن موجوداً + تخزين محلي للبحث offline
+        if (customerPhone.isNotEmpty && !hasCustomer && restaurantId.isNotEmpty) {
+          api.findOrCreateCustomer(
+            customerPhone,
+            name: customerName.isNotEmpty ? customerName : null,
+          ).then((customer) {
+            OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
+                .catchError((_) {});
+          }).catchError((_) {});
+        }
+
+        // المطبخ طُبع مسبقاً محلياً — طباعة إيصال العميل فقط من بيانات السيرفر
+        if (mounted) {
+          _printCustomerReceiptsOnly(order).catchError((e) {
+            debugPrint('⚠️ خطأ الطباعة (غير حارج): $e');
+          });
+        }
+      } else {
+        // السيرفر رفض الطلب — سيعيد المحاولة SyncService
+        debugPrint('⚠️ السيرفر رفض الطلب — محفوظ محلياً للمزامنة لاحقاً');
+        _showOfflineSnackbar();
+      }
+    } catch (_) {
+      // خطأ شبكة — الطلب محفوظ محلياً وسيتم مزامنته تلقائياً
+      debugPrint('⚠️ لا اتصال — الطلب محفوظ محلياً');
+      _showOfflineSnackbar();
+      // تشغيل دورة مزامنة فورية عند عودة الاتصال
+      SyncService.trySync().catchError((_) => false);
+    }
+  }
+
+  void _showOfflineSnackbar() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('تم حفظ الطلب محلياً — سيتم المزامنة عند عودة الاتصال'),
+        backgroundColor: Colors.orange,
+        duration: Duration(seconds: 3),
+      ),
+    );
+  }
+
+
+  /// طباعة إيصال العميل (فقط) باستخدام بيانات السيرفر الكاملة.
+  /// المطبخ طُبع مسبقاً من البيانات المحلية في [_printKitchenFromLocal].
+  ///
+  //   PICKUP / PICKUP_PAID → customer receipt + cash drawer.
+  //   DINE_IN / DELIVERY / PICKUP_UNPAID → no action here; receipts print
+  //       at payment time in unpaid_orders_screen.dart.
+  Future<void> _printCustomerReceiptsOnly(Order order) async {
+    final printService = context.read<PrintService>();
+    if (order.type == 'PICKUP' || order.type == 'PICKUP_PAID') {
+      await printService.printPickupInvoice(order);
+      await printService.openCashDrawer();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final restaurantId = auth.currentUser?.restaurantId ?? '';
+    final areas = context.watch<PosProvider>().areas;
 
     return Container(
       decoration: BoxDecoration(
@@ -165,7 +410,7 @@ class _CartPanelState extends State<CartPanel> {
       ),
       child: UnifiedCart(
         restaurantId: restaurantId,
-        areas: _areas.isEmpty ? null : _areas,
+        areas: areas.isEmpty ? null : areas,
         isLoading: _isSubmitting,
         onConfirmOrder: _confirmOrder,
         onSearchCustomer: _searchCustomer,

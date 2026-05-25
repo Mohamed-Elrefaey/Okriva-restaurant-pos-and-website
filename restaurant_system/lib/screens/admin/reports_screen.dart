@@ -2,9 +2,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/utils/formatters.dart';
-import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/local_database.dart';
+import 'package:restaurant_system/services/report_export_service.dart';
+import 'package:restaurant_system/services/report_excel_service.dart';
+import 'package:restaurant_system/services/report_docx_service.dart';
 import 'package:restaurant_system/providers/branch_provider.dart';
 import 'package:restaurant_system/widgets/branch_tab_wrapper.dart';
 
@@ -17,7 +21,7 @@ class ReportsScreen extends StatefulWidget {
 class _ReportsScreenState extends State<ReportsScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
-  DateTime _startDate = DateTime.now();
+  DateTime _startDate = DateTime.now().subtract(const Duration(days: 30));
   DateTime _endDate = DateTime.now();
   bool _compareMode = false;
   bool _isLoading = false;
@@ -25,12 +29,11 @@ class _ReportsScreenState extends State<ReportsScreen>
   Map<String, dynamic>? _dashboardData;
   Map<String, dynamic>? _productsData;
   Map<String, dynamic>? _customersData;
-  Map<String, dynamic>? _employeesData;
   Map<String, dynamic>? _areasData;
 
   String? _error;
 
-  final List<String> _reportTypes = ['المبيعات', 'المنتجات', 'العملاء', 'الموظفين', 'المناطق'];
+  final List<String> _reportTypes = ['المبيعات', 'المنتجات', 'العملاء', 'المناطق'];
 
   BranchProvider? _branchProvider;
   String? _lastBranchId;
@@ -38,7 +41,7 @@ class _ReportsScreenState extends State<ReportsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging) _loadCurrentTab();
     });
@@ -71,7 +74,7 @@ class _ReportsScreenState extends State<ReportsScreen>
     super.dispose();
   }
 
-  RestaurantApiService get _api => context.read<RestaurantApiService>();
+  String get _branchId => _lastBranchId ?? _branchProvider?.currentBranchId ?? '';
 
   Future<void> _loadCurrentTab() async {
     setState(() { _isLoading = true; _error = null; });
@@ -84,8 +87,6 @@ class _ReportsScreenState extends State<ReportsScreen>
         case 2:
           await _loadCustomers();
         case 3:
-          await _loadEmployees();
-        case 4:
           await _loadAreas();
       }
     } catch (e) {
@@ -95,43 +96,27 @@ class _ReportsScreenState extends State<ReportsScreen>
   }
 
   Future<void> _loadDashboard() async {
-    final data = await _api.getDashboardReport(
-      startDate: _startDate.toIso8601String().split('T')[0],
-      endDate: _endDate.toIso8601String().split('T')[0],
-    );
-    _dashboardData = data;
+    final id = _branchId;
+    if (id.isEmpty) { _dashboardData = null; return; }
+    _dashboardData = await LocalDatabase.getReportsDashboard(id, _startDate, _endDate);
   }
 
   Future<void> _loadProducts() async {
-    final data = await _api.getProductReport(
-      startDate: _startDate.toIso8601String().split('T')[0],
-      endDate: _endDate.toIso8601String().split('T')[0],
-    );
-    _productsData = {'products': data};
+    final id = _branchId;
+    if (id.isEmpty) { _productsData = null; return; }
+    _productsData = await LocalDatabase.getReportsProducts(id, _startDate, _endDate);
   }
 
   Future<void> _loadCustomers() async {
-    final data = await _api.getCustomersReport(
-      startDate: _startDate.toIso8601String().split('T')[0],
-      endDate: _endDate.toIso8601String().split('T')[0],
-    );
-    _customersData = data;
-  }
-
-  Future<void> _loadEmployees() async {
-    final data = await _api.getEmployeeReport(
-      startDate: _startDate.toIso8601String().split('T')[0],
-      endDate: _endDate.toIso8601String().split('T')[0],
-    );
-    _employeesData = {'employees': data};
+    final id = _branchId;
+    if (id.isEmpty) { _customersData = null; return; }
+    _customersData = await LocalDatabase.getReportsCustomers(id, _startDate, _endDate);
   }
 
   Future<void> _loadAreas() async {
-    final data = await _api.getAreasReport(
-      startDate: _startDate.toIso8601String().split('T')[0],
-      endDate: _endDate.toIso8601String().split('T')[0],
-    );
-    _areasData = data;
+    final id = _branchId;
+    if (id.isEmpty) { _areasData = null; return; }
+    _areasData = await LocalDatabase.getReportsAreas(id, _startDate, _endDate);
   }
 
   Future<void> _pickDateRange() async {
@@ -151,52 +136,464 @@ class _ReportsScreenState extends State<ReportsScreen>
     }
   }
 
-  Future<void> _exportReport(String type) async {
-    try {
-      await _api.getExportReport(type,
-        startDate: _startDate.toIso8601String().split('T')[0],
-        endDate: _endDate.toIso8601String().split('T')[0],
-        format: 'csv',
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم تصدير ${_reportTypes[_tabController.index]} بنجاح')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشل التصدير: $e'), backgroundColor: Colors.red),
-        );
-      }
-    }
-  }
-
   void _setQuickPeriod(String period) {
     final now = DateTime.now();
-    switch (period) {
-      case 'today':
-        _startDate = now;
-        _endDate = now;
-      case 'yesterday':
-        _startDate = now.subtract(const Duration(days: 1));
-        _endDate = now.subtract(const Duration(days: 1));
-      case 'week':
-        _startDate = now.subtract(Duration(days: now.weekday - 1));
-        _endDate = now;
-      case 'month':
-        _startDate = DateTime(now.year, now.month, 1);
-        _endDate = now;
-      case 'lastMonth':
-        _startDate = DateTime(now.year, now.month - 1, 1);
-        _endDate = DateTime(now.year, now.month, 0);
-    }
+    setState(() {
+      switch (period) {
+        case 'today':
+          _startDate = now;
+          _endDate = now;
+        case 'yesterday':
+          _startDate = now.subtract(const Duration(days: 1));
+          _endDate = now.subtract(const Duration(days: 1));
+        case 'week':
+          _startDate = now.subtract(Duration(days: now.weekday - 1));
+          _endDate = now;
+        case 'month':
+          _startDate = DateTime(now.year, now.month, 1);
+          _endDate = now;
+        case 'lastMonth':
+          _startDate = DateTime(now.year, now.month - 1, 1);
+          _endDate = DateTime(now.year, now.month, 0);
+      }
+    });
     _loadCurrentTab();
   }
 
   @override
   Widget build(BuildContext context) {
     return BranchTabWrapper(builder: (branchId) => _buildContent(branchId));
+  }
+
+  // ── Export Dialog ──────────────────────────────────────────────
+
+  Future<void> _showExportDialog() async {
+    if (!mounted) return;
+    final screenCtx = context;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    DateTime exportStart = today.subtract(const Duration(days: 6));
+    DateTime exportEnd = today;
+    bool isExporting = false;
+    String exportFormat = 'excel'; // 'csv' | 'excel' | 'docx'
+
+    void applyPreset(String preset, StateSetter setDs) {
+      switch (preset) {
+        case 'today':
+          setDs(() { exportStart = today; exportEnd = today; });
+        case 'yesterday':
+          final y = today.subtract(const Duration(days: 1));
+          setDs(() { exportStart = y; exportEnd = y; });
+        case '7days':
+          setDs(() {
+            exportStart = today.subtract(const Duration(days: 6));
+            exportEnd = today;
+          });
+        case '30days':
+          setDs(() {
+            exportStart = today.subtract(const Duration(days: 29));
+            exportEnd = today;
+          });
+        case 'thisMonth':
+          setDs(() {
+            exportStart = DateTime(now.year, now.month, 1);
+            exportEnd = today;
+          });
+        case 'lastMonth':
+          setDs(() {
+            exportStart = DateTime(now.year, now.month - 1, 1);
+            exportEnd = DateTime(now.year, now.month, 0);
+          });
+      }
+    }
+
+    await showDialog<void>(
+      context: screenCtx,
+      barrierDismissible: true,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (_, setDialogState) {
+          final dateFmt = DateFormat('dd/MM/yyyy');
+          final isValid = !exportEnd.isBefore(exportStart);
+          final days = isValid
+              ? exportEnd.difference(exportStart).inDays + 1
+              : 0;
+          final tooLarge = days > 366;
+
+          Future<void> doExport() async {
+            if (!isValid || tooLarge) return;
+            final branchId =
+                screenCtx.read<BranchProvider>().currentBranchId;
+            if (branchId == null || branchId.isEmpty) {
+              ScaffoldMessenger.of(screenCtx).showSnackBar(
+                const SnackBar(
+                  content: Text('لم يتم اختيار فرع'),
+                  backgroundColor: Colors.red,
+                ),
+              );
+              return;
+            }
+            setDialogState(() => isExporting = true);
+            try {
+              switch (exportFormat) {
+                case 'excel':
+                  await ReportExcelService.exportExcel(
+                    branchId: branchId,
+                    startDate: exportStart,
+                    endDate: exportEnd,
+                  );
+                case 'docx':
+                  await ReportDocxService.exportDocx(
+                    branchId: branchId,
+                    startDate: exportStart,
+                    endDate: exportEnd,
+                  );
+                default:
+                  await ReportExportService.exportRangeReport(
+                    branchId: branchId,
+                    startDate: exportStart,
+                    endDate: exportEnd,
+                  );
+              }
+              if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+            } catch (e) {
+              setDialogState(() => isExporting = false);
+              if (screenCtx.mounted) {
+                ScaffoldMessenger.of(screenCtx).showSnackBar(
+                  SnackBar(
+                    content: Text('فشل التصدير: $e'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
+            }
+          }
+
+          // ── Date field widget ────────────────────────────────
+          Widget datePicker({
+            required String label,
+            required DateTime date,
+            required DateTime firstDate,
+            required Future<void> Function() onTap,
+          }) {
+            return InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: isExporting ? null : onTap,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey.shade400),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                          fontSize: 11, color: Colors.grey[600]),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        const Icon(Icons.calendar_today, size: 15),
+                        const SizedBox(width: 6),
+                        Text(
+                          dateFmt.format(date),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w600, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          // ── Quick-select chip ────────────────────────────────
+          Widget quickChip(String label, String preset) => ActionChip(
+                label: Text(label,
+                    style: const TextStyle(fontSize: 11)),
+                onPressed: isExporting
+                    ? null
+                    : () => applyPreset(preset, setDialogState),
+                visualDensity: VisualDensity.compact,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 4),
+              );
+
+          return Directionality(
+            textDirection: TextDirection.rtl,
+            child: AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.file_download, size: 20),
+                  SizedBox(width: 8),
+                  Text('تصدير التقارير'),
+                ],
+              ),
+              content: SizedBox(
+                width: 460,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // ── Date pickers ─────────────────────────────
+                    const Text(
+                      'الفترة الزمنية:',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: datePicker(
+                            label: 'من تاريخ',
+                            date: exportStart,
+                            firstDate: DateTime(2020),
+                            onTap: () async {
+                              final picked = await showDatePicker(
+                                context: screenCtx,
+                                initialDate: exportStart,
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime.now(),
+                                locale: const Locale('ar'),
+                              );
+                              if (picked != null) {
+                                setDialogState(() {
+                                  exportStart = picked;
+                                  if (exportEnd.isBefore(exportStart)) {
+                                    exportEnd = exportStart;
+                                  }
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                        Padding(
+                          padding:
+                              const EdgeInsets.symmetric(horizontal: 8),
+                          child: Icon(Icons.arrow_back,
+                              size: 16, color: Colors.grey[400]),
+                        ),
+                        Expanded(
+                          child: datePicker(
+                            label: 'إلى تاريخ',
+                            date: exportEnd,
+                            firstDate: exportStart,
+                            onTap: () async {
+                              final init = exportEnd
+                                      .isBefore(exportStart)
+                                  ? exportStart
+                                  : exportEnd;
+                              final picked = await showDatePicker(
+                                context: screenCtx,
+                                initialDate: init,
+                                firstDate: exportStart,
+                                lastDate: DateTime.now(),
+                                locale: const Locale('ar'),
+                              );
+                              if (picked != null) {
+                                setDialogState(
+                                    () => exportEnd = picked);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    // ── Validation / range info ──────────────────
+                    const SizedBox(height: 6),
+                    if (!isValid)
+                      Text(
+                        'تاريخ الانتهاء يجب أن يكون بعد تاريخ البداية',
+                        style: TextStyle(
+                            color: Colors.red[700], fontSize: 12),
+                      )
+                    else if (tooLarge)
+                      Text(
+                        'الفترة الزمنية لا يمكن أن تتجاوز 366 يوماً (اخترت $days يوماً)',
+                        style: TextStyle(
+                            color: Colors.red[700], fontSize: 12),
+                      )
+                    else
+                      Text(
+                        'الفترة المختارة: $days ${days == 1 ? 'يوم' : 'أيام'}',
+                        style: TextStyle(
+                            fontSize: 11, color: Colors.grey[600]),
+                      ),
+
+                    const SizedBox(height: 14),
+
+                    // ── Quick select ─────────────────────────────
+                    const Text(
+                      'اختيار سريع:',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        quickChip('اليوم', 'today'),
+                        quickChip('أمس', 'yesterday'),
+                        quickChip('آخر 7 أيام', '7days'),
+                        quickChip('آخر 30 يوم', '30days'),
+                        quickChip('هذا الشهر', 'thisMonth'),
+                        quickChip('الشهر الماضي', 'lastMonth'),
+                      ],
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // ── Format selector ──────────────────────────
+                    const Text(
+                      'صيغة التصدير:',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        _formatRadio('Excel (.xlsx)', 'excel', exportFormat,
+                            isExporting, (v) => setDialogState(() => exportFormat = v!),
+                            Icons.table_chart),
+                        const SizedBox(width: 8),
+                        _formatRadio('Word (.docx)', 'docx', exportFormat,
+                            isExporting, (v) => setDialogState(() => exportFormat = v!),
+                            Icons.description),
+                        const SizedBox(width: 8),
+                        _formatRadio('CSV', 'csv', exportFormat,
+                            isExporting, (v) => setDialogState(() => exportFormat = v!),
+                            Icons.grid_on),
+                      ],
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // ── Info banner ──────────────────────────────
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.blue.withAlpha(20),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                            color: Colors.blue.withAlpha(40)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.info_outline,
+                              size: 16, color: Colors.blue),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              exportFormat == 'excel'
+                                  ? 'Excel: 4 أوراق (ملخص، طلبات، منتجات، تفاصيل). يعمل بدون إنترنت.'
+                                  : exportFormat == 'docx'
+                                      ? 'Word: تقرير احترافي مع كل تفاصيل الطلبات. يعمل بدون إنترنت.'
+                                      : 'CSV: جدول بسيط يُفتح في أي برنامج. يعمل بدون إنترنت.',
+                              style: const TextStyle(
+                                  fontSize: 12, color: Colors.blue),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actionsAlignment: MainAxisAlignment.spaceBetween,
+              actions: [
+                TextButton(
+                  onPressed: isExporting
+                      ? null
+                      : () => Navigator.pop(dialogCtx),
+                  child: const Text('إلغاء'),
+                ),
+                ElevatedButton.icon(
+                  onPressed:
+                      (isExporting || !isValid || tooLarge)
+                          ? null
+                          : doExport,
+                  icon: isExporting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white),
+                        )
+                      : const Icon(Icons.download, size: 18),
+                  label: Text(
+                      isExporting ? 'جارٍ التصدير...' : 'تصدير'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  static Widget _formatRadio(
+    String label,
+    String value,
+    String groupValue,
+    bool disabled,
+    ValueChanged<String?> onChanged,
+    IconData icon,
+  ) {
+    final selected = value == groupValue;
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: disabled ? null : () => onChanged(value),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? Colors.blue.withAlpha(25)
+                : Colors.transparent,
+            border: Border.all(
+              color: selected ? Colors.blue : Colors.grey.shade300,
+              width: selected ? 1.5 : 1,
+            ),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                selected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+                size: 16,
+                color: selected ? Colors.blue : Colors.grey[500],
+              ),
+              Icon(icon, size: 15,
+                  color: selected ? Colors.blue : Colors.grey[600]),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(label,
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: selected
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                        color: selected ? Colors.blue : null),
+                    overflow: TextOverflow.ellipsis),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildContent(String branchId) {
@@ -218,7 +615,6 @@ class _ReportsScreenState extends State<ReportsScreen>
                 _buildDashboardTab(),
                 _buildProductsTab(),
                 _buildCustomersTab(),
-                _buildEmployeesTab(),
                 _buildAreasTab(),
               ],
             ),
@@ -254,8 +650,8 @@ class _ReportsScreenState extends State<ReportsScreen>
           const Spacer(),
           IconButton(
             icon: const Icon(Icons.file_download, size: 20),
-            onPressed: () => _exportReport(_exportType),
-            tooltip: 'تصدير',
+            onPressed: _showExportDialog,
+            tooltip: 'تصدير تقرير',
           ),
           IconButton(
             icon: Icon(Icons.compare_arrows, size: 20, color: _compareMode ? AppTheme.primaryColor : null),
@@ -288,17 +684,10 @@ class _ReportsScreenState extends State<ReportsScreen>
     );
   }
 
-  String get _exportType {
-    switch (_tabController.index) {
-      case 1: return 'products';
-      case 2: return 'customers';
-      default: return 'orders';
-    }
-  }
-
   // ============ DASHBOARD TAB ============
   Widget _buildDashboardTab() {
-    if (_dashboardData == null) return const SizedBox();
+    if (_dashboardData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
+    if (_dashboardData!['error'] != null) return Center(child: Text('خطأ: ${_dashboardData!['error']}', style: const TextStyle(color: Colors.red)));
     final summary = _dashboardData!['summary'] as Map<String, dynamic>?;
     final ordersByStatus = (_dashboardData!['ordersByStatus'] as List?) ?? [];
     final ordersByType = (_dashboardData!['ordersByType'] as List?) ?? [];
@@ -530,7 +919,7 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   // ============ PRODUCTS TAB ============
   Widget _buildProductsTab() {
-    if (_productsData == null) return const SizedBox();
+    if (_productsData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
     final products = (_productsData!['products'] as List?) ?? [];
     if (products.isEmpty) return const Center(child: Text('لا توجد منتجات'));
     final maxQty = products.fold<int>(0, (max, p) => ((p['_sum'] as Map?)?['quantity'] ?? 0) > max ? ((p['_sum'] as Map?)?['quantity'] as int) : max);
@@ -588,7 +977,7 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   // ============ CUSTOMERS TAB ============
   Widget _buildCustomersTab() {
-    if (_customersData == null) return const SizedBox();
+    if (_customersData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
     final customers = (_customersData!['customers'] as List?) ?? [];
     if (customers.isEmpty) return const Center(child: Text('لا يوجد عملاء'));
     final maxSpent = customers.fold<double>(0, (max, c) => (c['totalSpent'] ?? 0) > max ? (c['totalSpent'] as num).toDouble() : max);
@@ -648,69 +1037,9 @@ class _ReportsScreenState extends State<ReportsScreen>
     );
   }
 
-  // ============ EMPLOYEES TAB ============
-  Widget _buildEmployeesTab() {
-    if (_employeesData == null) return const SizedBox();
-    final employees = (_employeesData!['employees'] as List?) ?? [];
-    if (employees.isEmpty) return const Center(child: Text('لا يوجد موظفين'));
-    final maxRev = employees.fold<double>(0, (max, e) => (e['totalRevenue'] ?? 0) > max ? (e['totalRevenue'] as num).toDouble() : max);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            height: 250,
-            child: BarChart(
-              BarChartData(
-                alignment: BarChartAlignment.spaceAround,
-                maxY: maxRev * 1.2,
-                barTouchData: BarTouchData(enabled: true),
-                titlesData: FlTitlesData(
-                  leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 40, getTitlesWidget: (v, _) => Text('${v.toInt()}', style: const TextStyle(fontSize: 10)))),
-                  bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, getTitlesWidget: (v, _) {
-                    final idx = v.toInt();
-                    if (idx < 0 || idx >= employees.length) return const SizedBox();
-                    final name = employees[idx]['name'] as String? ?? '';
-                    return Text(name.length > 6 ? '${name.substring(0, 6)}..' : name, style: const TextStyle(fontSize: 9));
-                  })),
-                  topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                ),
-                borderData: FlBorderData(show: false),
-                barGroups: employees.asMap().entries.map((e) {
-                  final rev = (e.value['totalRevenue'] as num?)?.toDouble() ?? 0;
-                  return BarChartGroupData(x: e.key, barRods: [
-                    BarChartRodData(toY: rev, color: Colors.purple, width: 20, borderRadius: const BorderRadius.only(topLeft: Radius.circular(4), topRight: Radius.circular(4))),
-                  ]);
-                }).toList(),
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          DataTable(
-            columnSpacing: 20,
-            columns: const [
-              DataColumn(label: Text('الموظف')),
-              DataColumn(label: Text('الطلبات')),
-              DataColumn(label: Text('الإيرادات')),
-              DataColumn(label: Text('متوسط الطلب')),
-            ],
-            rows: employees.map((e) => DataRow(cells: [
-              DataCell(Text(e['name'] as String? ?? '')),
-              DataCell(Text('${e['totalOrders'] ?? 0}')),
-              DataCell(Text(Formatters.formatCurrency((e['totalRevenue'] ?? 0).toDouble()))),
-              DataCell(Text(Formatters.formatCurrency((e['avgOrderValue'] ?? 0).toDouble()))),
-            ])).toList(),
-          ),
-        ],
-      ),
-    );
-  }
-
   // ============ AREAS TAB ============
   Widget _buildAreasTab() {
-    if (_areasData == null) return const SizedBox();
+    if (_areasData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
     final areas = (_areasData!['areas'] as List?) ?? [];
     if (areas.isEmpty) return const Center(child: Text('لا توجد مناطق'));
     final maxRev = areas.fold<double>(0, (max, a) => (a['totalRevenue'] ?? 0) > max ? (a['totalRevenue'] as num).toDouble() : max);

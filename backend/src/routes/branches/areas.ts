@@ -1,9 +1,16 @@
 import { Router } from 'express';
-import { prisma } from '../../index';
+import { prisma, socketIO } from '../../index';
 import { requireAdmin, AuthRequest } from '../../middleware/auth';
 import { guardBranch } from './_branchGuard';
 
 const router = Router({ mergeParams: true });
+
+function emitAreasUpdated(branchId: string) {
+  if (socketIO) {
+    socketIO.to(`pos_${branchId}`).emit('areas:updated', { branchId });
+    console.log(`📡 Emitted areas:updated for branch ${branchId}`);
+  }
+}
 
 router.get('/', requireAdmin, async (req: AuthRequest, res) => {
   try {
@@ -45,6 +52,7 @@ router.post('/', requireAdmin, async (req: AuthRequest, res) => {
       },
     });
     console.log(`✅ Area created in branch ${branchId}: ${area.nameAr}`);
+    emitAreasUpdated(branchId);
     res.status(201).json(area);
   } catch (e: any) {
     console.error('Create area error:', e);
@@ -71,6 +79,7 @@ router.put('/:areaId', requireAdmin, async (req: AuthRequest, res) => {
       },
     });
     console.log(`✅ Area updated in branch ${branchId}: ${area.nameAr}`);
+    emitAreasUpdated(branchId);
     res.json(area);
   } catch (e: any) {
     console.error('Update area error:', e);
@@ -88,10 +97,12 @@ router.delete('/:areaId', requireAdmin, async (req: AuthRequest, res) => {
     const addressCount = await prisma.customerAddress.count({ where: { areaId } });
     if (orderCount > 0 || addressCount > 0) {
       await prisma.area.update({ where: { id: areaId }, data: { isActive: false } });
+      emitAreasUpdated(branchId);
       return res.json({ success: true, softDelete: true, message: 'تم تعطيل المنطقة لوجود طلبات أو عناوين مرتبطة بها' });
     }
     await prisma.area.delete({ where: { id: areaId } });
     console.log(`🗑️ Area deleted from branch ${branchId}: ${area.nameAr}`);
+    emitAreasUpdated(branchId);
     res.json({ success: true, hardDelete: true, message: 'تم حذف المنطقة بنجاح' });
   } catch (e: any) {
     console.error('Delete area error:', e);
@@ -110,6 +121,7 @@ router.post('/:areaId/reactivate', requireAdmin, async (req: AuthRequest, res) =
       data: { isActive: true },
     });
     console.log(`✅ Area reactivated in branch ${branchId}: ${updated.nameAr}`);
+    emitAreasUpdated(branchId);
     res.json(updated);
   } catch (e: any) {
     console.error('Reactivate area error:', e);
@@ -130,6 +142,7 @@ router.delete('/:areaId/force', requireAdmin, async (req: AuthRequest, res) => {
     await prisma.customerAddress.updateMany({ where: { areaId }, data: { areaId: null } });
     await prisma.area.delete({ where: { id: areaId } });
     console.log(`💥 Area FORCE DELETED from branch ${branchId}: ${area.nameAr} (${orderCount} orders, ${addressCount} addresses preserved)`);
+    emitAreasUpdated(branchId);
     res.json({ success: true, forceDelete: true, message: 'تم الحذف النهائي للمنطقة', orderCount, addressCount });
   } catch (e: any) {
     console.error('Force delete area error:', e);

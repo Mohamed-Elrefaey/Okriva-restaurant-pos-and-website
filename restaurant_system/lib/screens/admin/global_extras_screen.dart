@@ -534,28 +534,11 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
     );
     if (confirmed == true) {
       final api = context.read<RestaurantApiService>();
-      Map<String, dynamic>? result;
       try {
-        result = await api.deleteBranchExtra(branchId, id);
+        await api.deleteBranchExtra(branchId, id);
       } catch (_) {}
       if (mounted) {
         context.read<GlobalExtrasProvider>().loadExtras(branchId);
-        if (result != null) {
-          final isSoft = result['softDelete'] == true;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(isSoft ? 'تم تعطيل الإضافة (لها طلبات مرتبطة)' : 'تم حذف الإضافة'),
-              backgroundColor: isSoft ? Colors.orange : AppTheme.successColor,
-              action: isSoft
-                  ? SnackBarAction(
-                      label: 'تراجع',
-                      textColor: Colors.white,
-                      onPressed: () => _reactivateExtra(id, branchId),
-                    )
-                  : null,
-            ),
-          );
-        }
       }
     }
   }
@@ -566,9 +549,6 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
       await api.reactivateBranchExtra(branchId, id);
       if (mounted) {
         context.read<GlobalExtrasProvider>().loadExtras(branchId);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إعادة تفعيل الإضافة'), backgroundColor: AppTheme.successColor),
-        );
       }
     } catch (e) {
       if (mounted) {
@@ -746,14 +726,6 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
         final dir = _getDownloadsDir();
         final file = File('${dir.path}/extras_template.xlsx');
         await file.writeAsBytes(response.bodyBytes);
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('تم حفظ القالب في مجلد التحميلات'),
-              backgroundColor: AppTheme.successColor,
-            ),
-          );
-        }
       } else {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

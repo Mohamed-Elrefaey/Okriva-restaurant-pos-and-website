@@ -1,11 +1,13 @@
 ﻿import { Router } from 'express';
 import { AuthRequest, requireAuth, requireAdmin } from '../middleware/auth';
 import { prisma } from '../index';
-import { emitToPOS, emitToPOSRestaurant, emitToAllRestaurant, emitToCustomer } from '../socket';
+import { emitToPOS, emitToPOSRestaurant, emitToAllRestaurant, emitToCustomer, emitToMainBranch } from '../socket';
 import { v4 as uuidv4 } from 'uuid';
-import { getNextSerialNumber } from '../services/serialNumberService';
+import { getNextSerialNumberInTx } from '../services/serialNumberService';
 
 const router = Router();
+
+const HALL_ORDER_CUSTOMER_NAME = 'اوردر صاله';
 
 async function logOrderAction(
   orderId: string,
@@ -36,7 +38,7 @@ function generateOrderNumber(): string {
 
 router.get('/', async (req: AuthRequest, res) => {
   try {
-    const { status, type, date, paymentStatus, userId, source, limit = 50 } = req.query;
+    const { status, type, date, paymentStatus, userId, source, limit = 500 } = req.query;
     
     const branchId = req.branchId || req.user?.branchId;
     
@@ -254,6 +256,9 @@ router.post('/', async (req: AuthRequest, res) => {
       tableNumber,
     } = req.body;
 
+    // Hall orders always get a fixed customer name — ignore whatever the client sent.
+    const effectiveCustomerName = type === 'DINE_IN' ? HALL_ORDER_CUSTOMER_NAME : customerName;
+
     // Find or create customer by phone - KEY business logic
     let customer: any = null;
     if (customerPhone) {
@@ -328,10 +333,6 @@ router.post('/', async (req: AuthRequest, res) => {
       cashierName = user?.name || null;
     }
 
-    // Generate serial number and order number
-    const serial = await getNextSerialNumber(req.branchId!);
-    const orderNumber = `ORD-${serial.formattedSerial}`;
-
     // Determine order source and payment behavior based on type + origin
     const orderSource = sourceWebOrderId ? 'WEB' : (source || 'POS');
     let orderStatus: string;
@@ -374,66 +375,81 @@ router.post('/', async (req: AuthRequest, res) => {
       console.log(`📝 Order created from web order transfer: ${sourceWebOrderId} → source = WEB, status = ${orderStatus}`);
     }
 
-    // Create order with items
-    const order = await prisma.order.create({
-      data: {
-        orderNumber,
-        serialNumber: serial.serialNumber,
-        simpleOrderNumber: serial.simpleOrderNumber,
-        cashierName,
-        offlineId,
-        type,
-        status: orderStatus,
-        branchId: req.branchId!,
-        customerId: customer.id,
-        customerPhone: customerPhone || customer.phone,
-        customerName: customerName || customer.name,
-        areaId: areaId || null,
-        deliveryAddress,
-        deliveryFee: deliveryFee || 0,
-        tax: tax || 0,
-        paymentMethod,
-        tableNumber: tableNumber || null,
-        isPaid: orderIsPaid,
-        paidAt: orderPaidAt,
-        subtotal,
-        total,
-        discount: discount || 0,
-        sessionId: sessionId || undefined,
-        notes,
-        source: orderSource,
-        createdById,
-        items: {
-          create: items.map((item: any) => ({
-            productId: item.productId,
-            productName: item.productName,
-            sizeId: item.sizeId,
-            sizeName: item.sizeName,
-            sizePrice: item.sizePrice,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice,
-            totalPrice: item.totalPrice,
-            notes: item.notes,
-            extras: item.extras ? {
-              create: item.extras.map((extra: any) => ({
-                extraId: extra.extraId,
-                extraName: extra.extraName,
-                quantity: extra.quantity || 1,
-                unitPrice: extra.unitPrice,
-                totalPrice: extra.totalPrice,
-              })),
-            } : undefined,
-          })),
+    // ── Atomic: serial number increment + order insert in one transaction ──
+    // Prevents duplicate serial numbers when multiple POS devices submit simultaneously.
+    const { order, serial } = await prisma.$transaction(async (tx) => {
+      const serial = await getNextSerialNumberInTx(tx, req.branchId!);
+      const orderNumber = `ORD-${serial.formattedSerial}`;
+
+      const order = await tx.order.create({
+        data: {
+          orderNumber,
+          serialNumber: serial.serialNumber,
+          simpleOrderNumber: serial.simpleOrderNumber,
+          cashierName,
+          offlineId,
+          type,
+          status: orderStatus,
+          branchId: req.branchId!,
+          customerId: customer.id,
+          customerPhone: customerPhone || customer.phone,
+          customerName: effectiveCustomerName || customer.name,
+          areaId: areaId || null,
+          deliveryAddress,
+          deliveryFee: deliveryFee || 0,
+          tax: tax || 0,
+          paymentMethod,
+          tableNumber: tableNumber || null,
+          isPaid: orderIsPaid,
+          paidAt: orderPaidAt,
+          subtotal,
+          total,
+          discount: discount || 0,
+          sessionId: sessionId || undefined,
+          notes,
+          source: orderSource,
+          createdById,
+          items: {
+            create: items.map((item: any) => ({
+              productId: item.productId,
+              productName: item.productName,
+              sizeId: item.sizeId,
+              sizeName: item.sizeName,
+              sizePrice: item.sizePrice,
+              quantity: item.quantity,
+              unitPrice: item.unitPrice,
+              totalPrice: item.totalPrice,
+              notes: item.notes,
+              extras: item.extras ? {
+                create: item.extras.map((extra: any) => ({
+                  extraId: extra.extraId,
+                  extraName: extra.extraName,
+                  quantity: extra.quantity || 1,
+                  unitPrice: extra.unitPrice,
+                  totalPrice: extra.totalPrice,
+                })),
+              } : undefined,
+            })),
+          },
         },
-      },
-      include: {
-        customer: true,
-        items: { include: { extras: true, size: true } },
-        area: true,
-      },
+        include: {
+          customer: true,
+          items: { include: { extras: true, size: true } },
+          area: true,
+        },
+      });
+
+      return { order, serial };
     });
 
     await logOrderAction(order.id, 'created', createdById, cashierName, { type, source: orderSource });
+
+    // Forward every new order to the main branch room for cross-branch visibility
+    emitToMainBranch('branch:order_received', {
+      ...order,
+      sourceBranchId: req.branchId,
+      isFromPOS: orderSource !== 'WEB',
+    });
 
     // Update customer stats (only for real customers, not generic walk-in)
     if (customerPhone) {
@@ -443,7 +459,7 @@ router.post('/', async (req: AuthRequest, res) => {
           totalOrders: { increment: 1 },
           totalSpent: { increment: total },
           lastOrderAt: new Date(),
-          name: customerName || customer.name,
+          name: effectiveCustomerName || customer.name,
         },
       });
     }
@@ -1365,8 +1381,13 @@ router.delete('/:id', requireAdmin, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
 
+    // Accept both the server UUID (id) and the client-side offline UUID (offlineId)
+    // so POS-created orders are always deletable regardless of which ID Flutter holds.
     const existing = await prisma.order.findFirst({
-      where: { id, branchId: req.branchId! },
+      where: {
+        branchId: req.branchId!,
+        OR: [{ id }, { offlineId: id }],
+      },
       select: { id: true },
     });
 
@@ -1375,7 +1396,7 @@ router.delete('/:id', requireAdmin, async (req: AuthRequest, res) => {
     }
 
     // Cascade delete: order_item_extras → order_items → order
-    await prisma.order.delete({ where: { id } });
+    await prisma.order.delete({ where: { id: existing.id } });
 
     res.json({ success: true, message: 'تم حذف الطلب بنجاح' });
   } catch (error) {

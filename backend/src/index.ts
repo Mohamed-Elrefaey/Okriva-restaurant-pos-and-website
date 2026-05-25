@@ -10,20 +10,116 @@ import { getNextSerialNumber } from './services/serialNumberService';
 
 dotenv.config();
 
+// ── CORS origin list ────────────────────────────────────────────────────────
+// Set CORS_ORIGIN in .env to a comma-separated list of allowed origins.
+// Example: CORS_ORIGIN=https://myrestaurant.com,http://localhost:3000
+// Leave unset to default to localhost only (NOT wildcard).
+const _rawCorsOrigin = process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:5000';
+const _allowedOrigins = _rawCorsOrigin.split(',').map((o) => o.trim()).filter(Boolean);
+const _corsOriginFn = (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+  if (!origin || _allowedOrigins.includes('*') || _allowedOrigins.includes(origin)) {
+    callback(null, true);
+  } else {
+    callback(new Error(`CORS: origin ${origin} not allowed`));
+  }
+};
+
+if (_allowedOrigins.includes('*')) {
+  console.warn('⚠️  CORS_ORIGIN is set to wildcard (*). Restrict to specific origins before production deployment.');
+}
+
 const app = express();
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
   cors: {
-    origin: process.env.CORS_ORIGIN || '*',
+    origin: _allowedOrigins.includes('*') ? true : _allowedOrigins,
     methods: ['GET', 'POST'],
+    credentials: true,
   },
 });
 
 export const prisma = new PrismaClient();
 export const socketIO = io;
 
-app.use(cors());
-app.use(express.json());
+// ── CORS (restricted) ───────────────────────────────────────────────────────
+app.use(cors({
+  origin: _corsOriginFn,
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Restaurant-ID', 'X-Restaurant-Slug', 'X-Branch-ID'],
+}));
+
+// ── Login rate limiter (in-memory, resets on restart) ──────────────────────
+const _loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const _RATE_LIMIT_MAX = 10;
+const _RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+
+function loginRateLimiter(req: any, res: any, next: any): void {
+  const ip =
+    (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0].trim() ||
+    req.socket?.remoteAddress ||
+    'unknown';
+  const now = Date.now();
+  const record = _loginAttempts.get(ip);
+
+  if (!record || now > record.resetAt) {
+    _loginAttempts.set(ip, { count: 1, resetAt: now + _RATE_LIMIT_WINDOW_MS });
+    return next();
+  }
+
+  if (record.count >= _RATE_LIMIT_MAX) {
+    const retryAfter = Math.ceil((record.resetAt - now) / 1000);
+    res.setHeader('Retry-After', String(retryAfter));
+    res.status(429).json({
+      success: false,
+      code: 'RATE_LIMITED',
+      message: 'محاولات كثيرة. الرجاء المحاولة مجدداً بعد 15 دقيقة.',
+      retryAfterSeconds: retryAfter,
+    });
+    return;
+  }
+
+  record.count++;
+  next();
+}
+
+// ── Global API rate limiter (200 req/min per IP) ───────────────────────────
+const _globalRateLimits = new Map<string, { count: number; resetAt: number }>();
+const _GLOBAL_RATE_MAX = 200;
+const _GLOBAL_RATE_WINDOW_MS = 60 * 1000; // 1 minute
+
+function globalRateLimiter(req: any, res: any, next: any): void {
+  const ip =
+    (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0].trim() ||
+    req.socket?.remoteAddress ||
+    'unknown';
+  const now = Date.now();
+  const record = _globalRateLimits.get(ip);
+
+  if (!record || now > record.resetAt) {
+    _globalRateLimits.set(ip, { count: 1, resetAt: now + _GLOBAL_RATE_WINDOW_MS });
+    return next();
+  }
+
+  if (record.count >= _GLOBAL_RATE_MAX) {
+    const retryAfter = Math.ceil((record.resetAt - now) / 1000);
+    res.setHeader('Retry-After', String(retryAfter));
+    return res.status(429).json({
+      success: false,
+      code: 'RATE_LIMITED',
+      message: 'طلبات كثيرة جداً. الرجاء المحاولة لاحقاً.',
+      retryAfterSeconds: retryAfter,
+    });
+  }
+
+  record.count++;
+  next();
+}
+
+app.use('/api', globalRateLimiter);
+
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
 // Middleware to extract restaurantId/slug from headers (for unauthenticated requests)
 app.use((req: any, res, next) => {
@@ -69,6 +165,7 @@ const areaRoutes = require('./routes/areas').default;
 const globalExtraRoutes = require('./routes/global_extras').default;
 const restaurantRoutes = require('./routes/restaurant').default;
 
+app.use('/api/auth/login', loginRateLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/categories', categoryRoutes);
@@ -123,7 +220,7 @@ app.get('/api/restaurants/by-slug/:slug', async (req: any, res) => {
     const { slug } = req.params;
     const branch = await prisma.branch.findUnique({
       where: { slug },
-      select: { id: true, name: true, nameAr: true, slug: true, isActive: true, acceptingWebOrders: true },
+      select: { id: true, name: true, nameAr: true, slug: true, isActive: true, acceptingWebOrders: true, logoUrl: true },
     });
     if (!branch) return res.status(404).json({ error: 'الفرع غير موجود' });
     res.json(branch);

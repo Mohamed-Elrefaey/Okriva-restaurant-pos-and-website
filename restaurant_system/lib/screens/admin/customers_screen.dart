@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/models.dart';
@@ -8,6 +7,7 @@ import 'package:quickserve_shared/utils/formatters.dart';
 import 'package:restaurant_system/providers/pos_provider.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
+import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 
 class CustomersScreen extends StatefulWidget {
@@ -25,7 +25,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
   String? _error;
   String _sortBy = 'lastOrderAt';
   bool _sortAsc = false;
-  Timer? _refreshTimer;
   BranchProvider? _branchProvider;
   String? _lastBranchId;
 
@@ -35,9 +34,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadCustomers();
       _setupSocketListeners();
-    });
-    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (mounted) _loadCustomers();
     });
   }
 
@@ -64,7 +60,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
   void dispose() {
     _branchProvider?.removeListener(_onBranchChanged);
     _searchController.dispose();
-    _refreshTimer?.cancel();
     super.dispose();
   }
 
@@ -89,46 +84,101 @@ class _CustomersScreenState extends State<CustomersScreen> {
         .toList();
   }
 
+  // ─── Helpers ──────────────────────────────────────────────────────────────
+
+  static Customer _rowToCustomer(Map<String, dynamic> r) => Customer(
+        id: r['id'] as String? ?? '',
+        phone: r['phone'] as String? ?? '',
+        name: r['name'] as String?,
+        totalOrders: (r['total_orders'] as int?) ?? 0,
+        totalSpent: (r['total_spent'] as num?)?.toDouble() ?? 0,
+        firstOrderAt: r['first_order_at'] != null
+            ? DateTime.tryParse(r['first_order_at'] as String)
+            : null,
+        lastOrderAt: r['last_order_at'] != null
+            ? DateTime.tryParse(r['last_order_at'] as String)
+            : null,
+      );
+
+  bool _isValidCustomer(Customer c) =>
+      c.phone != '0000000000' &&
+      c.phone.isNotEmpty &&
+      (c.name ?? '') != 'عميل نقدي';
+
+  List<Customer> _localSearch(List<Customer> list, String query) {
+    if (query.isEmpty) return list;
+    final q = query.toLowerCase();
+    return list
+        .where((c) =>
+            (c.name?.toLowerCase().contains(q) ?? false) ||
+            c.phone.contains(q))
+        .toList();
+  }
+
+  // ─── Loading ──────────────────────────────────────────────────────────────
+
   Future<void> _loadCustomers() async {
     final branchId = context.read<BranchProvider>().currentBranchId;
     if (branchId == null) return;
-    setState(() { _isLoading = true; _error = null; });
+
+    final restaurantId = await LocalDatabase.resolveRestaurantId();
+    final rows = restaurantId != null
+        ? await LocalDatabase.getLocalCustomers(restaurantId)
+        : <Map<String, dynamic>>[];
+
+    if (!mounted) return;
+    setState(() {
+      _error = null;
+      if (rows.isNotEmpty) {
+        final local = rows.map(_rowToCustomer).where(_isValidCustomer).toList();
+        _allCustomers = _localSearch(local, _searchController.text.trim());
+        _applyFilter();
+      }
+      _isLoading = false;
+    });
+
+    _refreshCustomersInBackground(branchId);
+  }
+
+  Future<void> _refreshCustomersInBackground(String branchId) async {
     try {
       final api = context.read<RestaurantApiService>();
-      final all = await api.getBranchCustomers(branchId, search: _searchController.text.trim());
-      _allCustomers = all
-          .where(
-            (c) =>
-                c.phone != '0000000000' &&
-                c.phone.isNotEmpty &&
-                c.name != 'عميل نقدي',
-          )
-          .toList();
-      _applyFilter();
-    } catch (e) {
-      _error = e.toString();
-    }
-    if (mounted) setState(() => _isLoading = false);
+      final all = await api.getBranchCustomers(branchId, search: _searchController.text.trim())
+          .timeout(const Duration(seconds: 5));
+      if (!mounted) return;
+      setState(() {
+        _allCustomers = all.where(_isValidCustomer).toList();
+        _applyFilter();
+      });
+    } catch (_) {}
   }
 
   Future<void> _search(String query) async {
     final branchId = context.read<BranchProvider>().currentBranchId;
     if (branchId == null) return;
     setState(() { _isLoading = true; _error = null; });
+
+    // Try server search first (includes customers not yet in local DB).
     try {
       final api = context.read<RestaurantApiService>();
       final all = await api.getBranchCustomers(branchId, search: query);
-      _allCustomers = all
-          .where(
-            (c) =>
-                c.phone != '0000000000' &&
-                c.phone.isNotEmpty &&
-                c.name != 'عميل نقدي',
-          )
-          .toList();
-      _applyFilter();
-    } catch (e) {
-      _error = e.toString();
+      if (mounted) {
+        _allCustomers = all.where(_isValidCustomer).toList();
+        _applyFilter();
+      }
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    } catch (_) {}
+
+    // Offline fallback: client-side filter on local customers.
+    final restaurantId = await LocalDatabase.resolveRestaurantId();
+    if (restaurantId != null) {
+      final rows = await LocalDatabase.getLocalCustomers(restaurantId);
+      final all = rows.map(_rowToCustomer).where(_isValidCustomer).toList();
+      if (mounted) {
+        _allCustomers = _localSearch(all, query);
+        _applyFilter();
+      }
     }
     if (mounted) setState(() => _isLoading = false);
   }
@@ -336,8 +386,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   builder: (ctx2, setS) {
                     bool saving = false;
                     return FilledButton.icon(
-                      onPressed: saving
-                          ? null
+                      onPressed: saving ? null // ignore: dead_code
                           : () async {
                               if (!formKey.currentState!.validate()) return;
                               setS(() => saving = true);
@@ -356,13 +405,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
                               if (customer != null) {
                                 Navigator.pop(ctx);
                                 _loadCustomers();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'تم إنشاء العميل ${customer.name ?? customer.phone}',
-                                    ),
-                                  ),
-                                );
                               } else {
                                 setS(() => saving = false);
                                 ScaffoldMessenger.of(ctx).showSnackBar(
@@ -678,9 +720,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
               if (mounted) {
                 if (success) {
                   _loadCustomers();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('تم تحديث العميل')),
-                  );
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('فشل التحديث'), backgroundColor: Colors.red),
@@ -726,22 +765,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
       } catch (_) {}
       if (mounted) {
         _loadCustomers();
-        if (result != null) {
-          final isSoft = result['softDelete'] == true;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(isSoft ? 'تم تعطيل العميل (لديه طلبات مرتبطة)' : 'تم حذف العميل'),
-              backgroundColor: isSoft ? Colors.orange : AppTheme.successColor,
-              action: isSoft
-                  ? SnackBarAction(
-                      label: 'تراجع',
-                      textColor: Colors.white,
-                      onPressed: () => _reactivateCustomer(customer, branchId, api),
-                    )
-                  : null,
-            ),
-          );
-        } else {
+        if (result == null) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('فشل حذف العميل'), backgroundColor: Colors.red),
           );
@@ -755,9 +779,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
       await api.reactivateBranchCustomer(branchId, customer.id);
       if (mounted) {
         _loadCustomers();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إعادة تفعيل العميل'), backgroundColor: AppTheme.successColor),
-        );
       }
     } catch (e) {
       if (mounted) {
@@ -1055,9 +1076,6 @@ class _CustomerDetailsContentState extends State<_CustomerDetailsContent> {
             });
             if (mounted) {
               Navigator.pop(context);
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(const SnackBar(content: Text('تم تحديث الاسم')));
             }
           },
           child: const Text('حفظ'),
@@ -1074,9 +1092,6 @@ class _CustomerDetailsContentState extends State<_CustomerDetailsContent> {
       });
       if (mounted) {
         provider.selectCustomer(widget.customer.id);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم تعيين العنوان الافتراضي')),
-        );
       }
     } catch (e) {
       if (mounted) {
@@ -1173,9 +1188,6 @@ class _CustomerDetailsContentState extends State<_CustomerDetailsContent> {
         await provider.apiService.deleteCustomerAddress(addressId);
         if (mounted) {
           provider.selectCustomer(widget.customer.id);
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('تم حذف العنوان')));
         }
       } catch (e) {
         if (mounted) {

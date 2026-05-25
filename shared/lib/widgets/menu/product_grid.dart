@@ -59,8 +59,18 @@ class _ProductGridState extends State<ProductGrid> {
         : null;
     if (selectedCat == null) return widget.products;
     return widget.products
-        .where((p) => p.categoryId == selectedCat.id)
+        .where((p) =>
+            p.categoryName == selectedCat.nameAr ||
+            p.categoryName == selectedCat.name ||
+            p.categoryId == selectedCat.id)
         .toList();
+  }
+
+  DisplayCategory? get _selectedCategory {
+    if (_searchQuery.isNotEmpty) return null;
+    if (widget.categories.isEmpty) return null;
+    if (_selectedCategoryIndex >= widget.categories.length) return null;
+    return widget.categories[_selectedCategoryIndex];
   }
 
   @override
@@ -73,12 +83,42 @@ class _ProductGridState extends State<ProductGrid> {
       if (widget.showSearch) _buildSearchBar(),
       if (_searchQuery.isEmpty && widget.categories.isNotEmpty)
         _buildCategoryTabs(),
+      if (_selectedCategory != null &&
+          _selectedCategory!.details != null &&
+          _selectedCategory!.details!.isNotEmpty)
+        _buildDetailsNotesBanner(_selectedCategory!),
       Expanded(
         child: products.isEmpty
             ? _buildEmptyState()
             : _buildGrid(products),
       ),
     ]);
+  }
+
+  Widget _buildDetailsNotesBanner(DisplayCategory category) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.green.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.green.shade200),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, color: Colors.green.shade700, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              category.details!,
+              style: TextStyle(fontSize: 13, color: Colors.green.shade800, height: 1.4),
+              textDirection: TextDirection.rtl,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildLoadingShimmer() {
@@ -178,7 +218,19 @@ class _ProductGridState extends State<ProductGrid> {
           return Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
-              label: Text(category.nameAr),
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(category.nameAr),
+                  if (category.details != null &&
+                      category.details!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Icon(Icons.info_outline,
+                          size: 14, color: Colors.amber),
+                    ),
+                ],
+              ),
               selected: isSelected,
               onSelected: (selected) => setState(() {
                 _selectedCategoryIndex =
@@ -218,7 +270,8 @@ class _ProductGridState extends State<ProductGrid> {
       itemBuilder: (context, index) {
         final product = products[index];
         final category = widget.categories.isNotEmpty
-            ? widget.categories.where((c) => c.id == product.categoryId).firstOrNull
+            ? (widget.categories.where((c) => c.nameAr == product.categoryName).firstOrNull ??
+                widget.categories.where((c) => c.id == product.categoryId).firstOrNull)
             : null;
         return ProductCard(
           product: product,
@@ -275,10 +328,12 @@ class DisplayCategory {
   final String id;
   final String name;
   final String nameAr;
+  final String? details;
 
   const DisplayCategory({
     required this.id,
     required this.name,
     required this.nameAr,
+    this.details,
   });
 }

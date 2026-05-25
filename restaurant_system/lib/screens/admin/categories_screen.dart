@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
-import 'package:quickserve_shared/services/auth_storage.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
@@ -498,14 +497,6 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         final dir = _getDownloadsDir();
         final file = File('${dir.path}/categories_template.xlsx');
         await file.writeAsBytes(response.bodyBytes);
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('تم حفظ القالب في مجلد التحميلات'),
-              backgroundColor: AppTheme.successColor,
-            ),
-          );
-        }
       } else {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -541,6 +532,9 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     final nameController = TextEditingController(text: category?.name ?? '');
     final nameArController = TextEditingController(
       text: category?.nameAr ?? '',
+    );
+    final detailsController = TextEditingController(
+      text: category?.details ?? '',
     );
     final orderController = TextEditingController(
       text: category?.orderIndex.toString() ?? '',
@@ -579,6 +573,18 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
+                    controller: detailsController,
+                    decoration: const InputDecoration(
+                      labelText: 'تفاصيل عن القسم',
+                      hintText: 'مثال: جميع الأطباق تقدم ساخنة، يضاف 10 جنيه رسوم تغليف',
+                      helperText: 'هذه التفاصيل ستظهر للعميل عند اختيار هذا القسم',
+                      border: OutlineInputBorder(),
+                    ),
+                    maxLines: 3,
+                    maxLength: 500,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
                     controller: orderController,
                     decoration: const InputDecoration(labelText: 'ترتيب العرض'),
                     keyboardType: TextInputType.number,
@@ -610,31 +616,18 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   'nameAr': nameArController.text.trim(),
                   'sortOrder': int.tryParse(orderController.text) ?? 0,
                   'isActive': isActive,
+                  'details': detailsController.text.trim().isEmpty ? null : detailsController.text.trim(),
                 };
-                bool success = false;
                 try {
                   if (category != null) {
                     await api.updateBranchCategory(branchId, category.id, data);
                   } else {
                     await api.createBranchCategory(branchId, data);
                   }
-                  success = true;
                   context.read<ProductsProvider>().loadData(branchId: branchId, forceApi: true);
                 } catch (_) {}
                 if (ctx.mounted) {
                   Navigator.pop(ctx);
-                  if (success) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          category != null
-                              ? 'تم تحديث التصنيف'
-                              : 'تم إضافة التصنيف',
-                        ),
-                        backgroundColor: AppTheme.successColor,
-                      ),
-                    );
-                  }
                 }
               },
               child: const Text('حفظ'),
@@ -726,26 +719,12 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor),
             onPressed: () async {
               final api = context.read<RestaurantApiService>();
-              Map<String, dynamic>? result;
               try {
-                result = await api.deleteBranchCategory(branchId, category.id);
+                await api.deleteBranchCategory(branchId, category.id);
                 provider.loadData(branchId: branchId, forceApi: true);
               } catch (_) {}
               if (ctx.mounted) {
                 Navigator.pop(ctx);
-                if (result != null) {
-                  final count = result['deletedProductsCount'] as int? ?? 0;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        count > 0
-                            ? 'تم حذف "${category.nameAr}" و$count منتج نهائياً'
-                            : 'تم حذف التصنيف "${category.nameAr}"',
-                      ),
-                      backgroundColor: AppTheme.successColor,
-                    ),
-                  );
-                }
               }
             },
           ),

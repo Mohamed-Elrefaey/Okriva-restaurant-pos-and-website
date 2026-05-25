@@ -1,6 +1,23 @@
 ﻿import { Router } from 'express';
+import bcrypt from 'bcryptjs';
 import { prisma } from '../index';
 import { AuthRequest, requireAdmin } from '../middleware/auth';
+
+const BCRYPT_ROUNDS = 10;
+
+async function isPinAlreadyUsed(pin: string, restaurantId: string, excludeUserId?: string): Promise<boolean> {
+  const users = await prisma.user.findMany({
+    where: { branch: { restaurantId }, ...(excludeUserId ? { id: { not: excludeUserId } } : {}) },
+    select: { id: true, pin: true },
+  });
+  for (const u of users) {
+    const isMatch = u.pin.startsWith('$2')
+      ? await bcrypt.compare(pin, u.pin)
+      : u.pin === pin;
+    if (isMatch) return true;
+  }
+  return false;
+}
 
 const router = Router();
 
@@ -96,18 +113,17 @@ router.post('/', requireAdmin, async (req: AuthRequest, res) => {
       }
     }
 
-    const existing = await prisma.user.findFirst({
-      where: { pin, branch: { restaurantId } }
-    });
-    if (existing) {
+    if (await isPinAlreadyUsed(pin, restaurantId)) {
       return res.status(400).json({ error: 'الرقم السري مستخدم بالفعل' });
     }
+
+    const hashedPin = await bcrypt.hash(pin, BCRYPT_ROUNDS);
 
     const user = await prisma.user.create({
       data: {
         name,
         username: username || name.toLowerCase().replace(/\s+/g, '_') + '_' + Date.now(),
-        pin,
+        pin: hashedPin,
         phone,
         role: role || 'CASHIER',
         isActive: isActive ?? true,
@@ -154,9 +170,15 @@ router.put('/:id', requireAdmin, async (req: AuthRequest, res) => {
       }
     }
 
+    if (pin !== undefined) {
+      if (await isPinAlreadyUsed(pin, restaurantId, id)) {
+        return res.status(400).json({ error: 'الرقم السري مستخدم بالفعل' });
+      }
+    }
+
     const updateData: any = {};
     if (name !== undefined) updateData.name = name;
-    if (pin !== undefined) updateData.pin = pin;
+    if (pin !== undefined) updateData.pin = await bcrypt.hash(pin, BCRYPT_ROUNDS);
     if (phone !== undefined) updateData.phone = phone;
     if (role !== undefined) updateData.role = role;
     if (isActive !== undefined) updateData.isActive = isActive;
@@ -196,9 +218,15 @@ router.post('/:id/reset-pin', requireAdmin, async (req: AuthRequest, res) => {
       return res.status(404).json({ error: 'المستخدم غير موجود' });
     }
 
+    const hashedNewPin = await bcrypt.hash(newPin, BCRYPT_ROUNDS);
     const updatedUser = await prisma.user.update({
       where: { id },
-      data: { pin: newPin }
+      data: { pin: hashedNewPin },
+    });
+    // Keep OfflineUserCache in sync
+    await prisma.offlineUserCache.updateMany({
+      where: { userId: id },
+      data: { pin: hashedNewPin },
     });
 
     res.json({ success: true, message: 'تم إعادة تعيين الرقم السري', user: updatedUser });

@@ -8,7 +8,14 @@ exports.requireBranchAdmin = requireBranchAdmin;
 exports.optionalBranchAuth = optionalBranchAuth;
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const index_1 = require("../index");
-const JWT_SECRET = process.env.JWT_SECRET || 'quickserve_secret_key_2024';
+const JWT_SECRET = (() => {
+    const s = process.env.JWT_SECRET;
+    if (!s || s.length < 64) {
+        throw new Error('JWT_SECRET is missing or too short (minimum 64 chars). ' +
+            'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(64).toString(\'hex\'))"');
+    }
+    return s;
+})();
 const JWT_PAYLOAD_KEYS = ['id', 'userId', 'role', 'branchId', 'restaurantId', 'branchSlug', 'restaurantSlug', 'name'];
 function extractToken(req) {
     const authHeader = req.headers.authorization;

@@ -9,7 +9,8 @@ class SessionProvider extends ChangeNotifier {
   SessionProvider(this._apiService);
 
   CashierSession? get currentSession => _currentSession;
-  bool get hasOpenSession => _currentSession != null && _currentSession!.status == 'OPEN';
+  bool get hasOpenSession =>
+      _currentSession != null && _currentSession!.status == 'OPEN';
 
   Future<bool> openSession(double openingBalance) async {
     try {
@@ -26,7 +27,11 @@ class SessionProvider extends ChangeNotifier {
   Future<bool> closeSession(double closingBalance, String? notes) async {
     if (_currentSession == null) return false;
     try {
-      final session = await _apiService.closeSession(_currentSession!.id, closingBalance, notes: notes);
+      final session = await _apiService.closeSession(
+        _currentSession!.id,
+        closingBalance,
+        notes: notes,
+      );
       if (session != null) {
         _currentSession = session;
         notifyListeners();

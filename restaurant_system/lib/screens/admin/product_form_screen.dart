@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/providers/global_extras_provider.dart';
-import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/models/product_model.dart';
 import 'package:quickserve_shared/models/category_model.dart';
 import 'package:quickserve_shared/models/product_size_model.dart';
+import 'package:restaurant_system/services/restaurant_api_service.dart';
 
 class ProductFormScreen extends StatefulWidget {
   final Product? product;
@@ -87,16 +87,36 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   }
 
   Future<void> _saveProduct() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isLoading) return;
+    if (!mounted) return;
+    print('🟢 Save button clicked — mode: ${widget.product != null ? "edit" : "create"}');
+    print('🔍 Form currentState: ${_formKey.currentState != null ? "exists" : "null"}');
+
+    if (_formKey.currentState == null) {
+      print('❌ Form state is null!');
+      if (mounted) _showError('خطأ في حالة النموذج');
+      return;
+    }
+
+    print('🔍 Validating form...');
+    if (!_formKey.currentState!.validate()) {
+      print('❌ Form validation failed');
+      return;
+    }
+    print('✅ Form validation passed');
+
     if (_selectedCategoryId == null) {
+      print('❌ No category selected');
       _showError('الرجاء اختيار قسم');
       return;
     }
     if (_sizes.isEmpty && _productType == ProductType.fixed) {
+      print('❌ No sizes for fixed product');
       _showError('الرجاء إضافة حجم واحد على الأقل');
       return;
     }
-    final api = context.read<ApiService>();
+
+    final api = context.read<RestaurantApiService>();
     final productsProvider = context.read<ProductsProvider>();
     final data = <String, dynamic>{
       'name': _nameController.text.isNotEmpty
@@ -116,29 +136,57 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       'sizes': _sizes.map(_buildSizePayload).toList(),
       'extraIds': _selectedExtraIds.toList(),
     };
+
+    print('📤 Calling API — ${widget.product != null ? "update" : "create"}...');
+    print('📦 Product ID: ${widget.product?.id ?? "new"}');
+    print('📦 Branch ID: ${widget.branchId}');
+    print('📦 Category: $_selectedCategoryId');
+    print('📦 Sizes count: ${_sizes.length}');
+    print('📦 Extras count: ${_selectedExtraIds.length}');
+
     setState(() => _isLoading = true);
     try {
+      bool success;
       if (widget.product != null) {
-        await api.updateBranchProduct(widget.branchId, widget.product!.id, data);
+        success = await api.updateBranchProduct(widget.branchId, widget.product!.id, data);
+        print('✅ updateBranchProduct returned: $success');
       } else {
-        await api.createBranchProduct(widget.branchId, data);
+        success = await api.createBranchProduct(widget.branchId, data);
+        print('✅ createBranchProduct returned: $success');
       }
+
+      if (!success) {
+        print('❌ API returned failure (non-200)');
+        setState(() => _isLoading = false);
+        if (mounted) _showError('فشل حفظ المنتج — استجابة خاطئة من الخادم');
+        return;
+      }
+
+      print('✅ Refreshing product list...');
       await productsProvider.loadData(forceApi: true);
+      print('✅ Product list refreshed');
+
       setState(() => _isLoading = false);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(
-                widget.product != null ? 'تم تحديث المنتج' : 'تم إضافة المنتج'),
-            backgroundColor: Colors.green));
         Navigator.pop(context, true);
       }
-    } catch (_) {
+    } catch (e) {
+      print('❌ API error: $e');
       setState(() => _isLoading = false);
-      if (mounted) _showError('حدث خطأ في حفظ المنتج');
+      if (mounted) {
+        String msg = e.toString();
+        if (msg.contains('Exception: ')) {
+          msg = msg.replaceFirst('Exception: ', '');
+        } else if (msg.length > 100) {
+          msg = 'حدث خطأ في حفظ المنتج';
+        }
+        _showError(msg);
+      }
     }
   }
 
   void _showError(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message), backgroundColor: Colors.red));
   }

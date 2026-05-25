@@ -33,7 +33,7 @@ class _BranchSelectorState extends State<BranchSelector> {
         final savedSlug = prefs.getString('last_restaurant_slug') ?? '';
         if (savedSlug.isNotEmpty) {
           branchProvider.setFromLogin(
-            branchId: auth.currentUser?.restaurantId ?? '',
+            branchId: auth.currentUser?.branchId ?? '',
             branchSlug: savedSlug,
             restaurantId: auth.currentUser?.restaurantId ?? '',
           );
@@ -55,8 +55,6 @@ class _BranchSelectorState extends State<BranchSelector> {
     }
 
     if (!branchProvider.hasMultipleBranches) return const SizedBox.shrink();
-
-    final current = branchProvider.currentBranch;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -103,12 +101,5 @@ class _BranchSelectorState extends State<BranchSelector> {
     final auth = context.read<AuthProvider>();
     if (!auth.isLoggedIn) return;
     // Individual screens reload on visibility/navigation — no forced reload needed here.
-    // A simple approach is to show a snackbar confirming the switch.
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('تم التبديل إلى: ${context.read<BranchProvider>().currentBranch?.displayName ?? ""}'),
-        duration: const Duration(seconds: 2),
-      ),
-    );
   }
 }

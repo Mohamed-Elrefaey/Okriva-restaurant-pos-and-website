@@ -4,7 +4,18 @@ import 'package:windows_printer/windows_printer.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 
-const _kConnectionTypes = ['WINDOWS', 'PDF', 'TCP'];
+// Valid connection types that the backend accepts.
+// 'USB'  = thermal printer via Windows USB driver (silent, no dialog)
+// 'TCP'  = network thermal printer via IP socket
+// 'PDF'  = inkjet / laser (intentionally opens print-preview dialog)
+const _kConnectionTypes = ['USB', 'TCP', 'PDF'];
+
+/// Normalise legacy 'WINDOWS' DB entries to 'USB' so the UI handles them
+/// correctly and new saves always use the current backend enum value.
+String _normConn(String? raw) {
+  final up = (raw ?? 'USB').toUpperCase();
+  return up == 'WINDOWS' ? 'USB' : (up.isEmpty ? 'USB' : up);
+}
 
 /// The three printer roles exposed in the UI.
 /// KITCHEN  → kitchen receipts only
@@ -31,9 +42,9 @@ const _kTypeColors = {
 };
 
 const _kConnectionLabels = {
-  'WINDOWS': 'Windows — طابعة حرارية (ESC/POS)',
-  'PDF':     'PDF — طابعة عادية (inkjet / laser)',
-  'TCP':     'شبكة (IP) — طابعة حرارية',
+  'USB': 'USB — طابعة حرارية (بدون نافذة حوار)',
+  'PDF': 'PDF — طابعة عادية (inkjet / laser)',
+  'TCP': 'شبكة (IP) — طابعة حرارية',
 };
 
 class PrinterSettingsDialog extends StatefulWidget {
@@ -86,10 +97,12 @@ class _PrinterSettingsDialogState extends State<PrinterSettingsDialog> {
     }
   }
 
+  // Only shows SnackBar for errors — success notifications are suppressed.
   void _showSnack(String msg, {bool error = false}) {
+    if (!error) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
-      backgroundColor: error ? Colors.red : Colors.green,
+      backgroundColor: Colors.red,
     ));
   }
 
@@ -218,12 +231,6 @@ class _MaintenancePanelState extends State<_MaintenancePanel> {
   bool _busy = false;
   String? _result;
 
-  Future<void> _run(Future<String> Function() action) async {
-    setState(() { _busy = true; _result = null; });
-    final r = await action();
-    if (mounted) setState(() { _busy = false; _result = r; });
-  }
-
   Future<void> _runAsync(Future<void> Function() action) async {
     setState(() { _busy = true; _result = null; });
     try {
@@ -272,15 +279,14 @@ class _MaintenancePanelState extends State<_MaintenancePanel> {
                       label: 'مسح طابور الطباعة',
                       icon: Icons.clear_all,
                       busy: _busy,
-                      onPressed: () => _run(() =>
-                          PrintService.clearPrintQueue()),
+                      onPressed: () => _runAsync(() async => PrintService.clearPrintQueue()),
                     ),
                     _DiagButton(
                       label: 'إعادة تشغيل خدمة الطباعة',
                       icon: Icons.restart_alt,
                       busy: _busy,
                       color: Colors.orange,
-                      onPressed: () => _run(() => PrintService.restartSpooler()),
+                      onPressed: () => _runAsync(() async => PrintService.restartSpooler()),
                     ),
                     if (widget.windowsPrinters.isNotEmpty)
                       _DiagButton(
@@ -301,7 +307,7 @@ class _MaintenancePanelState extends State<_MaintenancePanel> {
                       icon: Icons.file_open_outlined,
                       busy: _busy,
                       color: Colors.teal,
-                      onPressed: () => _run(PrintService.exportTestReceiptToFile),
+                      onPressed: () => _runAsync(PrintService.exportTestReceiptToFile),
                     ),
                   ],
                 ),
@@ -670,7 +676,7 @@ class _PrinterTileState extends State<_PrinterTile> {
   Widget build(BuildContext context) {
     final p = widget.printer;
     final conn = (p['connection'] as String? ?? 'TCP').toUpperCase();
-    final isWindows = conn == 'WINDOWS' || conn == 'PDF';
+    final isWindows = conn == 'USB' || conn == 'WINDOWS' || conn == 'PDF';
     final isActive = p['isActive'] == true;
     final role = (p['type'] as String? ?? 'BOTH').toUpperCase();
     final roleColor = _kTypeColors[role] ?? const Color(0xFF2E7D32);
@@ -867,16 +873,20 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
   void initState() {
     super.initState();
     final e = widget.existing;
-    _connection = (e?['connection'] as String? ?? 'TCP').toUpperCase();
+    // Normalise legacy 'WINDOWS' → 'USB' so the dropdown has a valid selection.
+    _connection = _normConn(e?['connection'] as String?);
     // Default to BOTH for new printers — safe for single-printer setups
     final rawType = (e?['type'] as String? ?? 'BOTH').toUpperCase();
     _type = _kPrinterTypes.contains(rawType) ? rawType : 'BOTH';
     _isDefault = e?['isDefault'] == true;
     _isActive = e?['isActive'] != false;
-    _addressCtrl.text = e?['address'] as String? ?? '';
-    final existingName = e?['name'] as String?;
-    if (_connection == 'WINDOWS' && existingName != null) {
-      _selectedWindowsPrinter = existingName;
+    // For USB: address holds the Windows printer name.
+    // Fall back to name for records saved before address was populated.
+    final existingAddress = e?['address'] as String? ?? '';
+    final existingName    = e?['name']    as String? ?? '';
+    _addressCtrl.text = existingAddress.isNotEmpty ? existingAddress : existingName;
+    if (_connection == 'USB' && _addressCtrl.text.isNotEmpty) {
+      _selectedWindowsPrinter = _addressCtrl.text;
     }
   }
 
@@ -891,15 +901,21 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
     setState(() => _saving = true);
 
     final api = context.read<RestaurantApiService>();
-    final usesWindowsPicker = _connection == 'WINDOWS' || _connection == 'PDF';
+    // USB and PDF both use the Windows printer picker.
+    // TCP uses a manual IP:port text field.
+    final usesWindowsPicker = _connection == 'USB' || _connection == 'PDF';
+
+    final printerName = usesWindowsPicker
+        ? (_selectedWindowsPrinter ?? '')
+        : _addressCtrl.text.trim();
 
     final data = <String, dynamic>{
-      'name': usesWindowsPicker
-          ? (_selectedWindowsPrinter ?? '')
-          : _addressCtrl.text.trim(),
+      'name': printerName,
       'type': _type,
       'connection': _connection,
-      'address': usesWindowsPicker ? null : _addressCtrl.text.trim(),
+      // For USB: store the printer name in BOTH name and address so
+      // the dispatch code can always find it via address.
+      'address': _connection == 'USB' ? printerName : (_connection == 'PDF' ? null : _addressCtrl.text.trim()),
       'isDefault': _isDefault,
       'isActive': _isActive,
     };
@@ -928,9 +944,9 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
-    final isWindows = _connection == 'WINDOWS';
+    final isUsb = _connection == 'USB';
     final isPdf = _connection == 'PDF';
-    final usesWindowsPicker = isWindows || isPdf;
+    final usesWindowsPicker = isUsb || isPdf;
 
     return AlertDialog(
       title: Text(isEdit ? 'تعديل الطابعة' : 'إضافة طابعة'),
@@ -996,6 +1012,38 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
               }),
               const SizedBox(height: 4),
               if (usesWindowsPicker) ...[
+                // Info box for USB mode (silent thermal printing)
+                if (isUsb)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade50,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Colors.green.shade200),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          Icon(Icons.check_circle_outline, size: 15, color: Colors.green),
+                          SizedBox(width: 6),
+                          Text('طباعة تلقائية — بدون نافذة حوار',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: Colors.green)),
+                        ]),
+                        SizedBox(height: 4),
+                        Text(
+                          '• يطبع مباشرة على الطابعة الحرارية بدون أي نافذة\n'
+                          '• الكاشير يضغط تأكيد ← يخرج الإيصال فوراً\n'
+                          '• اختر الطابعة من قائمة طابعات Windows المثبّتة',
+                          style: TextStyle(fontSize: 11, color: Colors.green),
+                        ),
+                      ],
+                    ),
+                  ),
                 // Info box for PDF mode
                 if (isPdf)
                   Container(

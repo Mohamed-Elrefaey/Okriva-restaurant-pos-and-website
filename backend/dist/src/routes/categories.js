@@ -74,9 +74,9 @@ router.get('/:id', async (req, res) => {
 });
 router.post('/', auth_1.requireAdmin, async (req, res) => {
     try {
-        const { name, nameAr, sortOrder, imageUrl } = req.body;
+        const { name, nameAr, sortOrder, imageUrl, details } = req.body;
         const category = await index_1.prisma.category.create({
-            data: { name, nameAr, sortOrder: sortOrder || 0, imageUrl, branchId: req.branchId },
+            data: { name, nameAr, sortOrder: sortOrder || 0, imageUrl, details, branchId: req.branchId },
         });
         res.json(category);
     }
@@ -86,10 +86,10 @@ router.post('/', auth_1.requireAdmin, async (req, res) => {
 });
 router.put('/:id', auth_1.requireAdmin, async (req, res) => {
     try {
-        const { name, nameAr, sortOrder, imageUrl, isActive } = req.body;
+        const { name, nameAr, sortOrder, imageUrl, isActive, details } = req.body;
         const category = await index_1.prisma.category.update({
             where: { id: req.params.id, branchId: req.branchId },
-            data: { name, nameAr, sortOrder, imageUrl, isActive },
+            data: { name, nameAr, sortOrder, imageUrl, isActive, details },
         });
         res.json(category);
     }

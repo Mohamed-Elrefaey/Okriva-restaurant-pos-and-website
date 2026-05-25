@@ -4,11 +4,32 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 
+/// خدمة المزامنة الخلفية — تجلب الطلبات الويب وتحديثات الكتالوج كل 5 دقائق.
+/// إرسال التغييرات المحلية للسيرفر يتولاه [SyncService] (كل 10 ثوانٍ).
 class BackgroundSyncService {
   static bool _isSyncing = false;
   static Timer? _syncTimer;
   static bool _isInitialized = false;
   static StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  static RestaurantApiService? _api;
+  static String? _restaurantSlug;
+
+  /// ضبط مثيل API المشترك الذي يحمل التوكن الصحيح.
+  /// Pass [restaurantSlug] so background sync can locate the local restaurant
+  /// record even if the SQLite preference was never written (login stores it
+  /// only in SharedPreferences).
+  static void configure(RestaurantApiService api, {String? restaurantSlug}) {
+    _api = api;
+    if (restaurantSlug != null && restaurantSlug.isNotEmpty) {
+      _restaurantSlug = restaurantSlug;
+    }
+  }
+
+  /// Update the restaurant slug without changing the API instance.
+  /// Called by login_screen after successful authentication.
+  static void setRestaurantSlug(String slug) {
+    if (slug.isNotEmpty) _restaurantSlug = slug;
+  }
 
   static void startPeriodicSync() {
     if (_isInitialized) return;
@@ -26,7 +47,7 @@ class BackgroundSyncService {
       }
     });
 
-    debugPrint('Background sync service started (periodic: 5 min)');
+    debugPrint('BackgroundSyncService: بدأت (كل 5 دقائق)');
   }
 
   static Future<bool> trySync() async {
@@ -37,68 +58,26 @@ class BackgroundSyncService {
         results.contains(ConnectivityResult.wifi) ||
         results.contains(ConnectivityResult.ethernet);
 
-    if (!hasInternet) {
-      debugPrint('No internet connection, skipping sync');
-      return false;
-    }
+    if (!hasInternet) return false;
 
     _isSyncing = true;
-    debugPrint('Starting background sync...');
-
     try {
-      await _syncPendingOrders();
       await _fetchNewWebOrders();
       await _syncCatalogUpdates();
-      debugPrint('Background sync completed');
       return true;
     } catch (e) {
-      debugPrint('Background sync failed: $e');
+      debugPrint('BackgroundSyncService: خطأ $e');
       return false;
     } finally {
       _isSyncing = false;
     }
   }
 
-  static Future<void> _syncPendingOrders() async {
-    final pendingOrders = await OfflineDatabaseService.getPendingOrders();
-    if (pendingOrders.isEmpty) return;
-
-    debugPrint('Syncing ${pendingOrders.length} pending orders...');
-
-    final api = RestaurantApiService();
-
-    for (final orderRow in pendingOrders) {
-      try {
-        final orderData = Map<String, dynamic>.from(orderRow);
-        orderData['restaurantId'] = orderRow['restaurant_id'];
-        orderData['customerName'] = orderRow['customer_name'];
-        orderData['customerPhone'] = orderRow['customer_phone'];
-        orderData['deliveryAddress'] = orderRow['delivery_address'];
-        orderData['deliveryFee'] = orderRow['delivery_fee'];
-        orderData['tableNumber'] = orderRow['table_number'];
-        orderData['isPaid'] = orderRow['is_paid'] == 1;
-        orderData['isPrinted'] = orderRow['is_printed'] == 1;
-
-        // Get items for this order
-        final fullOrder = await OfflineDatabaseService.getOrderById(orderRow['id']);
-        if (fullOrder != null) {
-          orderData['items'] = fullOrder['items'];
-        }
-
-        final result = await api.createOrder(orderData);
-        if (result != null) {
-          await OfflineDatabaseService.markOrderAsSynced(orderRow['id']);
-          debugPrint('Synced order: ${orderRow['id']}');
-        }
-      } catch (e) {
-        debugPrint('Failed to sync order ${orderRow['id']}: $e');
-      }
-    }
-  }
-
   static Future<void> _fetchNewWebOrders() async {
-    final api = RestaurantApiService();
-    final restaurantSlug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+    final api = _api;
+    if (api == null) return;
+
+    final restaurantSlug = await OfflineDatabaseService.getPreference('last_restaurant_slug') ?? _restaurantSlug;
     if (restaurantSlug == null) return;
 
     try {
@@ -109,50 +88,49 @@ class BackgroundSyncService {
       final webOrders = await api.getPendingWebOrders();
       for (final wo in webOrders) {
         final existing = await OfflineDatabaseService.getOrderById(wo.id);
-        if (existing == null) {
-          // Map WebOrder data to order table format
-          final orderData = wo.toJson();
-          orderData['type'] = wo.orderType;
-          orderData['restaurantId'] = restaurantId;
-          orderData['customerId'] = '';
-          orderData['isSynced'] = true;
-          orderData['source'] = 'WEB';
+        if (existing != null) continue;
 
-          // Map items to order_item format
-          final mappedItems = wo.items.map((item) => {
-            'id': '${wo.id}_${item.productId}',
-            'productId': item.productId,
-            'productName': item.productName,
-            'sizeId': item.sizeId,
-            'sizeName': item.sizeName,
-            'sizePrice': item.sizePrice,
-            'quantity': item.quantity,
-            'unitPrice': item.unitPrice,
-            'totalPrice': item.totalPrice,
-            'notes': null,
-            'extras': item.extras.map((e) => {
-              'extraId': e.extraId,
-              'extraName': e.extraName,
-              'quantity': e.quantity,
-              'unitPrice': e.unitPrice,
-              'totalPrice': e.totalPrice,
-            }).toList(),
-          }).toList();
-          orderData['items'] = mappedItems;
+        final mappedItems = wo.items.map((item) => {
+          'id': '${wo.id}_${item.productId}',
+          'productId': item.productId,
+          'productName': item.productName,
+          'sizeId': item.sizeId,
+          'sizeName': item.sizeName,
+          'sizePrice': item.sizePrice,
+          'quantity': item.quantity,
+          'unitPrice': item.unitPrice,
+          'totalPrice': item.totalPrice,
+          'notes': null,
+          'extras': item.extras.map((e) => {
+            'extraId': e.extraId,
+            'extraName': e.extraName,
+            'quantity': e.quantity,
+            'unitPrice': e.unitPrice,
+            'totalPrice': e.totalPrice,
+          }).toList(),
+        }).toList();
 
-          await OfflineDatabaseService.saveOrder(orderData);
-          debugPrint('Saved new web order: ${wo.orderNumber}');
-        }
+        final orderData = wo.toJson();
+        orderData['type'] = wo.orderType;
+        orderData['restaurantId'] = restaurantId;
+        orderData['customerId'] = '';
+        orderData['isSynced'] = true;
+        orderData['source'] = 'WEB';
+        orderData['items'] = mappedItems;
+
+        await OfflineDatabaseService.saveOrder(orderData);
+        debugPrint('BackgroundSyncService: حفظ طلب ويب ${wo.orderNumber}');
       }
     } catch (e) {
-      debugPrint('Error fetching web orders: $e');
+      debugPrint('BackgroundSyncService: خطأ جلب طلبات الويب $e');
     }
   }
 
   static Future<void> _syncCatalogUpdates() async {
-    final api = RestaurantApiService();
+    final api = _api;
+    if (api == null) return;
 
-    final restaurantSlug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+    final restaurantSlug = await OfflineDatabaseService.getPreference('last_restaurant_slug') ?? _restaurantSlug;
     if (restaurantSlug == null) return;
 
     final restaurant = await OfflineDatabaseService.getRestaurant(restaurantSlug);
@@ -164,19 +142,48 @@ class BackgroundSyncService {
       if (products.isNotEmpty) {
         final productsJson = products.map((p) => p.toJson()).toList();
         await OfflineDatabaseService.syncProducts(productsJson, restaurantId);
-        debugPrint('Updated ${products.length} products');
+        debugPrint('BackgroundSyncService: تحديث ${products.length} منتج');
       }
 
       final categories = await api.getCategories();
       if (categories.isNotEmpty) {
         final categoriesJson = categories.map((c) => c.toJson()).toList();
         await OfflineDatabaseService.syncCategories(categoriesJson, restaurantId);
-        debugPrint('Updated ${categories.length} categories');
+        debugPrint('BackgroundSyncService: تحديث ${categories.length} فئة');
+      }
+
+      final areas = await api.getAreas();
+      if (areas.isNotEmpty) {
+        final areasJson = areas.map((a) => a.toJson()).toList();
+        await OfflineDatabaseService.syncAreas(areasJson, restaurantId);
+        debugPrint('BackgroundSyncService: تحديث ${areas.length} منطقة');
+      }
+
+      try {
+        final customers = await api.getCustomers();
+        if (customers.isNotEmpty) {
+          final customersJson = customers.map((c) => c.toJson()).toList();
+          await OfflineDatabaseService.syncCustomers(customersJson, restaurantId);
+          debugPrint('BackgroundSyncService: تحديث ${customers.length} عميل');
+        }
+      } catch (e) {
+        debugPrint('BackgroundSyncService: خطأ مزامنة العملاء $e');
+      }
+
+      try {
+        final users = await api.getUsers();
+        if (users.isNotEmpty) {
+          final usersJson = users.map((u) => u.toJson()).toList();
+          await OfflineDatabaseService.syncUsers(usersJson, restaurantId);
+          debugPrint('BackgroundSyncService: تحديث ${users.length} مستخدم');
+        }
+      } catch (e) {
+        debugPrint('BackgroundSyncService: خطأ مزامنة المستخدمين $e');
       }
 
       await OfflineDatabaseService.updateLastSync('catalog');
     } catch (e) {
-      debugPrint('Error syncing catalog: $e');
+      debugPrint('BackgroundSyncService: خطأ مزامنة الكتالوج $e');
     }
   }
 

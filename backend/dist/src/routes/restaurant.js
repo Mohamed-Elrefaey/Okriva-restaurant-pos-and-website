@@ -19,6 +19,7 @@ router.get('/info', async (req, res) => {
                 slug: true,
                 isActive: true,
                 acceptingWebOrders: true,
+                logoUrl: true,
             },
         });
         if (!restaurant) {

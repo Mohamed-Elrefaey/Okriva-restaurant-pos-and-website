@@ -3,6 +3,7 @@ class Category {
   final String name;
   final String nameAr;
   final String? description;
+  final String? details;
   final int orderIndex;
   final bool isActive;
   final DateTime createdAt;
@@ -13,6 +14,7 @@ class Category {
     required this.name,
     required this.nameAr,
     this.description,
+    this.details,
     this.orderIndex = 0,
     this.isActive = true,
     required this.createdAt,
@@ -24,6 +26,7 @@ class Category {
     name: json['name'] ?? '',
     nameAr: json['nameAr'] ?? json['name'] ?? '',
     description: json['description'],
+    details: json['details'],
     orderIndex: json['orderIndex'] ?? json['sortOrder'] ?? 0,
     isActive: json['isActive'] ?? true,
     createdAt: json['createdAt'] != null ? DateTime.parse(json['createdAt']) : DateTime.now(),
@@ -35,6 +38,7 @@ class Category {
     'name': name,
     'nameAr': nameAr,
     'description': description,
+    'details': details,
     'orderIndex': orderIndex,
     'isActive': isActive,
     'createdAt': createdAt.toIso8601String(),

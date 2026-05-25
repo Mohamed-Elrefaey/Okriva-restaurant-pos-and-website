@@ -126,6 +126,9 @@ class CartProvider extends ChangeNotifier {
       _areaId = null;
       _selectedAddress = null;
       _deliveryFee = 0;
+      _customerName = '';
+      _customerPhone = '';
+      _customer = null;
     } else if (type != 'DELIVERY') {
       _areaId = null;
       _selectedAddress = null;

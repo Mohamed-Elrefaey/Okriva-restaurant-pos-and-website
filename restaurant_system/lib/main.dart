@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
@@ -12,8 +13,8 @@ import 'package:quickserve_shared/providers/cart_provider.dart';
 import 'package:quickserve_shared/providers/menu_provider.dart';
 import 'package:quickserve_shared/providers/customers_provider.dart';
 import 'package:quickserve_shared/providers/settings_provider.dart';
+import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/providers/global_extras_provider.dart';
-import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/widgets/login_screen.dart';
 
 import 'providers/pos_provider.dart';
@@ -23,10 +24,14 @@ import 'providers/session_provider.dart';
 import 'providers/users_provider.dart';
 import 'services/print_service.dart';
 import 'services/restaurant_api_service.dart';
+import 'services/socket_service.dart';
 import 'services/local_auth_service.dart';
+import 'services/branch_sync_service.dart';
 import 'services/local_database.dart';
 import 'services/sync_service.dart';
 import 'services/background_sync_service.dart';
+import 'services/initial_sync_service.dart';
+import 'package:quickserve_shared/utils/url_helper.dart';
 import 'screens/admin/dashboard_screen.dart';
 import 'screens/admin/orders_screen.dart';
 import 'screens/admin/products_screen.dart';
@@ -47,6 +52,9 @@ import 'widgets/pos/menu_panel.dart';
 import 'themes/admin_theme.dart';
 import 'themes/pos_theme.dart';
 
+// مثيل API مشترك بين الخدمات الخلفية والواجهة — يحمل التوكن الصحيح.
+final RestaurantApiService _sharedApiService = RestaurantApiService();
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -61,13 +69,20 @@ void main() async {
 
   await LocalDatabase.init();
   await LocalAuthService.tryAutoLogin();
-  BackgroundSyncService.startPeriodicSync();
+
+  // ضبط خدمات المزامنة بالـ API المشترك (يحمل التوكن عند تسجيل الدخول)
+  BranchSyncService.start();
+  SyncService.configure(apiService: _sharedApiService);
 
   final prefs = await SharedPreferences.getInstance();
   final syncSlug =
       LocalAuthService.currentRestaurantSlug ??
       prefs.getString('last_restaurant_slug') ??
       '';
+
+  BackgroundSyncService.configure(_sharedApiService, restaurantSlug: syncSlug.isNotEmpty ? syncSlug : null);
+  BackgroundSyncService.startPeriodicSync();
+
   if (syncSlug.isNotEmpty) {
     SyncService.startPeriodicSync(restaurantSlug: syncSlug);
   }
@@ -83,7 +98,7 @@ class QuickServeApp extends StatefulWidget {
 }
 
 class _QuickServeAppState extends State<QuickServeApp> {
-  final _apiService = RestaurantApiService();
+  final _apiService = _sharedApiService;
 
   Future<bool> _localLogin(String pin, String restaurantSlug) =>
       LocalAuthService.login(pin, restaurantSlug);
@@ -113,6 +128,7 @@ class _QuickServeAppState extends State<QuickServeApp> {
         ChangeNotifierProvider(create: (_) => MenuProvider(_apiService)),
         ChangeNotifierProvider(create: (_) => CustomersProvider(_apiService)),
         ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ChangeNotifierProvider(create: (_) => TimeSettingsProvider()),
         ChangeNotifierProvider(
           create: (_) => GlobalExtrasProvider(_apiService),
         ),
@@ -143,7 +159,13 @@ darkTheme: _isAdminRole(auth) ? AdminTheme.getDarkTheme() : PosTheme.getDarkThem
   Widget _buildHome(AuthProvider auth) {
     if (auth.currentUser != null) {
       final role = auth.currentUser!.role.toUpperCase();
-      if (role == 'ADMIN' || role == 'MANAGER') return const AdminLayout();
+      final isAdmin = role == 'ADMIN' || role == 'MANAGER';
+      final branchId = auth.currentUser!.branchId ?? auth.currentUser!.restaurantId ?? '';
+      BranchSyncService.configure(
+        isMainBranch: isAdmin,
+        branchId: branchId,
+      );
+      if (isAdmin) return const AdminLayout();
       return const PosLayout();
     }
     if (LocalAuthService.isLoggedIn) return const PosLayout();
@@ -156,9 +178,13 @@ darkTheme: _isAdminRole(auth) ? AdminTheme.getDarkTheme() : PosTheme.getDarkThem
   }
 
   void _onLoginSuccess() {
-    // After login, seed BranchProvider from SharedPreferences (saved slug)
-    // The BranchSelector will call loadBranches() when it appears
-    // No-op here — BranchProvider loads lazily when admin opens the selector
+    // Seed restaurant + full catalog to local SQLite so offline auth and
+    // BackgroundSyncService work on the next app launch without a server.
+    final slug = UrlHelper.getRestaurantSlug();
+    final token = _apiService.token ?? '';
+    if (slug.isNotEmpty && token.isNotEmpty) {
+      unawaited(InitialSyncService.syncAllData(slug, token));
+    }
   }
 }
 
@@ -173,11 +199,31 @@ class AdminLayout extends StatefulWidget {
 
 class _AdminLayoutState extends State<AdminLayout> {
   int _selectedIndex = 0;
+  Timer? _timeSettingsTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadDataInBackground());
+  }
+
+  @override
+  void dispose() {
+    _timeSettingsTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Fetches the latest time settings from the server and applies them locally.
+  Future<void> _reloadTimeSettings() async {
+    if (!mounted) return;
+    try {
+      final api = context.read<RestaurantApiService>();
+      final timeData = await api.getTimeSettings();
+      if (timeData != null && mounted) {
+        await context.read<TimeSettingsProvider>().applyFromJson(timeData);
+        await TimeHelper.reload();
+      }
+    } catch (_) {}
   }
 
   void _loadDataInBackground() {
@@ -194,18 +240,35 @@ class _AdminLayoutState extends State<AdminLayout> {
         if (branchProvider.branches.isEmpty) {
           final prefs           = await SharedPreferences.getInstance();
           final restaurantSlug  = prefs.getString('last_restaurant_slug') ?? '';
-          final branchId        = auth.currentUser?.restaurantId ?? '';
+          // branchId may be null in older sessions where the login response only
+          // had restaurantId (which stored the branch.id for backward compat).
+          final branchId = auth.currentUser?.branchId
+              ?? auth.currentUser?.restaurantId
+              ?? '';
 
           if (restaurantSlug.isNotEmpty) {
-            // Seed slug so loadBranches() knows which restaurant to query.
+            // Seed BranchProvider so loadBranches() knows which restaurant to query.
             if (branchProvider.restaurantId == null && branchId.isNotEmpty) {
               branchProvider.setFromLogin(
                 branchId: branchId,
-                branchSlug: restaurantSlug,   // restaurant slug, used for the API call
+                branchSlug: restaurantSlug,
                 restaurantId: branchId,
               );
             }
             await branchProvider.loadBranches(api);
+
+            // Select the correct branch immediately so the upcoming loadOrders()
+            // call carries the right X-Branch-ID header.
+            if (branchProvider.branches.isNotEmpty) {
+              final target = branchProvider.branches.firstWhere(
+                (b) => b.isMain,
+                orElse: () => branchProvider.branches.first,
+              );
+              if (branchProvider.currentBranchId != target.id) {
+                branchProvider.selectBranch(target);
+                api.setActiveBranchId(target.id);
+              }
+            }
           }
         }
       } catch (e) {
@@ -226,12 +289,58 @@ class _AdminLayoutState extends State<AdminLayout> {
       try {
         final auth = context.read<AuthProvider>();
         final rid  = auth.currentUser?.restaurantId ?? '';
-        await context.read<OrdersProvider>().loadOrders(
-          restaurantId: rid.isNotEmpty ? rid : null,
-        );
+        // Local-only: avoid writing server orders (with server UUIDs) to local DB
+        // alongside local orders (with local UUIDs), which causes admin panel to
+        // show each order twice.  The admin orders screen reloads with the correct
+        // branchId via BranchProvider, so this startup call only needs to prime
+        // the UI while the screen initialises.
+        if (rid.isNotEmpty) {
+          await context.read<OrdersProvider>().loadLocalOrders(rid);
+        }
       } catch (e) {
         debugPrint('Admin orders load failed (non-critical): $e');
       }
+
+      // Load logo + restaurant info into SettingsProvider
+      if (!mounted) return;
+      try {
+        final api = context.read<RestaurantApiService>();
+        final info = await api.getRestaurantSettings();
+        if (!mounted) return;
+        final sp = context.read<SettingsProvider>();
+        if (info.logoUrl != null) {
+          sp.updateSettings(logoUrl: info.logoUrl);
+        } else {
+          sp.clearLogo();
+        }
+        if (info.nameAr != null) {
+          sp.updateSettings(nameAr: info.nameAr, nameEn: info.nameEn, phoneNumbers: info.phoneNumbers);
+        }
+      } catch (e) {
+        debugPrint('Settings load failed (non-critical): $e');
+      }
+
+      // Load time/date settings
+      if (!mounted) return;
+      try {
+        final api = context.read<RestaurantApiService>();
+        final timeData = await api.getTimeSettings();
+        if (!mounted) return;
+        if (timeData != null) {
+          await context.read<TimeSettingsProvider>().applyFromJson(timeData);
+          await TimeHelper.reload();
+        }
+      } catch (e) {
+        debugPrint('Time settings load failed (non-critical): $e');
+      }
+
+      // Periodic fallback — refresh time settings every 5 minutes so that
+      // changes made by an admin on a separate machine are picked up.
+      if (!mounted) return;
+      _timeSettingsTimer = Timer.periodic(
+        const Duration(minutes: 5),
+        (_) => _reloadTimeSettings(),
+      );
     });
   }
 
@@ -268,7 +377,24 @@ class _AdminLayoutState extends State<AdminLayout> {
     final colorScheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_navItems[_selectedIndex].label),
+        title: Consumer<SettingsProvider>(
+          builder: (ctx, sp, _) {
+            Widget? logoWidget;
+            if (sp.isLogoNetworkUrl && sp.logoUrl != null) {
+              logoWidget = Image.network(sp.logoUrl!, height: 28, fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink());
+            } else if (sp.logoBytes != null) {
+              logoWidget = Image.memory(sp.logoBytes!, height: 28, fit: BoxFit.contain);
+            }
+            return logoWidget != null
+                ? Row(mainAxisSize: MainAxisSize.min, children: [
+                    logoWidget,
+                    const SizedBox(width: 10),
+                    Text(_navItems[_selectedIndex].label),
+                  ])
+                : Text(_navItems[_selectedIndex].label);
+          },
+        ),
         actions: [
           Consumer<AdminThemeProvider>(
             builder: (context, themeProvider, _) {
@@ -306,23 +432,32 @@ class _AdminLayoutState extends State<AdminLayout> {
       ),
       body: Row(
         children: [
-          NavigationRail(
-            selectedIndex: _selectedIndex,
-            onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-            labelType: NavigationRailLabelType.all,
-            backgroundColor: colorScheme.surfaceVariant,
-            destinations: _navItems
-                .map(
-                  (item) => NavigationRailDestination(
-                    icon: Icon(item.icon),
-                    label: Text(
-                      item.label,
-                      style: const TextStyle(fontSize: 11),
-                    ),
+          LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: IntrinsicHeight(
+                  child: NavigationRail(
+                    selectedIndex: _selectedIndex,
+                    onDestinationSelected: (i) => setState(() => _selectedIndex = i),
+                    labelType: NavigationRailLabelType.all,
+                    backgroundColor: colorScheme.surfaceVariant,
+                    destinations: _navItems
+                        .map(
+                          (item) => NavigationRailDestination(
+                            icon: Icon(item.icon),
+                            label: Text(
+                              item.label,
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    trailing: const SizedBox.shrink(),
                   ),
-                )
-                .toList(),
-            trailing: const SizedBox.shrink(),
+                ),
+              ),
+            ),
           ),
           const VerticalDivider(width: 1),
           Expanded(child: _screens[_selectedIndex]),
@@ -350,11 +485,18 @@ class PosLayout extends StatefulWidget {
 class _PosLayoutState extends State<PosLayout> {
   bool _printerOk = false;
   bool _printerChecked = false;
+  Timer? _timeSettingsTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _initPos());
+  }
+
+  @override
+  void dispose() {
+    _timeSettingsTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _initPos() async {
@@ -369,6 +511,44 @@ class _PosLayoutState extends State<PosLayout> {
     if (rid.isNotEmpty) pos.connectSocket(rid);
     _checkPrinterStatus();
     _schedulePrinterCheck();
+    _loadLogoIntoSettings();
+
+    // Reload time settings when admin saves them on another machine.
+    SocketService.on('settings:time_updated', (_) => _reloadTimeSettings());
+
+    // Periodic fallback — refresh time settings every 5 minutes.
+    _timeSettingsTimer = Timer.periodic(
+      const Duration(minutes: 5),
+      (_) => _reloadTimeSettings(),
+    );
+  }
+
+  /// Fetches the latest time settings from the server and applies them locally.
+  Future<void> _reloadTimeSettings() async {
+    if (!mounted) return;
+    try {
+      final api = context.read<RestaurantApiService>();
+      final timeData = await api.getTimeSettings();
+      if (timeData != null && mounted) {
+        await context.read<TimeSettingsProvider>().applyFromJson(timeData);
+        await TimeHelper.reload();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadLogoIntoSettings() async {
+    if (!mounted) return;
+    try {
+      final api = context.read<RestaurantApiService>();
+      final settings = await api.getRestaurantSettings();
+      if (!mounted) return;
+      final sp = context.read<SettingsProvider>();
+      if (settings.logoUrl != null) {
+        sp.updateSettings(logoUrl: settings.logoUrl);
+      } else {
+        sp.clearLogo();
+      }
+    } catch (_) {}
   }
 
   Future<void> _checkPrinterStatus() async {
@@ -482,17 +662,10 @@ class _PosLayoutState extends State<PosLayout> {
             ],
           ),
 
-          // ── Center: restaurant name ─────────────────────────
+          // ── Center: logo or restaurant name ────────────────
           Expanded(
             child: Center(
-              child: Text(
-                settings.restaurantName,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              ),
+              child: _buildPosLogoOrName(settings),
             ),
           ),
 
@@ -643,6 +816,35 @@ class _PosLayoutState extends State<PosLayout> {
           ),
           const SizedBox(width: 8),
         ],
+      ),
+    );
+  }
+
+  Widget _buildPosLogoOrName(SettingsProvider settings) {
+    if (settings.isLogoNetworkUrl && settings.logoUrl != null) {
+      return Image.network(
+        settings.logoUrl!,
+        height: 36,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => Text(
+          settings.restaurantName,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
+      );
+    }
+    if (settings.logoBytes != null) {
+      return Image.memory(settings.logoBytes!, height: 36, fit: BoxFit.contain);
+    }
+    return Text(
+      settings.restaurantName,
+      style: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.bold,
+        color: Theme.of(context).colorScheme.primary,
       ),
     );
   }

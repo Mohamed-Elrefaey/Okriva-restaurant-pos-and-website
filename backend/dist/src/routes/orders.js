@@ -6,6 +6,21 @@ const index_1 = require("../index");
 const socket_1 = require("../socket");
 const serialNumberService_1 = require("../services/serialNumberService");
 const router = (0, express_1.Router)();
+const HALL_ORDER_CUSTOMER_NAME = 'اوردر صاله';
+async function logOrderAction(orderId, action, cashierId, cashierName, details) {
+    try {
+        await index_1.prisma.orderActionLog.create({
+            data: {
+                orderId,
+                action,
+                cashierId: cashierId ?? null,
+                cashierName: cashierName ?? null,
+                details: details ? JSON.stringify(details) : null,
+            },
+        });
+    }
+    catch (_) { }
+}
 function generateOrderNumber() {
     const date = new Date();
     const dateStr = date.toISOString().slice(0, 10).replace(/-/g, '');
@@ -14,7 +29,7 @@ function generateOrderNumber() {
 }
 router.get('/', async (req, res) => {
     try {
-        const { status, type, date, paymentStatus, userId, source, limit = 50 } = req.query;
+        const { status, type, date, paymentStatus, userId, source, limit = 500 } = req.query;
         const branchId = req.branchId || req.user?.branchId;
         console.log('📋 GET /api/orders');
         console.log('   Branch ID:', branchId);
@@ -166,6 +181,18 @@ router.get('/unpaid', async (req, res) => {
         res.status(500).json({ error: 'خطأ في جلب الطلبات غير المدفوعة' });
     }
 });
+router.get('/:id/action-logs', async (req, res) => {
+    try {
+        const logs = await index_1.prisma.orderActionLog.findMany({
+            where: { orderId: req.params.id },
+            orderBy: { timestamp: 'asc' },
+        });
+        res.json(logs);
+    }
+    catch (error) {
+        res.status(500).json({ error: 'خطأ في جلب سجل الإجراءات' });
+    }
+});
 router.get('/:id', async (req, res) => {
     try {
         const order = await index_1.prisma.order.findFirst({
@@ -192,6 +219,8 @@ router.get('/:id', async (req, res) => {
 router.post('/', async (req, res) => {
     try {
         const { type = 'POS', customerPhone, customerName, areaId, deliveryAddress, deliveryFee, tax, paymentMethod, isPaid, subtotal, total, discount, notes, source = 'POS', sourceWebOrderId, createdById, sessionId, items, offlineId, tableNumber, } = req.body;
+        // Hall orders always get a fixed customer name — ignore whatever the client sent.
+        const effectiveCustomerName = type === 'DINE_IN' ? HALL_ORDER_CUSTOMER_NAME : customerName;
         // Find or create customer by phone - KEY business logic
         let customer = null;
         if (customerPhone) {
@@ -226,6 +255,11 @@ router.post('/', async (req, res) => {
         }
         // Auto-save address for delivery orders
         if (type === 'DELIVERY' && deliveryAddress && areaId) {
+            // Validate area exists before using as FK (prevents P2003 on stale areaId)
+            const area = await index_1.prisma.area.findUnique({ where: { id: areaId } });
+            if (!area) {
+                console.warn(`⚠️ Area ${areaId} not found for branch ${req.branchId} — saving address without area`);
+            }
             const existingAddress = await index_1.prisma.customerAddress.findFirst({
                 where: {
                     customerId: customer.id,
@@ -238,7 +272,7 @@ router.post('/', async (req, res) => {
                         customerId: customer.id,
                         label: 'عنوان التوصيل',
                         address: deliveryAddress,
-                        areaId: areaId,
+                        areaId: area ? areaId : undefined,
                         isDefault: true,
                     },
                 });
@@ -254,9 +288,6 @@ router.post('/', async (req, res) => {
             });
             cashierName = user?.name || null;
         }
-        // Generate serial number and order number
-        const serial = await (0, serialNumberService_1.getNextSerialNumber)(req.branchId);
-        const orderNumber = `ORD-${serial.formattedSerial}`;
         // Determine order source and payment behavior based on type + origin
         const orderSource = sourceWebOrderId ? 'WEB' : (source || 'POS');
         let orderStatus;
@@ -276,6 +307,13 @@ router.post('/', async (req, res) => {
             orderPaidAt = null;
             console.log('🌐 Web Pickup: Not paid yet, waiting for customer arrival');
         }
+        else if (type === 'PICKUP_UNPAID') {
+            // POS Pickup — customer not present, will pay when they arrive
+            orderStatus = 'PICKUP_PENDING_UNPAID';
+            orderIsPaid = false;
+            orderPaidAt = null;
+            console.log('📍 POS Pickup (customer not present): waiting for customer arrival');
+        }
         else if (type === 'DINE_IN') {
             orderStatus = 'DINE_IN_PENDING';
             orderIsPaid = false;
@@ -294,63 +332,76 @@ router.post('/', async (req, res) => {
         if (sourceWebOrderId) {
             console.log(`📝 Order created from web order transfer: ${sourceWebOrderId} → source = WEB, status = ${orderStatus}`);
         }
-        // Create order with items
-        const order = await index_1.prisma.order.create({
-            data: {
-                orderNumber,
-                serialNumber: serial.serialNumber,
-                simpleOrderNumber: serial.simpleOrderNumber,
-                cashierName,
-                offlineId,
-                type,
-                status: orderStatus,
-                branchId: req.branchId,
-                customerId: customer.id,
-                customerPhone: customerPhone || customer.phone,
-                customerName: customerName || customer.name,
-                areaId: areaId || null,
-                deliveryAddress,
-                deliveryFee: deliveryFee || 0,
-                tax: tax || 0,
-                paymentMethod,
-                tableNumber: tableNumber || null,
-                isPaid: orderIsPaid,
-                paidAt: orderPaidAt,
-                subtotal,
-                total,
-                discount: discount || 0,
-                sessionId: sessionId || undefined,
-                notes,
-                source: orderSource,
-                createdById,
-                items: {
-                    create: items.map((item) => ({
-                        productId: item.productId,
-                        productName: item.productName,
-                        sizeId: item.sizeId,
-                        sizeName: item.sizeName,
-                        sizePrice: item.sizePrice,
-                        quantity: item.quantity,
-                        unitPrice: item.unitPrice,
-                        totalPrice: item.totalPrice,
-                        notes: item.notes,
-                        extras: item.extras ? {
-                            create: item.extras.map((extra) => ({
-                                extraId: extra.extraId,
-                                extraName: extra.extraName,
-                                quantity: extra.quantity || 1,
-                                unitPrice: extra.unitPrice,
-                                totalPrice: extra.totalPrice,
-                            })),
-                        } : undefined,
-                    })),
+        // ── Atomic: serial number increment + order insert in one transaction ──
+        // Prevents duplicate serial numbers when multiple POS devices submit simultaneously.
+        const { order, serial } = await index_1.prisma.$transaction(async (tx) => {
+            const serial = await (0, serialNumberService_1.getNextSerialNumberInTx)(tx, req.branchId);
+            const orderNumber = `ORD-${serial.formattedSerial}`;
+            const order = await tx.order.create({
+                data: {
+                    orderNumber,
+                    serialNumber: serial.serialNumber,
+                    simpleOrderNumber: serial.simpleOrderNumber,
+                    cashierName,
+                    offlineId,
+                    type,
+                    status: orderStatus,
+                    branchId: req.branchId,
+                    customerId: customer.id,
+                    customerPhone: customerPhone || customer.phone,
+                    customerName: effectiveCustomerName || customer.name,
+                    areaId: areaId || null,
+                    deliveryAddress,
+                    deliveryFee: deliveryFee || 0,
+                    tax: tax || 0,
+                    paymentMethod,
+                    tableNumber: tableNumber || null,
+                    isPaid: orderIsPaid,
+                    paidAt: orderPaidAt,
+                    subtotal,
+                    total,
+                    discount: discount || 0,
+                    sessionId: sessionId || undefined,
+                    notes,
+                    source: orderSource,
+                    createdById,
+                    items: {
+                        create: items.map((item) => ({
+                            productId: item.productId,
+                            productName: item.productName,
+                            sizeId: item.sizeId,
+                            sizeName: item.sizeName,
+                            sizePrice: item.sizePrice,
+                            quantity: item.quantity,
+                            unitPrice: item.unitPrice,
+                            totalPrice: item.totalPrice,
+                            notes: item.notes,
+                            extras: item.extras ? {
+                                create: item.extras.map((extra) => ({
+                                    extraId: extra.extraId,
+                                    extraName: extra.extraName,
+                                    quantity: extra.quantity || 1,
+                                    unitPrice: extra.unitPrice,
+                                    totalPrice: extra.totalPrice,
+                                })),
+                            } : undefined,
+                        })),
+                    },
                 },
-            },
-            include: {
-                customer: true,
-                items: { include: { extras: true, size: true } },
-                area: true,
-            },
+                include: {
+                    customer: true,
+                    items: { include: { extras: true, size: true } },
+                    area: true,
+                },
+            });
+            return { order, serial };
+        });
+        await logOrderAction(order.id, 'created', createdById, cashierName, { type, source: orderSource });
+        // Forward every new order to the main branch room for cross-branch visibility
+        (0, socket_1.emitToMainBranch)('branch:order_received', {
+            ...order,
+            sourceBranchId: req.branchId,
+            isFromPOS: orderSource !== 'WEB',
         });
         // Update customer stats (only for real customers, not generic walk-in)
         if (customerPhone) {
@@ -360,7 +411,7 @@ router.post('/', async (req, res) => {
                     totalOrders: { increment: 1 },
                     totalSpent: { increment: total },
                     lastOrderAt: new Date(),
-                    name: customerName || customer.name,
+                    name: effectiveCustomerName || customer.name,
                 },
             });
         }
@@ -449,7 +500,8 @@ router.post('/:id/accept', async (req, res) => {
                 status: 'ACCEPTED',
                 isAccepted: true,
                 acceptedAt: new Date(),
-                acceptedById: req.userId,
+                acceptedById: req.userId ?? undefined,
+                acceptedByName: req.user?.name ?? undefined,
             },
             include: {
                 customer: true,
@@ -457,7 +509,8 @@ router.post('/:id/accept', async (req, res) => {
                 area: true,
             },
         });
-        console.log(`📋 Order #${order.orderNumber} accepted by user ${req.userId}`);
+        await logOrderAction(updated.id, 'accepted', req.userId, req.user?.name);
+        console.log(`📋 Order #${order.orderNumber} accepted by ${req.user?.name ?? req.userId}`);
         // Emit to customer web
         (0, socket_1.emitToCustomer)(updated.id, 'order:accepted', {
             orderId: updated.id,
@@ -497,10 +550,18 @@ router.post('/:id/reject', async (req, res) => {
             return res.status(400).json({ error: 'يمكن رفض الطلبات الجديدة فقط' });
         }
         const { reason } = req.body;
+        const now = new Date();
         const updated = await index_1.prisma.order.update({
             where: { id: req.params.id },
-            data: { status: 'CANCELLED', rejectionReason: reason || null },
+            data: {
+                status: 'CANCELLED',
+                rejectionReason: reason || null,
+                rejectedAt: now,
+                rejectedById: req.userId ?? undefined,
+                rejectedByName: req.user?.name ?? undefined,
+            },
         });
+        await logOrderAction(updated.id, 'rejected', req.userId, req.user?.name, { reason: reason || null });
         // Emit to customer web with reason
         (0, socket_1.emitToCustomer)(updated.id, 'order:rejected', {
             orderId: updated.id,
@@ -631,7 +692,9 @@ router.patch('/:id/pay', async (req, res) => {
 // POST /api/orders/:id/mark-paid - Mark order as paid (Dine-In & Pickup)
 router.post('/:id/mark-paid', async (req, res) => {
     try {
-        const { paymentMethod, userId } = req.body;
+        const { paymentMethod } = req.body;
+        const cashierId = req.userId;
+        const cashierName = req.user?.name ?? null;
         const existing = await index_1.prisma.order.findFirst({
             where: { id: req.params.id, branchId: req.branchId },
             select: { isPaid: true, status: true, type: true },
@@ -650,7 +713,9 @@ router.post('/:id/mark-paid', async (req, res) => {
                 paymentMethod: paymentMethod || 'cash',
                 status: 'COMPLETED',
                 completedAt: new Date(),
-                completedById: userId || req.userId,
+                completedById: cashierId ?? undefined,
+                paidById: cashierId ?? undefined,
+                paidByName: cashierName ?? undefined,
             },
             include: {
                 customer: true,
@@ -674,6 +739,7 @@ router.post('/:id/mark-paid', async (req, res) => {
         };
         (0, socket_1.emitToPOSRestaurant)(req.branchId, 'order:paid', paidPayload);
         (0, socket_1.emitToAllRestaurant)(req.branchId, 'order:paid', paidPayload);
+        await logOrderAction(order.id, 'paid', cashierId, cashierName, { paymentMethod: paymentMethod || 'cash' });
         res.json(order);
     }
     catch (error) {
@@ -713,9 +779,17 @@ router.post('/:id/assign-driver', async (req, res) => {
             },
         });
         // Update order status
+        const handedAt = new Date();
         const order = await index_1.prisma.order.update({
             where: { id: req.params.id },
-            data: { status: 'DELIVERY_WITH_DRIVER', driverId },
+            data: {
+                status: 'DELIVERY_WITH_DRIVER',
+                driverId,
+                driverName: driver.name,
+                handedToDriverById: req.userId ?? undefined,
+                handedToDriverByName: req.user?.name ?? undefined,
+                handedToDriverAt: handedAt,
+            },
             include: {
                 customer: true,
                 items: { include: { extras: true, size: true } },
@@ -734,6 +808,8 @@ router.post('/:id/assign-driver', async (req, res) => {
         await index_1.prisma.orderPrint.create({
             data: { orderId: order.id, type: 'DELIVERY', copies: 2 },
         });
+        await logOrderAction(order.id, 'handed_to_driver', req.userId, req.user?.name, { driverId, driverName: driver.name });
+        console.log(`🚗 Order #${order.orderNumber} handed to driver ${driver.name} by ${req.user?.name ?? req.userId}`);
         (0, socket_1.emitToPOSRestaurant)(req.branchId, 'order:driver-assigned', {
             orderId: order.id,
             driverId,
@@ -777,7 +853,9 @@ router.post('/:id/cash-collected', async (req, res) => {
                 paidAt: new Date(),
                 status: 'COMPLETED',
                 completedAt: new Date(),
-                completedById: req.userId,
+                completedById: req.userId ?? undefined,
+                paidById: req.userId ?? undefined,
+                paidByName: req.user?.name ?? undefined,
                 paymentMethod: 'CASH_ON_DELIVERY',
             },
             include: {
@@ -944,12 +1022,12 @@ router.put('/:id', auth_1.requireAuth, async (req, res) => {
         if (!existing) {
             return res.status(404).json({ error: 'الطلب غير موجود' });
         }
-        // Cannot edit completed or cancelled orders
+        // Cannot edit completed, cancelled, or rejected orders
         // Also cannot edit delivery orders once dispatched with driver or awaiting cash
-        if (existing.status === 'COMPLETED' || existing.status === 'CANCELLED') {
+        if (existing.status === 'COMPLETED' || existing.status === 'CANCELLED' || existing.status === 'REJECTED') {
             return res.status(400).json({
-                error: 'لا يمكن تعديل طلب مكتمل أو ملغي',
-                message: 'Cannot edit completed or cancelled order',
+                error: 'لا يمكن تعديل طلب مكتمل أو ملغي أو مرفوض',
+                message: 'Cannot edit completed, cancelled, or rejected order',
             });
         }
         if (existing.type === 'DELIVERY' &&
@@ -1134,15 +1212,20 @@ router.patch('/:id/printed', async (req, res) => {
 router.delete('/:id', auth_1.requireAdmin, async (req, res) => {
     try {
         const { id } = req.params;
+        // Accept both the server UUID (id) and the client-side offline UUID (offlineId)
+        // so POS-created orders are always deletable regardless of which ID Flutter holds.
         const existing = await index_1.prisma.order.findFirst({
-            where: { id, branchId: req.branchId },
+            where: {
+                branchId: req.branchId,
+                OR: [{ id }, { offlineId: id }],
+            },
             select: { id: true },
         });
         if (!existing) {
             return res.status(404).json({ error: 'الطلب غير موجود' });
         }
         // Cascade delete: order_item_extras → order_items → order
-        await index_1.prisma.order.delete({ where: { id } });
+        await index_1.prisma.order.delete({ where: { id: existing.id } });
         res.json({ success: true, message: 'تم حذف الطلب بنجاح' });
     }
     catch (error) {

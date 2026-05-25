@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.getNextSerialNumberInTx = getNextSerialNumberInTx;
 exports.getNextSerialNumber = getNextSerialNumber;
 exports.getCurrentSerialNumber = getCurrentSerialNumber;
 exports.formatSerialNumber = formatSerialNumber;
@@ -15,8 +16,9 @@ function isSameDay(a, b) {
         a.getMonth() === b.getMonth() &&
         a.getDate() === b.getDate());
 }
-async function getNextSerialNumber(branchId) {
-    const branch = await index_1.prisma.branch.findUnique({
+/** Use this inside a prisma.$transaction for atomic serial + order creation. */
+async function getNextSerialNumberInTx(tx, branchId) {
+    const branch = await tx.branch.findUnique({
         where: { id: branchId },
         select: { currentSerialNumber: true, serialDate: true },
     });
@@ -25,16 +27,20 @@ async function getNextSerialNumber(branchId) {
     const now = new Date();
     const isNewDay = !isSameDay(branch.serialDate, now);
     const nextSerial = isNewDay ? 1 : (branch.currentSerialNumber >= MAX_SERIAL ? 1 : branch.currentSerialNumber + 1);
-    const dayMonth = formatDayMonth(now);
-    await index_1.prisma.branch.update({
+    await tx.branch.update({
         where: { id: branchId },
         data: { currentSerialNumber: nextSerial, serialNumberUpdatedAt: now, serialDate: now },
     });
+    const dayMonth = formatDayMonth(now);
     return {
         serialNumber: nextSerial,
         simpleOrderNumber: `#${nextSerial}`,
         formattedSerial: `#${nextSerial}-${dayMonth}`,
     };
+}
+/** Convenience wrapper for non-transactional callers (e.g. web order in index.ts). */
+async function getNextSerialNumber(branchId) {
+    return index_1.prisma.$transaction((tx) => getNextSerialNumberInTx(tx, branchId));
 }
 async function getCurrentSerialNumber(branchId) {
     const branch = await index_1.prisma.branch.findUnique({

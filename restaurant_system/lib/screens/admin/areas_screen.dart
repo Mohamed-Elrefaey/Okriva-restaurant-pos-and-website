@@ -4,6 +4,7 @@ import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
+import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 
 class AreasScreen extends StatefulWidget {
@@ -56,13 +57,43 @@ class _AreasScreenState extends State<AreasScreen> {
   Future<void> _loadAreas() async {
     final branchId = context.read<BranchProvider>().currentBranchId;
     if (branchId == null) return;
-    setState(() => _isLoading = true);
+
+    final restaurantId = await LocalDatabase.resolveRestaurantId();
+    final rows = restaurantId != null
+        ? await LocalDatabase.getLocalAreas(restaurantId)
+        : <Map<String, dynamic>>[];
+
+    if (!mounted) return;
+    setState(() {
+      if (rows.isNotEmpty) {
+        _areas = rows.map((r) => Area(
+          id: r['id'] as String? ?? '',
+          name: r['name'] as String? ?? '',
+          nameAr: r['name_ar'] as String? ?? r['name'] as String? ?? '',
+          deliveryFee: (r['delivery_fee'] as num?)?.toDouble() ?? 0,
+          minOrder: (r['min_order'] as num?)?.toDouble() ?? 0,
+          estimatedTime: (r['estimated_time'] as int?) ?? 30,
+          isActive: (r['is_active'] as int?) == 1,
+        )).toList();
+        _applyFilter();
+      }
+      _isLoading = false;
+    });
+
+    _refreshAreasInBackground(branchId);
+  }
+
+  Future<void> _refreshAreasInBackground(String branchId) async {
     try {
       final api = context.read<RestaurantApiService>();
-      _areas = await api.getBranchAreas(branchId);
-      _applyFilter();
+      final areas = await api.getBranchAreas(branchId)
+          .timeout(const Duration(seconds: 5));
+      if (!mounted) return;
+      setState(() {
+        _areas = areas;
+        _applyFilter();
+      });
     } catch (_) {}
-    if (mounted) setState(() => _isLoading = false);
   }
 
   void _applyFilter() {
@@ -299,15 +330,6 @@ class _AreasScreenState extends State<AreasScreen> {
       final api = context.read<RestaurantApiService>();
       await api.updateBranchArea(branchId, area.id, {'isActive': !area.isActive});
       await _loadAreas();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              area.isActive ? 'تم تعطيل المنطقة' : 'تم تفعيل المنطقة',
-            ),
-          ),
-        );
-      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -453,13 +475,6 @@ class _AreasScreenState extends State<AreasScreen> {
                 await _loadAreas();
                 if (ctx.mounted) {
                   Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        area != null ? 'تم تحديث المنطقة' : 'تم إضافة المنطقة',
-                      ),
-                    ),
-                  );
                 }
               } catch (e) {
                 if (ctx.mounted) {
@@ -495,30 +510,11 @@ class _AreasScreenState extends State<AreasScreen> {
             onPressed: () async {
               final branchId = context.read<BranchProvider>().currentBranchId ?? '';
               final api = context.read<RestaurantApiService>();
-              Map<String, dynamic>? result;
               try {
-                result = await api.deleteBranchArea(branchId, areaId);
+                await api.deleteBranchArea(branchId, areaId);
                 await _loadAreas();
               } catch (_) {}
-              if (ctx.mounted) {
-                Navigator.pop(ctx);
-                if (result != null) {
-                  final isSoft = result['softDelete'] == true;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(isSoft ? 'تم تعطيل المنطقة (لها طلبات مرتبطة)' : 'تم حذف المنطقة'),
-                      backgroundColor: isSoft ? Colors.orange : AppTheme.successColor,
-                      action: isSoft
-                          ? SnackBarAction(
-                              label: 'تراجع',
-                              textColor: Colors.white,
-                              onPressed: () => _reactivateArea(context, areaId, branchId),
-                            )
-                          : null,
-                    ),
-                  );
-                }
-              }
+              if (ctx.mounted) Navigator.pop(ctx);
             },
             child: const Text('حذف'),
           ),
@@ -527,22 +523,4 @@ class _AreasScreenState extends State<AreasScreen> {
     );
   }
 
-  Future<void> _reactivateArea(BuildContext context, String areaId, String branchId) async {
-    try {
-      final api = context.read<RestaurantApiService>();
-      await api.reactivateBranchArea(branchId, areaId);
-      await _loadAreas();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إعادة تفعيل المنطقة'), backgroundColor: AppTheme.successColor),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشل الإعادة: $e'), backgroundColor: AppTheme.errorColor),
-        );
-      }
-    }
-  }
 }

@@ -144,6 +144,7 @@ class _PosLoginScreenState extends State<PosLoginScreen>
         // Cashier — offline-first local auth
         final success = await LocalAuthService.login(_pin, slug);
         if (success) {
+          BackgroundSyncService.setRestaurantSlug(slug);
           BackgroundSyncService.startPeriodicSync();
           SyncService.startPeriodicSync(restaurantSlug: slug);
           if (mounted) {
@@ -168,6 +169,7 @@ class _PosLoginScreenState extends State<PosLoginScreen>
       if (!mounted) return;
 
       if (success) {
+        BackgroundSyncService.setRestaurantSlug(slug);
         final role = auth.currentUser?.role.toUpperCase() ?? '';
         if (role == 'ADMIN' || role == 'MANAGER') {
           Navigator.of(context).pushReplacement(_fadeRoute(widget.adminDestination));

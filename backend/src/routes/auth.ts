@@ -1,9 +1,20 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
 import { prisma } from '../index';
 
 const router = Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'quickserve_secret_key_2024';
+const JWT_SECRET = (() => {
+  const s = process.env.JWT_SECRET;
+  if (!s || s.length < 64) {
+    throw new Error(
+      'JWT_SECRET is missing or too short (minimum 64 chars). ' +
+      'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(64).toString(\'hex\'))"'
+    );
+  }
+  return s;
+})();
+const BCRYPT_ROUNDS = 10;
 
 /**
  * POST /api/auth/login
@@ -17,11 +28,7 @@ router.post('/login', async (req: any, res) => {
     // Backward compat: restaurantSlug is treated as branchSlug
     const slug = branchSlug || restaurantSlug || (req.headers['x-restaurant-slug'] as string) || '';
 
-    console.log('\n========== LOGIN REQUEST ==========');
-    console.log('PIN:', pin);
-    console.log('App Type:', appType);
-    console.log('Branch Slug:', slug);
-    console.log('===================================\n');
+    console.log(`Login attempt — appType: ${appType}, branch: ${slug}`);
 
     if (!pin) {
       return res.status(400).json({ success: false, code: 'PIN_REQUIRED', message: 'الرقم السري مطلوب' });
@@ -61,40 +68,60 @@ router.post('/login', async (req: any, res) => {
 
     console.log(`✅ Found branch: ${branch.name} (${branch.slug}) ID: ${branch.id}`);
 
-    const user = await prisma.user.findFirst({
-      where: { pin, branchId: branch.id, isActive: true },
+    const candidates = await prisma.user.findMany({
+      where: { branchId: branch.id, isActive: true },
     });
 
+    let user: (typeof candidates)[number] | null = null;
+    for (const candidate of candidates) {
+      let isMatch = false;
+      if (candidate.pin.startsWith('$2')) {
+        isMatch = await bcrypt.compare(pin, candidate.pin);
+      } else {
+        // Plain-text PIN (legacy) — compare then migrate to bcrypt on the fly
+        isMatch = candidate.pin === pin;
+        if (isMatch) {
+          const hashed = await bcrypt.hash(pin, BCRYPT_ROUNDS);
+          await prisma.user.update({ where: { id: candidate.id }, data: { pin: hashed } });
+          await prisma.offlineUserCache.updateMany({ where: { userId: candidate.id }, data: { pin: hashed } });
+          console.log(`🔐 PIN auto-migrated to bcrypt for user: ${candidate.name}`);
+        }
+      }
+      if (isMatch) { user = candidate; break; }
+    }
+
     if (!user) {
-      console.log(`❌ No user found with PIN: ${pin} in branch: ${branch.id}`);
+      console.log(`❌ Invalid PIN attempt in branch: ${branch.id}`);
       return res.status(401).json({ success: false, code: 'INVALID_PIN', message: 'الرقم السري غير صحيح' });
     }
     console.log(`✅ Found user: ${user.name} (${user.role})`);
 
-    if (appType === 'pos' && user.role !== 'cashier') {
+    const normalizedRole = user.role.toLowerCase();
+
+    if (appType === 'pos' && normalizedRole !== 'cashier') {
       return res.status(403).json({
         success: false, code: 'WRONG_APP',
-        message: user.role === 'admin'
+        message: normalizedRole === 'admin'
           ? 'هذا الحساب مخصص للأدمن. الرجاء استخدام لوحة التحكم'
           : 'هذا الحساب غير مصرح له باستخدام نظام الكاشير',
       });
     }
 
-    if (appType === 'admin' && user.role !== 'admin') {
+    if (appType === 'admin' && normalizedRole !== 'admin') {
       return res.status(403).json({
         success: false, code: 'WRONG_APP',
-        message: user.role === 'cashier'
+        message: normalizedRole === 'cashier'
           ? 'هذا الحساب مخصص للكاشير. الرجاء استخدام برنامج الكاشير'
           : 'هذا الحساب غير مصرح له باستخدام لوحة التحكم',
       });
     }
 
-    console.log(`✅ Login successful for ${user.name} (${user.role})`);
+    console.log(`✅ Login successful for ${user.name} (${normalizedRole})`);
 
     const jwtPayload = {
       id: user.id,
       userId: user.id,
-      role: user.role,
+      role: normalizedRole,
       branchId: branch.id,
       restaurantId: branch.restaurantId,
       branchSlug: branch.slug,
@@ -115,7 +142,8 @@ router.post('/login', async (req: any, res) => {
         phone: user.phone,
         isActive: user.isActive,
         createdAt: user.createdAt,
-        restaurantId: branch.id, // branchId in the "restaurantId" field for backward compat
+        restaurantId: branch.id, // backward compat: stores branchId here
+        branchId: branch.id,     // explicit branchId for new clients
       },
       restaurant: {
         id: branch.id,

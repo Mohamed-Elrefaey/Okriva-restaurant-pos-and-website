@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
-import 'package:quickserve_shared/services/auth_storage.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
@@ -424,27 +423,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
               Navigator.pop(ctx);
               try {
                 final api = context.read<RestaurantApiService>();
-                final result = await api.deleteBranchProduct(branchId, product.id);
+                await api.deleteBranchProduct(branchId, product.id);
                 if (!context.mounted) return;
                 await context.read<ProductsProvider>().loadData(branchId: branchId, forceApi: true);
-                final isSoft = result['softDelete'] == true;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      isSoft
-                          ? 'تم تعطيل "${product.nameAr}" (مرتبط بطلبات سابقة)'
-                          : 'تم حذف "${product.nameAr}" بنجاح',
-                    ),
-                    backgroundColor: isSoft ? Colors.orange : AppTheme.successColor,
-                    action: isSoft
-                        ? SnackBarAction(
-                            label: 'إظهار غير النشطة',
-                            textColor: Colors.white,
-                            onPressed: () => setState(() => _showInactive = true),
-                          )
-                        : null,
-                  ),
-                );
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -509,12 +490,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 await api.forceDeleteBranchProduct(branchId, product.id);
                 if (!context.mounted) return;
                 await context.read<ProductsProvider>().loadData(branchId: branchId, forceApi: true);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('تم حذف "${product.nameAr}" نهائياً'),
-                    backgroundColor: AppTheme.successColor,
-                  ),
-                );
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -540,12 +515,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
       await api.reactivateBranchProduct(branchId, product.id);
       if (!context.mounted) return;
       await context.read<ProductsProvider>().loadData(branchId: branchId, forceApi: true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تم إعادة تفعيل "${product.nameAr}"'),
-          backgroundColor: AppTheme.successColor,
-        ),
-      );
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -724,14 +693,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
         final dir = _getDownloadsDir();
         final file = File('${dir.path}/products_template.xlsx');
         await file.writeAsBytes(response.bodyBytes);
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('تم حفظ القالب في مجلد التحميلات'),
-              backgroundColor: AppTheme.successColor,
-            ),
-          );
-        }
       } else {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

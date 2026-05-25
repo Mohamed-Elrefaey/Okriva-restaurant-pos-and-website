@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -135,18 +136,8 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     _showAddedSnack(context, product.nameAr);
   }
 
-  void _showAddedSnack(BuildContext context, String name,
-      {String? suffix}) {
-    if (!context.mounted) return;
-    final label = suffix != null ? '$name ($suffix)' : name;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('تمت إضافة $label'),
-        duration: const Duration(seconds: 1),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
+  // Success add-to-cart notifications suppressed — cart icon updates instead.
+  void _showAddedSnack(BuildContext context, String name, {String? suffix}) {}
 
   @override
   Widget build(BuildContext context) {
@@ -159,10 +150,32 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
           onPressed: () => context.go('/'),
         ),
         title: Consumer<RestaurantMenuProvider>(
-          builder: (_, p, __) => Text(
-            p.restaurant?.displayName ?? 'القائمة',
-            overflow: TextOverflow.ellipsis,
-          ),
+          builder: (_, p, __) {
+            final logoUrl = p.restaurant?.logoUrl;
+            if (logoUrl != null) {
+              if (logoUrl.startsWith('http://') || logoUrl.startsWith('https://')) {
+                return Image.network(
+                  logoUrl,
+                  height: 32,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => Text(
+                    p.restaurant?.displayName ?? 'القائمة',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                );
+              }
+              if (logoUrl.contains(',')) {
+                try {
+                  final bytes = base64Decode(logoUrl.split(',').last);
+                  return Image.memory(bytes, height: 32, fit: BoxFit.contain);
+                } catch (_) {}
+              }
+            }
+            return Text(
+              p.restaurant?.displayName ?? 'القائمة',
+              overflow: TextOverflow.ellipsis,
+            );
+          },
         ),
         actions: [
           IconButton(

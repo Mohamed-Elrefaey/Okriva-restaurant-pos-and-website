@@ -73,8 +73,9 @@ router.post('/upload', auth_1.requireAdmin, upload.single('file'), async (req, r
         const data = XLSX.utils.sheet_to_json(worksheet);
         if (!data || data.length === 0)
             return res.status(400).json({ error: 'الملف فارغ' });
-        const categories = [];
+        const upserted = [];
         const errors = [];
+        const incomingNames = [];
         for (let i = 0; i < data.length; i++) {
             const row = data[i];
             const rowNum = i + 2;
@@ -89,29 +90,85 @@ router.post('/upload', auth_1.requireAdmin, upload.single('file'), async (req, r
                 errors.push({ row: rowNum, message: 'الاسم بالعربية مطلوب' });
                 continue;
             }
+            incomingNames.push(name.trim());
             const existing = await index_1.prisma.category.findFirst({
                 where: { branchId, OR: [{ name: name.trim() }, { nameAr: nameAr.trim() }] }
             });
             if (existing) {
-                errors.push({ row: rowNum, message: `"${nameAr.trim()}" موجود بالفعل في هذا الفرع` });
-                continue;
+                // Update existing category (name, order, and reactivate if it was inactive)
+                await index_1.prisma.category.update({
+                    where: { id: existing.id },
+                    data: {
+                        name: name.trim(),
+                        nameAr: nameAr.trim(),
+                        sortOrder,
+                        isActive: true,
+                    },
+                });
+                const action = existing.isActive ? 'updated' : 'reactivated';
+                upserted.push({ name: name.trim(), nameAr: nameAr.trim(), action });
             }
-            categories.push({ name: name.trim(), nameAr: nameAr.trim(), sortOrder });
+            else {
+                // Create new category
+                await index_1.prisma.category.create({
+                    data: { branchId, name: name.trim(), nameAr: nameAr.trim(), sortOrder, isActive: true },
+                });
+                upserted.push({ name: name.trim(), nameAr: nameAr.trim(), action: 'created' });
+            }
         }
-        if (errors.length > 0 && categories.length === 0) {
-            return res.status(400).json({ success: false, count: 0, errors, message: `فشل إضافة جميع الأقسام (${errors.length} أخطاء)` });
+        // ── Sync: delete categories in DB that are NOT in the Excel ────────────
+        let deletedCount = 0;
+        let deletedProductCount = 0;
+        const categoriesInDb = await index_1.prisma.category.findMany({
+            where: { branchId },
+            select: { id: true, name: true, nameAr: true },
+        });
+        const categoriesToDelete = categoriesInDb.filter((cat) => !incomingNames.includes(cat.name));
+        if (categoriesToDelete.length > 0) {
+            const idsToDelete = categoriesToDelete.map((c) => c.id);
+            await index_1.prisma.$transaction(async (tx) => {
+                // Delete products in these categories first (cascades sizes, sets OrderItem.productId→NULL)
+                const delProds = await tx.product.deleteMany({
+                    where: { categoryId: { in: idsToDelete }, branchId },
+                });
+                deletedProductCount = delProds.count;
+                // Then delete the categories
+                await tx.category.deleteMany({
+                    where: { id: { in: idsToDelete } },
+                });
+            });
+            deletedCount = categoriesToDelete.length;
         }
-        if (categories.length > 0) {
-            await index_1.prisma.category.createMany({ data: categories.map(cat => ({ ...cat, branchId, isActive: true })) });
+        const newCategories = await index_1.prisma.category.findMany({
+            where: { branchId },
+            orderBy: { sortOrder: 'asc' },
+            include: { _count: { select: { products: true } } },
+        });
+        const totalUpserted = upserted.length;
+        const created = upserted.filter((u) => u.action === 'created').length;
+        const updated = upserted.filter((u) => u.action === 'updated').length;
+        const reactivated = upserted.filter((u) => u.action === 'reactivated').length;
+        let message;
+        if (errors.length > 0) {
+            message = `تمت معالجة ${totalUpserted} قسم (${created} جديد، ${updated} تحديث، ${reactivated} إعادة تفعيل)، فشل ${errors.length} قسم`;
         }
-        const newCategories = await index_1.prisma.category.findMany({ where: { branchId }, orderBy: { sortOrder: 'asc' } });
+        else {
+            message = `تمت معالجة ${totalUpserted} قسم بنجاح (${created} جديد، ${updated} تحديث، ${reactivated} إعادة تفعيل)`;
+        }
+        if (deletedCount > 0) {
+            message += `، وتم حذف ${deletedCount} قسم مع ${deletedProductCount} منتج`;
+        }
         res.json({
-            success: true, count: categories.length,
+            success: true,
+            count: totalUpserted,
+            created,
+            updated,
+            reactivated,
+            deleted: deletedCount,
+            deletedProducts: deletedProductCount,
             errors: errors.length > 0 ? errors : undefined,
             categories: newCategories,
-            message: errors.length > 0
-                ? `تم إضافة ${categories.length} أقسام، فشل ${errors.length} أقسام`
-                : `تم إضافة ${categories.length} أقسام بنجاح`
+            message,
         });
     }
     catch (error) {
@@ -158,14 +215,14 @@ router.post('/', auth_1.requireAdmin, async (req, res) => {
         const { branchId } = req.params;
         if (!await (0, _branchGuard_1.guardBranch)(req, res, branchId))
             return;
-        const { name, nameAr, sortOrder, isActive } = req.body;
+        const { name, nameAr, sortOrder, isActive, details } = req.body;
         if (!nameAr)
             return res.status(400).json({ error: 'اسم الفئة مطلوب' });
         const existing = await index_1.prisma.category.findFirst({ where: { branchId, nameAr } });
         if (existing)
             return res.status(400).json({ error: 'هذه الفئة موجودة بالفعل في هذا الفرع' });
         const category = await index_1.prisma.category.create({
-            data: { branchId, name: name || nameAr, nameAr, sortOrder: sortOrder ?? 0, isActive: isActive ?? true },
+            data: { branchId, name: name || nameAr, nameAr, sortOrder: sortOrder ?? 0, isActive: isActive ?? true, details },
         });
         console.log(`✅ Category created in branch ${branchId}: ${category.nameAr}`);
         res.status(201).json(category);
@@ -183,7 +240,7 @@ router.put('/:categoryId', auth_1.requireAdmin, async (req, res) => {
         const existing = await index_1.prisma.category.findFirst({ where: { id: categoryId, branchId } });
         if (!existing)
             return res.status(404).json({ error: 'الفئة غير موجودة في هذا الفرع' });
-        const { name, nameAr, sortOrder, isActive } = req.body;
+        const { name, nameAr, sortOrder, isActive, details } = req.body;
         const category = await index_1.prisma.category.update({
             where: { id: categoryId },
             data: {
@@ -191,6 +248,7 @@ router.put('/:categoryId', auth_1.requireAdmin, async (req, res) => {
                 ...(nameAr !== undefined && { nameAr }),
                 ...(sortOrder !== undefined && { sortOrder }),
                 ...(isActive !== undefined && { isActive }),
+                ...(details !== undefined && { details }),
             },
         });
         console.log(`✅ Category updated in branch ${branchId}: ${category.nameAr}`);
@@ -209,14 +267,27 @@ router.delete('/:categoryId', auth_1.requireAdmin, async (req, res) => {
         const cat = await index_1.prisma.category.findFirst({ where: { id: categoryId, branchId } });
         if (!cat)
             return res.status(404).json({ error: 'الفئة غير موجودة في هذا الفرع' });
-        const productCount = await index_1.prisma.product.count({ where: { categoryId } });
-        if (productCount > 0) {
-            await index_1.prisma.category.update({ where: { id: categoryId }, data: { isActive: false } });
-            return res.json({ success: true, softDelete: true, message: 'تم تعطيل الفئة لوجود منتجات مرتبطة بها' });
-        }
-        await index_1.prisma.category.delete({ where: { id: categoryId } });
-        console.log(`🗑️ Category deleted from branch ${branchId}: ${cat.nameAr}`);
-        res.json({ success: true, hardDelete: true, message: 'تم حذف الفئة بنجاح' });
+        // Fetch product IDs before deletion for the audit log / response
+        const products = await index_1.prisma.product.findMany({
+            where: { categoryId, branchId },
+            select: { id: true },
+        });
+        const deletedProductIds = products.map((p) => p.id);
+        await index_1.prisma.$transaction(async (tx) => {
+            // Delete products first — cascades to ProductSize; SetNull on OrderItem.productId
+            if (deletedProductIds.length > 0) {
+                await tx.product.deleteMany({ where: { categoryId, branchId } });
+            }
+            await tx.category.delete({ where: { id: categoryId } });
+        });
+        console.log(`🗑️ Category "${cat.nameAr}" permanently deleted from branch ${branchId}` +
+            (deletedProductIds.length > 0 ? ` — ${deletedProductIds.length} products also deleted` : ''));
+        res.json({
+            success: true,
+            deletedCategory: { id: cat.id, name: cat.name, nameAr: cat.nameAr },
+            deletedProductsCount: deletedProductIds.length,
+            deletedProductIds,
+        });
     }
     catch (e) {
         console.error('Delete category error:', e);
@@ -240,25 +311,6 @@ router.post('/:categoryId/reactivate', auth_1.requireAdmin, async (req, res) => 
     }
     catch (e) {
         console.error('Reactivate category error:', e);
-        res.status(500).json({ error: e.message });
-    }
-});
-router.delete('/:categoryId/force', auth_1.requireAdmin, async (req, res) => {
-    try {
-        const { branchId, categoryId } = req.params;
-        if (!await (0, _branchGuard_1.guardBranch)(req, res, branchId))
-            return;
-        const cat = await index_1.prisma.category.findFirst({ where: { id: categoryId, branchId } });
-        if (!cat)
-            return res.status(404).json({ error: 'الفئة غير موجودة في هذا الفرع' });
-        const productCount = await index_1.prisma.product.count({ where: { categoryId } });
-        // Product.categoryId → NULL via onDelete: SetNull (products become uncategorized)
-        await index_1.prisma.category.delete({ where: { id: categoryId } });
-        console.log(`💥 Category FORCE DELETED from branch ${branchId}: ${cat.nameAr} (${productCount} products uncategorized)`);
-        res.json({ success: true, forceDelete: true, message: 'تم الحذف النهائي للفئة', productCount });
-    }
-    catch (e) {
-        console.error('Force delete category error:', e);
         res.status(500).json({ error: e.message });
     }
 });

@@ -1,3 +1,5 @@
+import 'package:bcrypt/bcrypt.dart';
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart';
@@ -21,7 +23,7 @@ class OfflineDatabaseService {
     final path = join(documentsPath.path, 'quickserve_offline.db');
     return await openDatabase(
       path,
-      version: 6,
+      version: 11,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -124,6 +126,7 @@ class OfflineDatabaseService {
         total_spent REAL,
         first_order_at TEXT,
         last_order_at TEXT,
+        last_modified INTEGER,
         FOREIGN KEY (restaurant_id) REFERENCES restaurant(id)
       )
     ''');
@@ -137,6 +140,7 @@ class OfflineDatabaseService {
         floor TEXT,
         apartment TEXT,
         label TEXT,
+        landmark TEXT,
         is_default INTEGER,
         FOREIGN KEY (customer_id) REFERENCES customer(id),
         FOREIGN KEY (area_id) REFERENCES area(id)
@@ -191,6 +195,8 @@ class OfflineDatabaseService {
         is_paid INTEGER,
         is_printed INTEGER,
         is_synced INTEGER DEFAULT 0,
+        last_modified INTEGER DEFAULT (strftime('%s', 'now')),
+        deleted INTEGER DEFAULT 0,
         created_at TEXT,
         synced_at TEXT,
         FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
@@ -243,6 +249,62 @@ class OfflineDatabaseService {
   }
 
   static Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 7) {
+      // ALTER TABLE ADD COLUMN forbids expression defaults — use 0 then back-fill.
+      try {
+        await db.execute('ALTER TABLE "order" ADD COLUMN last_modified INTEGER DEFAULT 0');
+        await db.execute('UPDATE "order" SET last_modified = CAST(strftime(\'%s\', \'now\') AS INTEGER) WHERE last_modified IS NULL OR last_modified = 0');
+      } catch (_) {}
+      try { await db.execute('ALTER TABLE "order" ADD COLUMN deleted INTEGER DEFAULT 0'); } catch (_) {}
+    }
+    if (oldVersion < 8) {
+      try {
+        await db.execute('ALTER TABLE "order" ADD COLUMN last_modified INTEGER DEFAULT 0');
+        await db.execute('UPDATE "order" SET last_modified = CAST(strftime(\'%s\', \'now\') AS INTEGER) WHERE last_modified IS NULL OR last_modified = 0');
+      } catch (_) {}
+      try { await db.execute('ALTER TABLE customer ADD COLUMN last_modified INTEGER'); } catch (_) {}
+    }
+    if (oldVersion < 9) {
+      // Safety net for DBs at v8 that were created before the column existed.
+      // PRAGMA-guard prevents duplicate-column errors; no expression defaults used.
+      final orderCols = await db.rawQuery('PRAGMA table_info("order")');
+      if (!orderCols.any((c) => c['name'] == 'last_modified')) {
+        await db.execute('ALTER TABLE "order" ADD COLUMN last_modified INTEGER DEFAULT 0');
+        await db.execute('UPDATE "order" SET last_modified = CAST(strftime(\'%s\', \'now\') AS INTEGER) WHERE last_modified IS NULL OR last_modified = 0');
+        debugPrint('DB migration v9: added last_modified to "order"');
+      }
+      if (!orderCols.any((c) => c['name'] == 'deleted')) {
+        await db.execute('ALTER TABLE "order" ADD COLUMN deleted INTEGER DEFAULT 0');
+        debugPrint('DB migration v9: added deleted to "order"');
+      }
+      final customerCols = await db.rawQuery('PRAGMA table_info(customer)');
+      if (!customerCols.any((c) => c['name'] == 'last_modified')) {
+        await db.execute('ALTER TABLE customer ADD COLUMN last_modified INTEGER');
+        debugPrint('DB migration v9: added last_modified to customer');
+      }
+    }
+    if (oldVersion < 10) {
+      // Fix orders saved with restaurant_id = NULL because Order.toJson() was
+      // missing branchId. Assign them to the single restaurant in the local DB.
+      // Safe for single-branch POS installs; no-op if restaurant table is empty.
+      try {
+        await db.execute('''
+          UPDATE "order"
+          SET restaurant_id = (SELECT id FROM restaurant LIMIT 1)
+          WHERE (restaurant_id IS NULL OR restaurant_id = '')
+            AND (SELECT COUNT(*) FROM restaurant) = 1
+        ''');
+        debugPrint('DB migration v10: patched orders with NULL restaurant_id');
+      } catch (e) {
+        debugPrint('DB migration v10: patch failed (non-fatal): $e');
+      }
+    }
+    if (oldVersion < 11) {
+      try {
+        await db.execute('ALTER TABLE customer_address ADD COLUMN landmark TEXT');
+        debugPrint('DB migration v11: added landmark to customer_address');
+      } catch (_) {}
+    }
   }
 
   // ============ SYNC METHODS ============
@@ -383,17 +445,20 @@ class OfflineDatabaseService {
         });
         final addresses = customer['addresses'] as List? ?? [];
         for (final addr in addresses) {
+          final addrId = addr['id'] as String?;
+          if (addrId == null || addrId.isEmpty) continue;
           await txn.insert('customer_address', {
-            'id': addr['id'],
+            'id': addrId,
             'customer_id': customer['id'],
             'area_id': addr['areaId'],
-            'address': addr['address'],
+            'address': addr['address'] ?? '',
             'building': addr['building'],
             'floor': addr['floor'],
             'apartment': addr['apartment'],
             'label': addr['label'],
-            'is_default': addr['isDefault'] ? 1 : 0,
-          });
+            'landmark': addr['landmark'],
+            'is_default': (addr['isDefault'] == true || addr['isDefault'] == 1) ? 1 : 0,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
       }
     });
@@ -409,12 +474,29 @@ class OfflineDatabaseService {
           'restaurant_id': restaurantId,
           'name': driver['name'],
           'phone': driver['phone'],
-          'is_active': driver['isActive'] ? 1 : 0,
+          'is_active': (driver['isActive'] == true) ? 1 : 0,
           'total_deliveries': driver['totalDeliveries'] ?? 0,
           'total_collected': (driver['totalCollected'] ?? 0).toDouble(),
         });
       }
     });
+  }
+
+  /// Upsert a single driver — used by periodic sync merge so drivers
+  /// stay fresh without a full delete-and-reinsert of the whole table.
+  static Future<void> saveDriver(Map<String, dynamic> driver, String restaurantId) async {
+    final id = driver['id'] as String?;
+    if (id == null || id.isEmpty) return;
+    final db = await database;
+    await db.insert('driver', {
+      'id': id,
+      'restaurant_id': restaurantId,
+      'name': driver['name'] ?? '',
+      'phone': driver['phone'] ?? '',
+      'is_active': (driver['isActive'] == true || driver['is_active'] == 1) ? 1 : 0,
+      'total_deliveries': driver['totalDeliveries'] ?? driver['total_deliveries'] ?? 0,
+      'total_collected': ((driver['totalCollected'] ?? driver['total_collected'] ?? 0) as num).toDouble(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   static Future<void> syncUsers(List<Map<String, dynamic>> users, String restaurantId) async {
@@ -429,8 +511,10 @@ class OfflineDatabaseService {
           'username': user['username'],
           'pin': user['pin'],
           'role': user['role'],
-          'is_active': user['isActive'] ? 1 : 0,
-        });
+          'is_active': user['isActive'] == true ? 1 : 0,
+          'branch_id': user['branchId'],
+          'phone': user['phone'],
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
   }
@@ -479,11 +563,80 @@ class OfflineDatabaseService {
         whereArgs: [restaurantId]);
   }
 
+  /// Returns ALL global extras for [restaurantId] (active and inactive).
+  static Future<List<Map<String, dynamic>>> getAllGlobalExtras(String restaurantId) async {
+    final db = await database;
+    return await db.query('global_extra',
+        where: 'restaurant_id = ?',
+        whereArgs: [restaurantId],
+        orderBy: 'name_ar ASC');
+  }
+
   static Future<List<Map<String, dynamic>>> getAreas(String restaurantId) async {
     final db = await database;
     return await db.query('area',
         where: 'restaurant_id = ? AND is_active = 1',
         whereArgs: [restaurantId]);
+  }
+
+  /// Upsert a single customer into local DB (including any addresses in the map).
+  static Future<void> saveCustomer(Map<String, dynamic> customer, String restaurantId) async {
+    if ((customer['id'] as String?)?.isEmpty ?? true) return;
+    final db = await database;
+    await db.insert('customer', {
+      'id': customer['id'],
+      'restaurant_id': restaurantId,
+      'name': customer['name'],
+      'phone': customer['phone'] ?? '',
+      'total_orders': (customer['totalOrders'] as num?)?.toInt() ?? 0,
+      'total_spent': (customer['totalSpent'] as num?)?.toDouble() ?? 0.0,
+      'first_order_at': customer['firstOrderAt'],
+      'last_order_at': customer['lastOrderAt'],
+      'last_modified': DateTime.now().millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+    // Save any addresses included in the customer map (camelCase keys from API/toJson)
+    final rawAddrs = customer['addresses'] ?? customer['allAddresses'];
+    final addresses = rawAddrs is List ? rawAddrs : <dynamic>[];
+    for (final addr in addresses) {
+      final a = addr is Map<String, dynamic> ? addr : <String, dynamic>{};
+      final addrId = a['id'] as String?;
+      if (addrId == null || addrId.isEmpty) continue;
+      await db.insert('customer_address', {
+        'id': addrId,
+        'customer_id': customer['id'],
+        'area_id': a['areaId'],
+        'address': a['address'] ?? '',
+        'building': a['building'],
+        'floor': a['floor'],
+        'apartment': a['apartment'],
+        'label': a['label'],
+        'landmark': a['landmark'],
+        'is_default': (a['isDefault'] == true || a['isDefault'] == 1) ? 1 : 0,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+  }
+
+  /// Upsert a single customer address (accepts camelCase or snake_case keys).
+  static Future<void> saveCustomerAddress(Map<String, dynamic> addr) async {
+    final db = await database;
+    final id = addr['id'] as String?;
+    if (id == null || id.isEmpty) return;
+    await db.insert('customer_address', {
+      'id': id,
+      'customer_id': addr['customerId'] ?? addr['customer_id'],
+      'area_id': addr['areaId'] ?? addr['area_id'],
+      'address': addr['address'] ?? addr['address_line'] ?? '',
+      'building': addr['building'],
+      'floor': addr['floor'],
+      'apartment': addr['apartment'],
+      'label': addr['label'],
+      'landmark': addr['landmark'],
+      'is_default': (addr['isDefault'] == true || addr['isDefault'] == 1 ||
+              addr['is_default'] == 1)
+          ? 1
+          : 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   static Future<Map<String, dynamic>?> getCustomer(String restaurantId, String phone) async {
@@ -532,11 +685,21 @@ class OfflineDatabaseService {
 
   static Future<Map<String, dynamic>?> getUserByPin(String pin, String restaurantId) async {
     final db = await database;
-    final result = await db.query('user',
-        where: 'pin = ? AND restaurant_id = ? AND is_active = 1',
-        whereArgs: [pin, restaurantId]);
-    if (result.isEmpty) return null;
-    return result.first;
+    final users = await db.query('user',
+        where: 'restaurant_id = ? AND is_active = 1',
+        whereArgs: [restaurantId]);
+    for (final user in users) {
+      final storedPin = user['pin'] as String? ?? '';
+      bool match;
+      if (storedPin.startsWith('\$2')) {
+        match = BCrypt.checkpw(pin, storedPin);
+      } else {
+        // Backward-compat: plain-text PIN during migration period
+        match = storedPin == pin;
+      }
+      if (match) return user;
+    }
+    return null;
   }
 
   static Future<Map<String, dynamic>?> getRestaurant(String slug) async {
@@ -551,63 +714,102 @@ class OfflineDatabaseService {
   static Future<String> saveOrder(Map<String, dynamic> order) async {
     final db = await database;
     final id = order['id'] ?? DateTime.now().millisecondsSinceEpoch.toString();
-    await db.insert('order', {
-      'id': id,
-      'local_id': id,
-      'restaurant_id': order['restaurantId'],
-      'order_number': order['orderNumber'],
-      'serial_number': order['serialNumber'],
-      'simple_order_number': order['simpleOrderNumber'],
-      'type': order['type'],
-      'status': order['status'] ?? 'PENDING',
-      'source': order['source'] ?? 'POS',
-      'customer_id': order['customerId'],
-      'customer_name': order['customerName'],
-      'customer_phone': order['customerPhone'],
-      'area_id': order['areaId'],
-      'delivery_address': order['deliveryAddress'],
-      'delivery_fee': (order['deliveryFee'] ?? 0).toDouble(),
-      'subtotal': (order['subtotal'] ?? 0).toDouble(),
-      'total': (order['total'] ?? 0).toDouble(),
-      'notes': order['notes'],
-      'table_number': order['tableNumber'],
-      'driver_id': order['driverId'],
-      'is_paid': order['isPaid'] ? 1 : 0,
-      'is_printed': order['isPrinted'] ? 1 : 0,
-      'is_synced': order['isSynced'] ? 1 : 0,
-      'created_at': order['createdAt'] ?? DateTime.now().toIso8601String(),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    final newTs = (order['lastModified'] as int?) ?? DateTime.now().millisecondsSinceEpoch;
 
-    final items = order['items'] as List? ?? [];
-    for (final item in items) {
-      final itemId = item['id'] ?? '${id}_${DateTime.now().millisecondsSinceEpoch}';
-      await db.insert('order_item', {
-        'id': itemId,
-        'order_id': id,
-        'product_id': item['productId'],
-        'product_name': item['productName'],
-        'size_id': item['sizeId'],
-        'size_name': item['sizeName'],
-        'size_price': (item['sizePrice'] ?? 0).toDouble(),
-        'quantity': item['quantity'],
-        'unit_price': (item['unitPrice'] ?? 0).toDouble(),
-        'total_price': (item['totalPrice'] ?? 0).toDouble(),
-        'notes': item['notes'],
-      });
-
-      final extras = item['extras'] as List? ?? [];
-      for (final extra in extras) {
-        await db.insert('order_item_extra', {
-          'id': '${itemId}_${extra['extraId']}',
-          'order_item_id': itemId,
-          'extra_id': extra['extraId'],
-          'extra_name': extra['extraName'],
-          'quantity': extra['quantity'] ?? 1,
-          'unit_price': (extra['unitPrice'] ?? 0).toDouble(),
-          'total_price': (extra['totalPrice'] ?? 0).toDouble(),
-        });
+    // LWW check: if the local record is already newer, do not overwrite it.
+    // Wrapped in try/catch: a pre-migration DB missing the column must not crash order save.
+    try {
+      final existing = await db.query('order',
+          columns: ['last_modified'], where: 'id = ?', whereArgs: [id], limit: 1);
+      if (existing.isNotEmpty) {
+        final storedTs = existing.first['last_modified'] as int? ?? 0;
+        if (storedTs > newTs) {
+          debugPrint('⏭ saveOrder: skip LWW (local=$storedTs > incoming=$newTs) id=$id');
+          return id;
+        }
       }
+    } catch (e) {
+      // Column may not exist yet on databases that haven't migrated — allow write
+      debugPrint('⚠️ saveOrder: LWW check skipped ($e)');
     }
+
+    // Atomic write: order header + items + extras in a single transaction.
+    // Any failure rolls the entire save back, preventing orphaned order records.
+    await db.transaction((txn) async {
+      await txn.insert('order', {
+        'id': id,
+        'local_id': id,
+        'restaurant_id': order['branchId'] ?? order['restaurantId'],
+        'order_number': order['orderNumber'],
+        'serial_number': order['serialNumber'],
+        'simple_order_number': order['simpleOrderNumber'],
+        'type': order['type'],
+        'status': order['status'] ?? 'PENDING',
+        'source': order['source'] ?? 'POS',
+        'customer_id': order['customerId'],
+        'customer_name': order['customerName'],
+        'customer_phone': order['customerPhone'],
+        'area_id': order['areaId'],
+        'delivery_address': order['deliveryAddress'],
+        'delivery_fee': (order['deliveryFee'] ?? 0).toDouble(),
+        'subtotal': (order['subtotal'] ?? 0).toDouble(),
+        'total': (order['total'] ?? 0).toDouble(),
+        'notes': order['notes'],
+        'table_number': order['tableNumber'],
+        'driver_id': order['driverId'],
+        'is_paid': (order['isPaid'] == true || order['isPaid'] == 1) ? 1 : 0,
+        'is_printed': (order['isPrinted'] == true || order['isPrinted'] == 1) ? 1 : 0,
+        'is_synced': (order['isSynced'] == true || order['isSynced'] == 1) ? 1 : 0,
+        'last_modified': newTs,
+        'deleted': 0,
+        'created_at': order['createdAt'] ?? DateTime.now().toIso8601String(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+      final items = order['items'] as List? ?? [];
+      if (items.isNotEmpty) {
+        // Remove stale items/extras before reinserting to avoid duplicate rows
+        // when syncing from server (server item IDs differ from local temp IDs).
+        final oldItems = await txn.query('order_item',
+            columns: ['id'], where: 'order_id = ?', whereArgs: [id]);
+        for (final oldItem in oldItems) {
+          await txn.delete('order_item_extra',
+              where: 'order_item_id = ?', whereArgs: [oldItem['id']]);
+        }
+        await txn.delete('order_item', where: 'order_id = ?', whereArgs: [id]);
+
+        for (int i = 0; i < items.length; i++) {
+          final item = items[i] as Map;
+          final itemId = item['id']?.toString() ?? '${id}_item_$i';
+          await txn.insert('order_item', {
+            'id': itemId,
+            'order_id': id,
+            'product_id': item['productId'],
+            'product_name': item['productName'],
+            'size_id': item['sizeId'],
+            'size_name': item['sizeName'],
+            'size_price': (item['sizePrice'] ?? 0).toDouble(),
+            'quantity': item['quantity'],
+            'unit_price': (item['unitPrice'] ?? 0).toDouble(),
+            'total_price': (item['totalPrice'] ?? 0).toDouble(),
+            'notes': item['notes'],
+          });
+
+          final extras = item['extras'] as List? ?? [];
+          for (int j = 0; j < extras.length; j++) {
+            final extra = extras[j] as Map;
+            await txn.insert('order_item_extra', {
+              'id': '${itemId}_extra_${extra['extraId'] ?? j}',
+              'order_item_id': itemId,
+              'extra_id': extra['extraId'],
+              'extra_name': extra['extraName'],
+              'quantity': extra['quantity'] ?? 1,
+              'unit_price': (extra['unitPrice'] ?? 0).toDouble(),
+              'total_price': (extra['totalPrice'] ?? 0).toDouble(),
+            });
+          }
+        }
+      }
+    });
     return id;
   }
 
@@ -629,7 +831,7 @@ class OfflineDatabaseService {
   static Future<List<Map<String, dynamic>>> getAllOrders(String restaurantId,
       {String? status, String? type}) async {
     final db = await database;
-    String where = 'restaurant_id = ?';
+    String where = 'restaurant_id = ? AND (deleted IS NULL OR deleted = 0)';
     List<Object> args = [restaurantId];
     if (status != null && status != 'all') {
       where += ' AND status = ?';
@@ -639,29 +841,114 @@ class OfflineDatabaseService {
       where += ' AND type = ?';
       args.add(type);
     }
-    return await db.query('order',
+    return await db.query('"order"',
         where: where, whereArgs: args, orderBy: 'created_at DESC');
+  }
+
+  /// Look up a customer's name and id from their order history when the
+  /// dedicated customer table has no record for this phone number.
+  static Future<Map<String, dynamic>?> getCustomerFromOrders(
+      String restaurantId, String phone) async {
+    final db = await database;
+    final result = await db.query(
+      '"order"',
+      columns: ['customer_id', 'customer_name', 'customer_phone'],
+      where: 'customer_phone = ? AND customer_name IS NOT NULL',
+      whereArgs: [phone],
+      orderBy: 'created_at DESC',
+      limit: 1,
+    );
+    if (result.isEmpty) return null;
+    return result.first;
   }
 
   static Future<List<Map<String, dynamic>>> getUnpaidOrders(String restaurantId) async {
     final db = await database;
-    return await db.query('order',
-        where: 'restaurant_id = ? AND is_paid = 0 AND status != ?',
-        whereArgs: [restaurantId, 'CANCELLED'],
-        orderBy: 'created_at ASC');
+    // UPPER() makes the exclusion case-insensitive so both server-synced
+    // lowercase statuses ('cancelled') and local uppercase ('CANCELLED') are
+    // handled correctly.
+    return await db.rawQuery(
+      'SELECT * FROM "order" '
+      "WHERE restaurant_id = ? AND is_paid = 0 "
+      "AND (deleted IS NULL OR deleted = 0) "
+      "AND UPPER(status) NOT IN ('CANCELLED','COMPLETED','REJECTED') "
+      'ORDER BY created_at ASC',
+      [restaurantId],
+    );
+  }
+
+  /// Like [getUnpaidOrders] but also loads items and extras for each order.
+  /// Used by UnpaidOrdersScreen so print operations have full item data.
+  static Future<List<Map<String, dynamic>>> getUnpaidOrdersWithItems(
+      String restaurantId) async {
+    final db = await database;
+    // UPPER() makes the exclusion case-insensitive: handles both server-synced
+    // lowercase statuses ('cancelled') and local uppercase ('CANCELLED').
+    final orders = await db.rawQuery(
+      'SELECT * FROM "order" '
+      "WHERE restaurant_id = ? AND is_paid = 0 "
+      "AND (deleted IS NULL OR deleted = 0) "
+      "AND UPPER(status) NOT IN ('CANCELLED','COMPLETED','REJECTED') "
+      'ORDER BY created_at ASC',
+      [restaurantId],
+    );
+    final result = <Map<String, dynamic>>[];
+    for (final rawOrder in orders) {
+      final order = Map<String, dynamic>.from(rawOrder);
+      final orderId = rawOrder['id'] as String;
+      final items =
+          await db.query('order_item', where: 'order_id = ?', whereArgs: [orderId]);
+      final itemsWithExtras = <Map<String, dynamic>>[];
+      for (final rawItem in items) {
+        final item = Map<String, dynamic>.from(rawItem);
+        final extras = await db.query('order_item_extra',
+            where: 'order_item_id = ?', whereArgs: [rawItem['id']]);
+        item['extras'] =
+            extras.map((e) => Map<String, dynamic>.from(e)).toList();
+        itemsWithExtras.add(item);
+      }
+      order['items'] = itemsWithExtras;
+
+      // If driver_id is set (assigned offline), synthesise a driverDelivery map
+      // so Order.fromJson populates driverDelivery and the delivery card can
+      // show the "تحصيل من الدليفري" button instead of "تسليم للدليفري".
+      final driverId = rawOrder['driver_id'] as String?;
+      if (driverId != null && driverId.isNotEmpty && order['driverDelivery'] == null) {
+        final driverRows = await db.query(
+          'driver',
+          where: 'id = ?',
+          whereArgs: [driverId],
+          limit: 1,
+        );
+        final driverName = driverRows.isNotEmpty
+            ? (driverRows.first['name'] as String? ?? '')
+            : '';
+        final driverPhone = driverRows.isNotEmpty
+            ? (driverRows.first['phone'] as String? ?? '')
+            : '';
+        order['driverDelivery'] = {
+          'driver': {'id': driverId, 'name': driverName, 'phone': driverPhone},
+        };
+      }
+
+      result.add(order);
+    }
+    return result;
   }
 
   static Future<Map<String, dynamic>?> getOrderById(String orderId) async {
     final db = await database;
     final result = await db.query('order', where: 'id = ?', whereArgs: [orderId]);
     if (result.isEmpty) return null;
-    final order = result.first;
+    // db.query returns unmodifiable maps — copy before mutating
+    final order = Map<String, dynamic>.from(result.first);
     final items = await db.query('order_item',
         where: 'order_id = ?', whereArgs: [orderId]);
     order['items'] = [];
-    for (final item in items) {
+    for (final rawItem in items) {
+      final item = Map<String, dynamic>.from(rawItem);
       final extras = await db.query('order_item_extra',
-          where: 'order_item_id = ?', whereArgs: [item['id']]);
+          where: 'order_item_id = ?', whereArgs: [rawItem['id']]);
       item['extras'] = extras;
       (order['items'] as List).add(item);
     }
@@ -675,16 +962,76 @@ class OfflineDatabaseService {
         where: 'id = ?', whereArgs: [orderId]);
   }
 
+  static Future<void> deleteOrder(String orderId) async {
+    final db = await database;
+    // Soft delete — keeps the row so the deletion can be synced to the server.
+    // All read queries filter (deleted IS NULL OR deleted = 0) so this order
+    // disappears from every screen on the next poll.
+    await db.update(
+      '"order"',
+      {
+        'deleted': 1,
+        'last_modified': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [orderId],
+    );
+    // Cancel any pending INSERT/UPDATE sync queue entries — the order will be
+    // re-queued as a DELETE by the caller if server sync is needed.
+    try {
+      await db.delete(
+        'sync_queue',
+        where: "entity = 'orders' AND local_id = ? AND is_synced = 0",
+        whereArgs: [orderId],
+      );
+    } catch (_) {}
+  }
+
   static Future<void> updateOrderStatus(String orderId, String status) async {
     final db = await database;
-    await db.update('order', {'status': status},
-        where: 'id = ?', whereArgs: [orderId]);
+    await db.update('order', {
+      'status': status,
+      'last_modified': DateTime.now().millisecondsSinceEpoch,
+    }, where: 'id = ?', whereArgs: [orderId]);
+  }
+
+  /// Assign a driver to an order locally (offline-first).
+  /// Sets driver_id and flips status to 'handed_to_driver' so
+  /// UnpaidOrdersScreen can switch the button to "تحصيل من الدليفري".
+  static Future<void> updateOrderDriver(String orderId, String driverId) async {
+    final db = await database;
+    await db.update('order', {
+      'driver_id': driverId,
+      'status': 'handed_to_driver',
+      'last_modified': DateTime.now().millisecondsSinceEpoch,
+    }, where: 'id = ?', whereArgs: [orderId]);
   }
 
   static Future<void> updateOrderPayment(String orderId, bool isPaid) async {
     final db = await database;
-    await db.update('order', {'is_paid': isPaid ? 1 : 0},
+    await db.update('order', {
+      'is_paid': isPaid ? 1 : 0,
+      'last_modified': DateTime.now().millisecondsSinceEpoch,
+    }, where: 'id = ?', whereArgs: [orderId]);
+  }
+
+  /// Atomically marks an order COMPLETED + paid across ALL rows that belong to
+  /// the same logical order (local UUID row AND any duplicate server-UUID row
+  /// that arrived via sync). Using the same [ts] for both updates ensures the
+  /// dedup logic in [loadLocalOrders] always sees the correct values regardless
+  /// of which row wins the last_modified comparison.
+  static Future<void> markOrderCompletedAndPaid(
+      String orderId, String orderNumber) async {
+    final db = await database;
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final payload = {'status': 'COMPLETED', 'is_paid': 1, 'last_modified': ts};
+    await db.update('"order"', payload,
         where: 'id = ?', whereArgs: [orderId]);
+    if (orderNumber.isNotEmpty) {
+      await db.update('"order"', payload,
+          where: 'order_number = ? AND id != ? AND (deleted IS NULL OR deleted = 0)',
+          whereArgs: [orderNumber, orderId]);
+    }
   }
 
   // ============ SYNC METADATA ==========

@@ -2,7 +2,16 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../index';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'quickserve_secret_key_2024';
+const JWT_SECRET = (() => {
+  const s = process.env.JWT_SECRET;
+  if (!s || s.length < 64) {
+    throw new Error(
+      'JWT_SECRET is missing or too short (minimum 64 chars). ' +
+      'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(64).toString(\'hex\'))"'
+    );
+  }
+  return s;
+})();
 const isProduction = process.env.NODE_ENV === 'production';
 
 export interface AuthRequest extends Request {

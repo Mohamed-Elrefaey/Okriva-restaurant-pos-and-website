@@ -2,6 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/web_order_model.dart';
+import 'package:quickserve_shared/providers/auth_provider.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
+import 'package:restaurant_system/providers/branch_provider.dart';
+import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/socket_service.dart';
@@ -50,7 +54,6 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
       });
-      _showMessage('تم قبول الطلب', Colors.green);
     };
     SocketService.onOrderAccepted(_onAcceptedHandler!);
 
@@ -62,7 +65,6 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
       });
-      _showMessage('تم رفض الطلب', Colors.orange);
     };
     SocketService.onOrderRejected(_onRejectedHandler!);
 
@@ -74,7 +76,6 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
       });
-      _showMessage('تم إلغاء الطلب', Colors.orange);
     };
     SocketService.onOrderCancelledByCustomer(_onCancelledHandler!);
     SocketService.onOrderCancelled(_onCancelledHandler!);
@@ -87,7 +88,6 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
       });
-      _showMessage('انتهت مهلة الطلب', Colors.orange);
     };
     SocketService.onOrderExpired(_onExpiredHandler!);
   }
@@ -132,7 +132,6 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       final result = await api.acceptWebOrder(order.id);
 
       if (result == null) {
-        // Backend returned an error (non-200). Restore order in panel.
         if (_isMounted) {
           _loadWebOrders();
           _showMessage('فشل قبول الطلب — حاول مجدداً', Colors.red);
@@ -140,10 +139,50 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         return;
       }
 
-      // Print kitchen receipt
+      // Assign a local web order number (WEB-1000 … WEB-2000) for this branch.
+      String? webNumber;
+      try {
+        final branchId = context.read<BranchProvider>().currentBranchId
+            ?? context.read<AuthProvider>().currentUser?.branchId
+            ?? context.read<AuthProvider>().currentUser?.restaurantId
+            ?? 'default';
+        webNumber = await LocalDatabase.getNextWebOrderNumber(branchId);
+
+        // Persist to local DB so the orders list shows the web number.
+        // Use the server's Order ID if available (result.orderId), otherwise the
+        // web order's own ID.  _mergeOrders will only update status/payment on
+        // an existing local row, so simpleOrderNumber is preserved after sync.
+        final localId = result.orderId ?? order.id;
+        await OfflineDatabaseService.saveOrder({
+          'id': localId,
+          'branchId': order.restaurantId,
+          'restaurantId': order.restaurantId,
+          'orderNumber': order.orderNumber,
+          'simpleOrderNumber': webNumber,
+          'type': order.orderType,
+          'status': 'ACCEPTED',
+          'source': 'WEB',
+          'customerName': order.customerName,
+          'customerPhone': order.customerPhone,
+          'areaId': order.areaId,
+          'deliveryAddress': order.deliveryAddress,
+          'deliveryFee': order.deliveryFee,
+          'subtotal': order.subtotal,
+          'total': order.total,
+          'notes': order.notes,
+          'isPaid': order.isPaid,
+          'isSynced': true,
+          'createdAt': order.createdAt.toIso8601String(),
+          'items': order.items.map((i) => i.toJson()).toList(),
+        });
+      } catch (e) {
+        debugPrint('⚠️ Web order number assignment error: $e');
+      }
+
+      // Print kitchen receipt with the assigned web number
       try {
         final printService = context.read<PrintService>();
-        await printService.printKitchenReceipt(order);
+        await printService.printKitchenReceiptFromWebOrder(order, simpleOrderNumber: webNumber);
       } catch (e) {
         debugPrint('⚠️ Kitchen print error: $e');
         if (_isMounted) _showMessage(
@@ -152,11 +191,8 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         );
       }
 
-      _showMessage('تم قبول الطلب #${order.orderNumber}', Colors.green);
     } catch (e) {
       if (e.toString().contains('already_processed')) {
-        // Another terminal already handled this order — just keep it removed from panel.
-        _showMessage('تمت معالجة الطلب مسبقاً', Colors.orange);
         return;
       }
       print('Error accepting order: $e');
@@ -186,10 +222,8 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         }
         return;
       }
-      _showMessage('تم رفض الطلب #${order.orderNumber}', Colors.orange);
     } catch (e) {
       if (e.toString().contains('already_processed')) {
-        _showMessage('تمت معالجة الطلب مسبقاً', Colors.orange);
         return;
       }
       print('Error rejecting order: $e');

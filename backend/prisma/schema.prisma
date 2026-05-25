@@ -7,114 +7,118 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Lightweight grouping entity — no data lives here directly
 model Restaurant {
-  id        String   @id @default(cuid())
-  name      String
-  nameAr    String?
-  slug      String   @unique
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  branches Branch[]
+  id                String   @id @default(cuid())
+  name              String
+  nameAr            String?
+  slug              String   @unique
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  nameEn            String?
+  phoneNumbers      String?
+  // Time / Date settings
+  timeMode          String   @default("auto")
+  timeOffsetMinutes Int      @default(0)
+  manualBaseTime    String?
+  manualBaseSetAt   String?
+  timezone          String   @default("Africa/Cairo")
+  timeFormat        String   @default("24h")
+  dateFormat        String   @default("dd/MM/yyyy")
+  branches          Branch[]
 }
 
-// Operational unit — all data is scoped to a branch
 model Branch {
-  id                    String   @id @default(cuid())
+  id                    String           @id @default(cuid())
   restaurantId          String
   name                  String
   nameAr                String?
-  slug                  String   @unique
+  slug                  String           @unique
   address               String?
   phone                 String?
-  isMain                Boolean  @default(false)
-  isActive              Boolean  @default(true)
-  acceptingWebOrders    Boolean  @default(true)
-  currentSerialNumber   Int      @default(0)
-  serialNumberUpdatedAt DateTime @default(now())
-  serialDate            DateTime @default(now())
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
-
-  restaurant      Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  users           User[]
-  products        Product[]
-  categories      Category[]
-  orders          Order[]
-  customers       Customer[]
-  areas           Area[]
-  globalExtras    GlobalExtra[]
-  cashierSessions CashierSession[]
-  webOrders       WebOrder[]
-  drivers         Driver[]
-  branchStatus    BranchStatus?
-  syncMetadata    SyncMetadata[]
+  isMain                Boolean          @default(false)
+  isActive              Boolean          @default(true)
+  acceptingWebOrders    Boolean          @default(true)
+  currentSerialNumber   Int              @default(0)
+  serialNumberUpdatedAt DateTime         @default(now())
+  serialDate            DateTime         @default(now())
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  logoUrl               String?
+  areas                 Area[]
+  restaurant            Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  branchStatus          BranchStatus?
+  cashierSessions       CashierSession[]
+  categories            Category[]
+  customers             Customer[]
+  drivers               Driver[]
+  globalExtras          GlobalExtra[]
+  orders                Order[]
+  products              Product[]
+  syncMetadata          SyncMetadata[]
+  users                 User[]
+  webOrders             WebOrder[]
 
   @@index([restaurantId])
 }
 
 model User {
-  id        String   @id @default(cuid())
-  branchId  String
-  name      String
-  username  String?
-  pin       String
-  phone     String?
-  role      String   @default("CASHIER")
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  version   Int      @default(1)
-
-  branch          Branch           @relation(fields: [branchId], references: [id])
-  cashierSessions CashierSession[]
-  ordersCreated   Order[]          @relation("OrderCreatedBy")
-  ordersAccepted  Order[]          @relation("OrderAcceptedBy")
-  ordersCompleted Order[]          @relation("OrderCompletedBy")
-  ordersRejected  Order[]          @relation("OrderRejectedBy")
-  ordersPaid      Order[]          @relation("OrderPaidBy")
-  ordersHandedToDriver Order[]     @relation("OrderHandedToDriverBy")
+  id                   String           @id @default(cuid())
+  branchId             String
+  name                 String
+  username             String?
+  pin                  String
+  phone                String?
+  role                 String           @default("CASHIER")
+  isActive             Boolean          @default(true)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  version              Int              @default(1)
+  cashierSessions      CashierSession[]
+  ordersHandedToDriver Order[]          @relation("OrderHandedToDriverBy")
+  ordersPaid           Order[]          @relation("OrderPaidBy")
+  ordersRejected       Order[]          @relation("OrderRejectedBy")
+  ordersCompleted      Order[]          @relation("OrderCompletedBy")
+  ordersAccepted       Order[]          @relation("OrderAcceptedBy")
+  ordersCreated        Order[]          @relation("OrderCreatedBy")
+  branch               Branch           @relation(fields: [branchId], references: [id])
 
   @@unique([branchId, username])
 }
 
 model Category {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   branchId  String
   name      String
   nameAr    String
-  sortOrder Int      @default(0)
+  sortOrder Int       @default(0)
   imageUrl  String?
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  version   Int      @default(1)
-
-  branch   Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  products Product[]
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  version   Int       @default(1)
+  branch    Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  products  Product[]
 }
 
 model GlobalExtra {
-  id          String   @id @default(cuid())
+  id          String           @id @default(cuid())
   branchId    String
   name        String
   nameAr      String
   description String?
   price       Float
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  version     Int      @default(1)
-
-  branch     Branch          @relation(fields: [branchId], references: [id])
-  products   Product[]       @relation("ProductExtras")
-  orderItems OrderItemExtra[]
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  version     Int              @default(1)
+  branch      Branch           @relation(fields: [branchId], references: [id])
+  orderItems  OrderItemExtra[]
+  products    Product[]        @relation("ProductExtras")
 }
 
 model Product {
-  id            String   @id @default(cuid())
+  id            String        @id @default(cuid())
   branchId      String
   name          String
   nameAr        String
@@ -123,56 +127,53 @@ model Product {
   imageUrl      String?
   categoryId    String?
   basePrice     Float
-  cost          Float    @default(0)
-  prepTime      Int      @default(15)
-  type          String   @default("FIXED")
-  isActive      Boolean  @default(true)
-  isAvailable   Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  version       Int      @default(1)
-
-  branch     Branch        @relation(fields: [branchId], references: [id])
-  category   Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  sizes      ProductSize[]
-  extras     GlobalExtra[] @relation("ProductExtras")
-  orderItems OrderItem[]
+  cost          Float         @default(0)
+  prepTime      Int           @default(15)
+  type          String        @default("FIXED")
+  isActive      Boolean       @default(true)
+  isAvailable   Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  version       Int           @default(1)
+  orderItems    OrderItem[]
+  category      Category?     @relation(fields: [categoryId], references: [id])
+  branch        Branch        @relation(fields: [branchId], references: [id])
+  sizes         ProductSize[]
+  extras        GlobalExtra[] @relation("ProductExtras")
 }
 
 model ProductSize {
-  id        String   @id @default(cuid())
-  productId String
-  name      String
-  nameAr    String
-  price     Float
-  cost      Float    @default(0)
-  sku       String?
-  prepTime  Int      @default(15)
-  isDefault Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  id         String      @id @default(cuid())
+  productId  String
+  name       String
+  nameAr     String
+  price      Float
+  cost       Float       @default(0)
+  sku        String?
+  prepTime   Int         @default(15)
+  isDefault  Boolean     @default(false)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
   orderItems OrderItem[]
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
 }
 
 model Customer {
-  id           String   @id @default(cuid())
+  id           String            @id @default(cuid())
   branchId     String
   phone        String
   name         String?
-  isActive     Boolean  @default(true)
-  totalOrders  Int      @default(0)
-  totalSpent   Float    @default(0)
-  firstOrderAt DateTime @default(now())
-  lastOrderAt  DateTime @default(now())
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  version      Int      @default(1)
-
-  branch    Branch            @relation(fields: [branchId], references: [id])
-  addresses CustomerAddress[]
-  orders    Order[]
+  isActive     Boolean           @default(true)
+  totalOrders  Int               @default(0)
+  totalSpent   Float             @default(0)
+  firstOrderAt DateTime          @default(now())
+  lastOrderAt  DateTime          @default(now())
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  version      Int               @default(1)
+  branch       Branch            @relation(fields: [branchId], references: [id])
+  addresses    CustomerAddress[]
+  orders       Order[]
 
   @@unique([branchId, phone])
 }
@@ -191,107 +192,101 @@ model CustomerAddress {
   lastUsedAt DateTime @default(now())
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
-
-  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  area     Area?    @relation(fields: [areaId], references: [id])
+  area       Area?    @relation(fields: [areaId], references: [id])
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 }
 
 model Area {
-  id            String   @id @default(cuid())
+  id            String            @id @default(cuid())
   branchId      String
   name          String
   nameAr        String
   nameEn        String?
   deliveryFee   Float
-  minOrder      Float    @default(0)
-  estimatedTime Int      @default(30)
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  version       Int      @default(1)
-
-  branch    Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  addresses CustomerAddress[]
-  orders    Order[]
+  minOrder      Float             @default(0)
+  estimatedTime Int               @default(30)
+  isActive      Boolean           @default(true)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  version       Int               @default(1)
+  branch        Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  addresses     CustomerAddress[]
+  orders        Order[]
 
   @@unique([branchId, name])
 }
 
 model Order {
-  id                 String    @id @default(cuid())
-  branchId           String
-  orderNumber        String    @unique
-  serialNumber       Int       @default(0)
-  simpleOrderNumber  String    @default("")
-  cashierName        String?
-  offlineId          String?   @unique
-  type               String
-  status             String    @default("NEW")
-  tableNumber        String?
-  customerId         String?
-  customerPhone      String
-  customerName       String?
-  areaId             String?
-  deliveryAddress    String?
-  deliveryFee        Float     @default(0)
-  tax                Float     @default(0)
-  paymentMethod      String?
-  isPaid             Boolean   @default(false)
-  paidAt             DateTime?
-  subtotal           Float
-  total              Float
-  discount           Float     @default(0)
-  notes              String?
-  source             String    @default("POS")
-  version            Int       @default(1)
-
-  createdById        String?
-  acceptedById       String?
-  acceptedByName     String?
-  completedById      String?
-  rejectedById       String?
-  rejectedByName     String?
-  paidById           String?
-  paidByName         String?
+  id                   String           @id @default(cuid())
+  branchId             String
+  orderNumber          String           @unique
+  serialNumber         Int              @default(0)
+  simpleOrderNumber    String           @default("")
+  cashierName          String?
+  offlineId            String?          @unique
+  type                 String
+  status               String           @default("NEW")
+  tableNumber          String?
+  customerId           String?
+  customerPhone        String
+  customerName         String?
+  areaId               String?
+  deliveryAddress      String?
+  deliveryFee          Float            @default(0)
+  tax                  Float            @default(0)
+  paymentMethod        String?
+  isPaid               Boolean          @default(false)
+  paidAt               DateTime?
+  subtotal             Float
+  total                Float
+  discount             Float            @default(0)
+  notes                String?
+  source               String           @default("POS")
+  version              Int              @default(1)
+  createdById          String?
+  acceptedById         String?
+  acceptedByName       String?
+  completedById        String?
+  rejectedById         String?
+  rejectedByName       String?
+  paidById             String?
+  paidByName           String?
   handedToDriverById   String?
   handedToDriverByName String?
   handedToDriverAt     DateTime?
-  sessionId          String?
-
-  rejectionReason    String?
-  rejectedAt         DateTime?
-  cancellationReason String?
-  cancelledAt        DateTime?
-  isAccepted         Boolean   @default(false)
-  acceptedAt         DateTime?
-  isPrinted          Boolean   @default(false)
-  printedAt          DateTime?
-  kitchenPrinted     Boolean   @default(false)
-  deliveryPrinted    Boolean   @default(false)
-  waitingPrinted     Boolean   @default(false)
-  invoicePrinted     Boolean   @default(false)
-
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  completedAt DateTime?
-
-  branch      Branch          @relation(fields: [branchId], references: [id])
-  customer    Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  area        Area?           @relation(fields: [areaId], references: [id])
-  createdBy        User?           @relation("OrderCreatedBy", fields: [createdById], references: [id])
-  acceptedBy       User?           @relation("OrderAcceptedBy", fields: [acceptedById], references: [id])
-  completedBy      User?           @relation("OrderCompletedBy", fields: [completedById], references: [id])
-  rejectedBy       User?           @relation("OrderRejectedBy", fields: [rejectedById], references: [id])
-  paidBy           User?           @relation("OrderPaidBy", fields: [paidById], references: [id])
-  handedToDriverBy User?           @relation("OrderHandedToDriverBy", fields: [handedToDriverById], references: [id])
-  session          CashierSession? @relation(fields: [sessionId], references: [id])
-  actionLogs       OrderActionLog[]
-  items       OrderItem[]
-  prints      OrderPrint[]
-  driverId    String?
-  driverName  String?
-  driver      Driver?         @relation(fields: [driverId], references: [id])
-  driverDelivery DriverDelivery?
+  sessionId            String?
+  rejectionReason      String?
+  rejectedAt           DateTime?
+  cancellationReason   String?
+  cancelledAt          DateTime?
+  isAccepted           Boolean          @default(false)
+  acceptedAt           DateTime?
+  isPrinted            Boolean          @default(false)
+  printedAt            DateTime?
+  kitchenPrinted       Boolean          @default(false)
+  deliveryPrinted      Boolean          @default(false)
+  waitingPrinted       Boolean          @default(false)
+  invoicePrinted       Boolean          @default(false)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  completedAt          DateTime?
+  driverId             String?
+  driverName           String?
+  driverDelivery       DriverDelivery?
+  driver               Driver?          @relation(fields: [driverId], references: [id])
+  session              CashierSession?  @relation(fields: [sessionId], references: [id])
+  handedToDriverBy     User?            @relation("OrderHandedToDriverBy", fields: [handedToDriverById], references: [id])
+  paidBy               User?            @relation("OrderPaidBy", fields: [paidById], references: [id])
+  rejectedBy           User?            @relation("OrderRejectedBy", fields: [rejectedById], references: [id])
+  completedBy          User?            @relation("OrderCompletedBy", fields: [completedById], references: [id])
+  acceptedBy           User?            @relation("OrderAcceptedBy", fields: [acceptedById], references: [id])
+  createdBy            User?            @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  area                 Area?            @relation(fields: [areaId], references: [id])
+  customer             Customer?        @relation(fields: [customerId], references: [id])
+  branch               Branch           @relation(fields: [branchId], references: [id])
+  actionLogs           OrderActionLog[]
+  items                OrderItem[]
+  prints               OrderPrint[]
 
   @@index([createdAt])
   @@index([status])
@@ -303,7 +298,7 @@ model Order {
 }
 
 model OrderItem {
-  id          String   @id @default(cuid())
+  id          String           @id @default(cuid())
   orderId     String
   productId   String?
   productName String
@@ -314,28 +309,26 @@ model OrderItem {
   unitPrice   Float
   totalPrice  Float
   notes       String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  order   Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
-  size    ProductSize? @relation(fields: [sizeId], references: [id], onDelete: SetNull)
-  extras  OrderItemExtra[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  size        ProductSize?     @relation(fields: [sizeId], references: [id])
+  product     Product?         @relation(fields: [productId], references: [id])
+  order       Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  extras      OrderItemExtra[]
 }
 
 model OrderItemExtra {
-  id          String   @id @default(cuid())
+  id          String       @id @default(cuid())
   orderItemId String
   extraId     String?
   extraName   String
-  quantity    Int      @default(1)
+  quantity    Int          @default(1)
   unitPrice   Float
   totalPrice  Float
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  orderItem OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
-  extra     GlobalExtra? @relation(fields: [extraId], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  extra       GlobalExtra? @relation(fields: [extraId], references: [id])
+  orderItem   OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
 }
 
 model OrderPrint {
@@ -347,8 +340,7 @@ model OrderPrint {
   status    String   @default("PENDING")
   printerId String?
   updatedAt DateTime @updatedAt
-
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
 }
 
 model CashierSession {
@@ -364,10 +356,9 @@ model CashierSession {
   status         String    @default("OPEN")
   notes          String?
   updatedAt      DateTime  @updatedAt
-
-  branch Branch @relation(fields: [branchId], references: [id])
-  user   User   @relation(fields: [userId], references: [id])
-  orders Order[]
+  user           User      @relation(fields: [userId], references: [id])
+  branch         Branch    @relation(fields: [branchId], references: [id])
+  orders         Order[]
 }
 
 model Printer {
@@ -404,8 +395,7 @@ model WebOrder {
   isPaid            Boolean  @default(false)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
-
-  branch Branch @relation(fields: [branchId], references: [id])
+  branch            Branch   @relation(fields: [branchId], references: [id])
 
   @@index([branchId])
   @@index([status])
@@ -414,20 +404,19 @@ model WebOrder {
 }
 
 model Driver {
-  id              String   @id @default(cuid())
+  id              String           @id @default(cuid())
   branchId        String
   name            String
   phone           String
-  isActive        Boolean  @default(true)
-  totalDeliveries Int      @default(0)
-  totalCollected  Float    @default(0)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  version         Int      @default(1)
-
-  branch     Branch          @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  deliveries DriverDelivery[]
-  orders     Order[]
+  isActive        Boolean          @default(true)
+  totalDeliveries Int              @default(0)
+  totalCollected  Float            @default(0)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  version         Int              @default(1)
+  branch          Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  deliveries      DriverDelivery[]
+  orders          Order[]
 
   @@index([branchId])
   @@index([isActive])
@@ -442,9 +431,8 @@ model DriverDelivery {
   status      String    @default("ASSIGNED")
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
-
-  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
-  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  driver      Driver    @relation(fields: [driverId], references: [id], onDelete: Cascade)
 
   @@index([driverId])
   @@index([orderId])
@@ -452,15 +440,15 @@ model DriverDelivery {
 }
 
 model SyncLog {
-  id        String   @id @default(cuid())
-  branchId  String
-  deviceId  String
-  orderId   String
-  action    String
-  payload   String
-  syncedAt  DateTime @default(now())
-  status    String   @default("SUCCESS")
-  errorMsg  String?
+  id       String   @id @default(cuid())
+  branchId String
+  deviceId String
+  orderId  String
+  action   String
+  payload  String
+  syncedAt DateTime @default(now())
+  status   String   @default("SUCCESS")
+  errorMsg String?
 }
 
 model SyncMetadata {
@@ -469,8 +457,7 @@ model SyncMetadata {
   entity     String
   lastSyncAt DateTime @default(now())
   updatedAt  DateTime @updatedAt
-
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branch     Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
   @@unique([branchId, entity])
   @@index([branchId])
@@ -483,8 +470,7 @@ model BranchStatus {
   lastPosConnection    DateTime?
   lastPosDisconnection DateTime?
   updatedAt            DateTime  @updatedAt
-
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branch               Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
 }
 
 model OfflineUserCache {
@@ -503,7 +489,6 @@ model OfflineUserCache {
   @@unique([branchId, userId])
 }
 
-
 model OrderActionLog {
   id          String   @id @default(cuid())
   orderId     String
@@ -512,8 +497,7 @@ model OrderActionLog {
   cashierName String?
   timestamp   DateTime @default(now())
   details     String?
-
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
   @@index([timestamp])

@@ -20,12 +20,12 @@ class OrderItemExtra {
   factory OrderItemExtra.fromJson(Map<String, dynamic> json) {
     return OrderItemExtra(
       id: json['id'] ?? '',
-      orderItemId: json['orderItemId'],
-      extraId: json['extraId'] ?? '',
-      extraName: json['extraName'] ?? '',
-      quantity: json['quantity'] ?? 1,
-      unitPrice: (json['unitPrice'] ?? 0).toDouble(),
-      totalPrice: (json['totalPrice'] ?? 0).toDouble(),
+      orderItemId: json['orderItemId'] ?? json['order_item_id'],
+      extraId: json['extraId'] ?? json['extra_id'] ?? '',
+      extraName: json['extraName'] ?? json['extra_name'] ?? '',
+      quantity: (json['quantity'] as num?)?.toInt() ?? 1,
+      unitPrice: (json['unitPrice'] ?? json['unit_price'] ?? 0).toDouble(),
+      totalPrice: (json['totalPrice'] ?? json['total_price'] ?? 0).toDouble(),
     );
   }
 
@@ -72,18 +72,18 @@ class OrderItem {
   factory OrderItem.fromJson(Map<String, dynamic> json) {
     return OrderItem(
       id: json['id'] ?? '',
-      orderId: json['orderId'],
-      productId: json['productId'] ?? '',
-      productName: json['productName'] ?? '',
-      sizeId: json['sizeId'],
-      sizeName: json['sizeName'],
-      sizePrice: (json['sizePrice'] ?? 0).toDouble(),
-      quantity: json['quantity'] ?? 1,
-      unitPrice: (json['unitPrice'] ?? 0).toDouble(),
-      totalPrice: (json['totalPrice'] ?? 0).toDouble(),
+      orderId: json['orderId'] ?? json['order_id'],
+      productId: json['productId'] ?? json['product_id'] ?? '',
+      productName: json['productName'] ?? json['product_name'] ?? '',
+      sizeId: json['sizeId'] ?? json['size_id'],
+      sizeName: json['sizeName'] ?? json['size_name'],
+      sizePrice: (json['sizePrice'] ?? json['size_price'] ?? 0).toDouble(),
+      quantity: (json['quantity'] as num?)?.toInt() ?? 1,
+      unitPrice: (json['unitPrice'] ?? json['unit_price'] ?? 0).toDouble(),
+      totalPrice: (json['totalPrice'] ?? json['total_price'] ?? 0).toDouble(),
       notes: json['notes'],
       extras: (json['extras'] as List?)
-              ?.map((e) => OrderItemExtra.fromJson(e))
+              ?.map((e) => OrderItemExtra.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [],
     );
@@ -107,6 +107,7 @@ class OrderItem {
 
 class Order {
   final String id;
+  final String? branchId;
   final String orderNumber;
   final int serialNumber;
   final String simpleOrderNumber;
@@ -153,6 +154,7 @@ class Order {
 
   Order({
     required this.id,
+    this.branchId,
     required this.orderNumber,
     this.serialNumber = 0,
     this.simpleOrderNumber = '',
@@ -198,61 +200,82 @@ class Order {
     this.completedAt,
   });
 
+  static DateTime? _dt(dynamic value) {
+    if (value == null) return null;
+    try {
+      return DateTime.parse(value.toString());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool _bool(dynamic value) =>
+      value == true || value == 1;
+
+  static int _int(dynamic value, [int fallback = 0]) {
+    if (value == null) return fallback;
+    if (value is int) return value;
+    return int.tryParse(value.toString()) ?? fallback;
+  }
+
   factory Order.fromJson(Map<String, dynamic> json) {
     return Order(
-      id: json['id'] ?? '',
-      orderNumber: json['orderNumber'] ?? '',
-      serialNumber: json['serialNumber'] ?? 0,
-      simpleOrderNumber: json['simpleOrderNumber'] ?? '',
-      cashierName: json['cashierName'],
-      offlineId: json['offlineId'],
-      type: json['type'] ?? '',
-      status: json['status'] ?? 'NEW',
-      customerId: json['customerId'] ?? '',
-      customerPhone: json['customerPhone'] ?? '',
-      customerName: json['customerName'],
-      areaId: json['areaId'],
-      areaName: json['area']?['name'],
-      deliveryAddress: json['deliveryAddress'],
-      deliveryFee: (json['deliveryFee'] ?? 0).toDouble(),
+      id: json['id']?.toString() ?? '',
+      branchId: (json['branchId'] ?? json['branch_id'] ?? json['restaurant_id'])?.toString(),
+      orderNumber: (json['orderNumber'] ?? json['order_number'])?.toString() ?? '',
+      serialNumber: _int(json['serialNumber'] ?? json['serial_number']),
+      simpleOrderNumber: (json['simpleOrderNumber'] ?? json['simple_order_number'])?.toString() ?? '',
+      cashierName: (json['cashierName'] ?? json['cashier_name'])?.toString(),
+      offlineId: json['offlineId']?.toString(),
+      type: json['type']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'NEW',
+      customerId: (json['customerId'] ?? json['customer_id'])?.toString() ?? '',
+      customerPhone: (json['customerPhone'] ?? json['customer_phone'])?.toString() ?? '',
+      customerName: (json['customerName'] ?? json['customer_name'])?.toString(),
+      areaId: (json['areaId'] ?? json['area_id'])?.toString(),
+      areaName: json['area'] is Map ? json['area']['name']?.toString() : null,
+      deliveryAddress: (json['deliveryAddress'] ?? json['delivery_address'])?.toString(),
+      deliveryFee: (json['deliveryFee'] ?? json['delivery_fee'] ?? 0).toDouble(),
       tax: (json['tax'] ?? 0).toDouble(),
-      paymentMethod: json['paymentMethod'],
-      isPaid: json['isPaid'] ?? false,
-      paidAt: json['paidAt'] != null ? DateTime.parse(json['paidAt']) : null,
+      paymentMethod: json['paymentMethod']?.toString(),
+      isPaid: _bool(json['isPaid'] ?? json['is_paid']),
+      paidAt: _dt(json['paidAt'] ?? json['paid_at']),
       subtotal: (json['subtotal'] ?? 0).toDouble(),
       total: (json['total'] ?? 0).toDouble(),
       discount: (json['discount'] ?? 0).toDouble(),
-      notes: json['notes'],
-      tableNumber: json['tableNumber'],
-      source: json['source'] ?? 'POS',
-      isPrinted: json['isPrinted'] ?? false,
-      createdById: json['createdById'],
-      createdByName: json['createdBy']?['name'] ?? json['cashierName'],
-      acceptedByName: json['acceptedByName'] ?? json['acceptedBy']?['name'],
-      rejectedById: json['rejectedById'],
-      rejectedByName: json['rejectedByName'] ?? json['rejectedBy']?['name'],
-      paidById: json['paidById'],
-      paidByName: json['paidByName'] ?? json['paidBy']?['name'],
-      handedToDriverById: json['handedToDriverById'],
-      handedToDriverByName: json['handedToDriverByName'] ?? json['handedToDriverBy']?['name'],
-      handedToDriverAt: json['handedToDriverAt'] != null ? DateTime.parse(json['handedToDriverAt']) : null,
-      rejectionReason: json['rejectionReason'],
-      rejectedAt: json['rejectedAt'] != null ? DateTime.parse(json['rejectedAt']) : null,
-      acceptedAt: json['acceptedAt'] != null ? DateTime.parse(json['acceptedAt']) : null,
+      notes: json['notes']?.toString(),
+      tableNumber: (json['tableNumber'] ?? json['table_number'])?.toString(),
+      source: json['source']?.toString() ?? 'POS',
+      isPrinted: _bool(json['isPrinted'] ?? json['is_printed']),
+      createdById: (json['createdById'] ?? json['created_by_id'])?.toString(),
+      createdByName: (json['createdBy'] is Map ? json['createdBy']['name']?.toString() : null) ?? json['cashierName']?.toString(),
+      acceptedByName: json['acceptedByName']?.toString() ?? (json['acceptedBy'] is Map ? json['acceptedBy']['name']?.toString() : null),
+      rejectedById: json['rejectedById']?.toString(),
+      rejectedByName: json['rejectedByName']?.toString() ?? (json['rejectedBy'] is Map ? json['rejectedBy']['name']?.toString() : null),
+      paidById: json['paidById']?.toString(),
+      paidByName: json['paidByName']?.toString() ?? (json['paidBy'] is Map ? json['paidBy']['name']?.toString() : null),
+      handedToDriverById: json['handedToDriverById']?.toString(),
+      handedToDriverByName: json['handedToDriverByName']?.toString() ?? (json['handedToDriverBy'] is Map ? json['handedToDriverBy']['name']?.toString() : null),
+      handedToDriverAt: _dt(json['handedToDriverAt']),
+      rejectionReason: json['rejectionReason']?.toString(),
+      rejectedAt: _dt(json['rejectedAt']),
+      acceptedAt: _dt(json['acceptedAt']),
       items: (json['items'] as List?)
-              ?.map((i) => OrderItem.fromJson(i))
+              ?.map((i) => OrderItem.fromJson(i as Map<String, dynamic>))
               .toList() ??
           [],
-      driverDelivery: json['driverDelivery'] as Map<String, dynamic>?,
-      createdAt: json['createdAt'] != null ? DateTime.parse(json['createdAt']) : DateTime.now(),
-      updatedAt: json['updatedAt'] != null ? DateTime.parse(json['updatedAt']) : DateTime.now(),
-      completedAt:
-          json['completedAt'] != null ? DateTime.parse(json['completedAt']) : null,
+      driverDelivery: json['driverDelivery'] is Map
+          ? Map<String, dynamic>.from(json['driverDelivery'] as Map)
+          : null,
+      createdAt: _dt(json['createdAt'] ?? json['created_at']) ?? DateTime.now(),
+      updatedAt: _dt(json['updatedAt'] ?? json['updated_at']) ?? DateTime.now(),
+      completedAt: _dt(json['completedAt'] ?? json['completed_at']),
     );
   }
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'branchId': branchId,
         'orderNumber': orderNumber,
         'serialNumber': serialNumber,
         'simpleOrderNumber': simpleOrderNumber,

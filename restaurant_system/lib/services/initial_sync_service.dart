@@ -52,9 +52,11 @@ class InitialSyncService {
       final customersJson = customers.map((c) => c.toJson()).toList();
       await OfflineDatabaseService.syncCustomers(customersJson, restaurantId);
 
-      final drivers = await api.getDrivers();
-      final driversJson = drivers.map((d) => d.toJson()).toList();
-      await OfflineDatabaseService.syncDrivers(driversJson, restaurantId);
+      try {
+        final drivers = await api.getBranchDrivers(restaurantId);
+        final driversJson = drivers.map((d) => d.toJson()).toList();
+        await OfflineDatabaseService.syncDrivers(driversJson, restaurantId);
+      } catch (_) {} // driver sync failure is non-fatal
 
       final users = await api.getUsers();
       final usersJson = users.map((u) => u.toJson()).toList();

@@ -3,7 +3,16 @@ import jwt from 'jsonwebtoken';
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
-const JWT_SECRET = process.env.JWT_SECRET || 'quickserve_secret_key_2024';
+const JWT_SECRET = (() => {
+  const s = process.env.JWT_SECRET;
+  if (!s || s.length < 64) {
+    throw new Error(
+      'JWT_SECRET is missing or too short (minimum 64 chars). ' +
+      'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(64).toString(\'hex\'))"'
+    );
+  }
+  return s;
+})();
 let socketIO: Server | null = null;
 
 export function setupSocket(io: Server) {
@@ -125,6 +134,41 @@ export function setupSocket(io: Server) {
       console.log(`📱 POS device registered: ${deviceId} [${socket.id}]`);
     }
 
+    // ── Branch registration ───────────────────────────────────────────────────
+
+    // Main branch registers to receive ALL orders from other branches
+    socket.on('register_main_branch', (data: { branchId: string; branchName: string }) => {
+      socket.join('main_branch_room');
+      socket.data.isMainBranch = true;
+      socket.data.mainBranchId = data.branchId;
+      console.log(`🏢 Main branch registered: ${data.branchName} (${data.branchId}) [${socket.id}]`);
+    });
+
+    // Other branch registers to send orders and receive catalog updates
+    socket.on('register_branch', (data: { branchId: string; branchName: string }) => {
+      socket.join(`branch_${data.branchId}`);
+      socket.join('all_branches');
+      console.log(`🏪 Branch registered: ${data.branchName} (${data.branchId}) [${socket.id}]`);
+    });
+
+    // A POS branch created an order → forward to main branch room
+    socket.on('branch:order_created', (orderData: any) => {
+      console.log(`📦 Branch order ${orderData?.orderNumber} (branch: ${orderData?.sourceBranchId}) → forwarding to main branch`);
+      io.to('main_branch_room').emit('branch:order_received', orderData);
+    });
+
+    // Main branch syncing catalog to other branches
+    socket.on('catalog:sync', (data: { targetBranchId: string; entity: string; action: string; payload: any }) => {
+      if (data.targetBranchId === 'ALL') {
+        socket.to('all_branches').emit('catalog:sync', data);
+      } else {
+        io.to(`branch_${data.targetBranchId}`).emit('catalog:sync', data);
+      }
+      console.log(`📡 Catalog sync: ${data.action} ${data.entity} → ${data.targetBranchId}`);
+    });
+
+    // ─────────────────────────────────────────────────────────────────────────
+
     // Handle token refresh
     socket.on('refresh_token', (data: { token: string }) => {
       if (data?.token) {
@@ -212,4 +256,25 @@ export function emitToCustomerRestaurant(slug: string, event: string, data: any)
   }
 }
 
-export default { setupSocket, emitToPOS, emitToPOSRestaurant, emitToAdminRestaurant, emitToAllRestaurant, emitToCustomer, emitToCustomerRestaurant };
+/** Emit to the main branch (admin HQ) regardless of branchId. */
+export function emitToMainBranch(event: string, data: any) {
+  if (socketIO) {
+    socketIO.to('main_branch_room').emit(event, data);
+  }
+}
+
+/** Emit to a specific branch registered via register_branch. */
+export function emitToBranch(branchId: string, event: string, data: any) {
+  if (socketIO) {
+    socketIO.to(`branch_${branchId}`).emit(event, data);
+  }
+}
+
+/** Broadcast to all non-main branches registered via register_branch. */
+export function emitToAllBranches(event: string, data: any) {
+  if (socketIO) {
+    socketIO.to('all_branches').emit(event, data);
+  }
+}
+
+export default { setupSocket, emitToPOS, emitToPOSRestaurant, emitToAdminRestaurant, emitToAllRestaurant, emitToCustomer, emitToCustomerRestaurant, emitToMainBranch, emitToBranch, emitToAllBranches };

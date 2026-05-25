@@ -414,7 +414,7 @@ router.patch('/:id/accept', optionalAuth, async (req: AuthRequest, res) => {
     // Atomically: mark WebOrder ACCEPTED and create the main Order together.
     // If Order creation fails the WebOrder rolls back to PENDING so it stays
     // visible in the Web Orders Panel.
-    const orderStatus = webOrder.orderType === 'DELIVERY' ? 'DELIVERY_PENDING' : 'PICKUP_PENDING_UNPAID';
+    const orderStatus = 'ACCEPTED';
 
     const [updated, order] = await prisma.$transaction([
       prisma.webOrder.update({
@@ -439,7 +439,7 @@ router.patch('/:id/accept', optionalAuth, async (req: AuthRequest, res) => {
           total: webOrder.total,
           notes: webOrder.notes,
           paymentMethod: webOrder.paymentMethod || 'cash',
-          isPaid: webOrder.isPaid,
+          isPaid: false,
           source: 'WEB',
           isAccepted: true,
           acceptedAt: new Date(),

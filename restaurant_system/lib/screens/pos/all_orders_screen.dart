@@ -24,6 +24,7 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
   final Set<String> _expandedOrders = {};
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  bool _showOnlyLast24Hours = true;
 
   @override
   void initState() {
@@ -38,7 +39,8 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
   }
 
   Future<void> _loadOrders() async {
-    final restaurantId = context.read<AuthProvider>().currentUser?.restaurantId ?? '';
+    final restaurantId = context.read<AuthProvider>().currentUser?.branchId ??
+        context.read<AuthProvider>().currentUser?.restaurantId ?? '';
 
     setState(() => _isLoading = true);
 
@@ -47,28 +49,31 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
       try {
         final localOrders = await OfflineDatabaseService.getAllOrders(restaurantId);
         if (localOrders.isNotEmpty && mounted) {
-          _orders = localOrders.map((o) => Order.fromJson(o)).toList();
-          _orders.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          setState(() => _isLoading = false);
+          final parsed = <Order>[];
+          for (final o in localOrders) {
+            try {
+              parsed.add(Order.fromJson(o));
+            } catch (e) {
+              debugPrint('⚠️ AllOrders: local parse error for ${o['id']}: $e');
+            }
+          }
+          if (parsed.isNotEmpty) {
+            parsed.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+            _orders = parsed;
+            setState(() => _isLoading = false);
+            debugPrint('📋 AllOrders: loaded ${parsed.length} from local DB');
+          }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('⚠️ AllOrders: local DB error: $e');
+      }
     }
 
-    // Background sync from server
-    try {
-      final api = context.read<RestaurantApiService>();
-      final serverOrders = await api.getOrders();
-      if (mounted) {
-        _orders = serverOrders;
-        setState(() => _isLoading = false);
-        for (final order in serverOrders) {
-          await OfflineDatabaseService.saveOrder(order.toJson());
-        }
-      }
-    } catch (e) {
-      if (_isLoading && mounted) setState(() => _isLoading = false);
-      print('Error loading orders from server: $e');
-    }
+    // Local DB is the single source of truth for this screen.
+    // SyncService._pullServerChanges (every 10 s) and BackgroundSyncService
+    // keep local DB current for web orders and cross-device updates — no
+    // separate server fetch needed here.
+    if (_isLoading && mounted) setState(() => _isLoading = false);
   }
 
   List<Order> get _filteredOrders {
@@ -85,6 +90,10 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
     if (_filterPayment != 'ALL') {
       final isPaidFilter = _filterPayment == 'PAID';
       filtered = filtered.where((o) => o.isPaid == isPaidFilter).toList();
+    }
+    if (_showOnlyLast24Hours) {
+      final cutoff = DateTime.now().subtract(const Duration(hours: 24));
+      filtered = filtered.where((o) => o.createdAt.isAfter(cutoff)).toList();
     }
     if (_searchQuery.isNotEmpty) {
       final query = _searchQuery.toLowerCase();
@@ -120,12 +129,6 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
     );
     if (result == true && mounted) {
       _loadOrders();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم تحديث الطلب بنجاح'),
-          backgroundColor: Colors.green,
-        ),
-      );
     }
   }
 
@@ -171,15 +174,6 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
       }
 
       await api.markOrderPrinted(order.id);
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('تم إرسال ${_getPrintTypeLabel(type)} للطباعة'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -192,14 +186,6 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
     }
   }
 
-  String _getPrintTypeLabel(String type) {
-    switch (type) {
-      case 'kitchen': return 'إيصال المطبخ';
-      case 'invoice': return 'الفاتورة';
-      case 'delivery': return 'إيصال التوصيل';
-      default: return '';
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -305,6 +291,22 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
                     _buildChoiceChip('_filterPayment', 'UNPAID', '⏳ غير مدفوع'),
                     const SizedBox(width: 6),
                     _buildChoiceChip('_filterPayment', 'PAID', '✅ مدفوع'),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                // Time filter
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    ChoiceChip(
+                      label: Text(
+                        _showOnlyLast24Hours ? '🕐 آخر 24 ساعة' : '📅 جميع الطلبات',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      selected: _showOnlyLast24Hours,
+                      selectedColor: Colors.blue.withAlpha(40),
+                      onSelected: (_) => setState(() => _showOnlyLast24Hours = !_showOnlyLast24Hours),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),

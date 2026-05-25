@@ -1,13 +1,15 @@
 ﻿import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { requireAuth, requireAdmin, AuthRequest } from '../middleware/auth';
+import { socketIO } from '../index';
 
 const router = Router();
 const prisma = new PrismaClient();
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const branchId = req.user?.branchId;
+    // Respect X-Branch-ID header when set (branch switching), fallback to JWT
+    const branchId = (req.headers['x-branch-id'] as string) || req.user?.branchId;
 
     if (!branchId) {
       return res.status(400).json({ error: 'Restaurant ID not found' });
@@ -18,7 +20,7 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
       orderBy: { nameAr: 'asc' }
     });
 
-    console.log(`📋 Retrieved ${areas.length} areas for restaurant ${branchId}`);
+    console.log(`📋 Retrieved ${areas.length} areas for branch ${branchId}`);
     res.json(areas);
 
   } catch (error: any) {
@@ -115,6 +117,7 @@ router.post('/', requireAdmin, async (req: AuthRequest, res) => {
     });
 
     console.log(`✅ New area created: ${area.nameAr} for restaurant ${branchId}`);
+    if (socketIO) socketIO.to(`pos_${branchId}`).emit('areas:updated', { branchId });
     res.status(201).json(area);
 
   } catch (error: any) {
@@ -147,6 +150,7 @@ router.put('/:id', requireAdmin, async (req: AuthRequest, res) => {
 
     const updated = await prisma.area.findFirst({ where: { id, branchId } });
     console.log(`✏️ Area updated: ${updated?.nameAr}`);
+    if (socketIO) socketIO.to(`pos_${branchId}`).emit('areas:updated', { branchId });
     res.json(updated);
 
   } catch (error: any) {
@@ -180,10 +184,12 @@ router.delete('/:id', requireAdmin, async (req: AuthRequest, res) => {
         data: { isActive: false }
       });
       console.log(`🔴 Area deactivated (soft delete): ${area.nameAr}`);
+      if (socketIO) socketIO.to(`pos_${branchId}`).emit('areas:updated', { branchId });
       res.json({ success: true, message: 'تم تعطيل المنطقة (مرتبطة بطلبات سابقة)' });
     } else {
       await prisma.area.delete({ where: { id } });
       console.log(`🗑️ Area deleted: ${area.nameAr}`);
+      if (socketIO) socketIO.to(`pos_${branchId}`).emit('areas:updated', { branchId });
       res.json({ success: true, message: 'تم حذف المنطقة نهائياً' });
     }
 

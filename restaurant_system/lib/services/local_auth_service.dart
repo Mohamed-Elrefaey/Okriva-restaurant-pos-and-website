@@ -65,7 +65,7 @@ class LocalAuthService {
   /// Authenticate [pin] against the local SQLite DB for [restaurantSlug].
   /// Returns true only for CASHIER role users.
   static Future<bool> login(String pin, String restaurantSlug) async {
-    debugPrint('Local auth: PIN=$pin restaurant=$restaurantSlug');
+    debugPrint('Local auth: restaurant=$restaurantSlug');
 
     final restaurant = await OfflineDatabaseService.getRestaurant(restaurantSlug);
     if (restaurant == null) {

@@ -3,7 +3,80 @@ import { prisma } from '../index';
 
 const router = Router();
 
-router.get('/', async (req, res) => {
+const VALID_TYPES = ['KITCHEN', 'INVOICE', 'BOTH'];
+// PDF = testing-mode: send PDF to any installed Windows printer (inkjet/laser).
+// USB / TCP = production thermal ESC/POS via unified_esc_pos_printer.
+const VALID_CONNECTIONS = ['USB', 'TCP', 'PDF'];
+
+interface PrinterPayload {
+  name?: unknown;
+  type?: unknown;
+  connection?: unknown;
+  address?: unknown;
+  usbVid?: unknown;
+  usbPid?: unknown;
+  isActive?: unknown;
+  isDefault?: unknown;
+}
+
+/**
+ * Validate a printer payload. Returns an Arabic error string on the first
+ * failure, or null when the payload is acceptable. The frontend reads
+ * `response['error']` verbatim — keep messages user-facing.
+ *
+ * `isUpdate` allows partial payloads (only validate fields that are present).
+ */
+function validatePrinter(body: PrinterPayload, isUpdate = false): string | null {
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const type = typeof body.type === 'string' ? body.type : '';
+  const connection = typeof body.connection === 'string' ? body.connection : '';
+  const address = typeof body.address === 'string' ? body.address.trim() : '';
+  // usbVid is no longer required for validation — name/address are sufficient.
+
+  if (!isUpdate || body.name !== undefined) {
+    if (!name) return 'اسم الطابعة مطلوب';
+  }
+  if (!isUpdate || body.type !== undefined) {
+    if (!type) return 'نوع الإيصالات مطلوب';
+    if (!VALID_TYPES.includes(type)) return 'نوع الإيصالات غير صحيح';
+  }
+  if (!isUpdate || body.connection !== undefined) {
+    if (!connection) return 'نوع الاتصال مطلوب';
+    if (!VALID_CONNECTIONS.includes(connection)) return 'نوع الاتصال غير صحيح';
+  }
+
+  // Per-connection field requirements (only enforced when connection is supplied
+  // in the payload — partial updates that don't change connection are allowed).
+  //
+  // Note: USB does NOT require usbVid. The spooler name (delivered as `address`
+  // by the client, or carried by `name`) is sufficient for connection — VID/PID
+  // are only used by UsbMonitorService for live SetupAPI presence detection, and
+  // the live-status code already handles the empty-VID case by falling back to
+  // spooler manager state. Many printers in the merged scan don't get a VID
+  // (spooler name doesn't fuzzy-match the SetupAPI device name); rejecting them
+  // would block valid configurations.
+  if (!isUpdate || body.connection !== undefined) {
+    if (connection === 'TCP' && !address) {
+      return 'عنوان IP مطلوب لطابعة الشبكة';
+    }
+    // USB just needs name (already validated above) — address is the printer
+    // name supplied by the client, which is what unified_esc_pos_printer uses.
+  }
+
+  return null;
+}
+
+/** Map a Prisma error to an Arabic message. Falls back to the supplied default. */
+function arabicForPrismaError(err: any, fallback: string): { status: number; error: string } {
+  // P2002 = unique constraint violation, P2003 = FK violation, P2025 = record not found
+  const code: string | undefined = err?.code;
+  if (code === 'P2002') return { status: 409, error: 'يوجد بالفعل طابعة بنفس الاسم' };
+  if (code === 'P2025') return { status: 404, error: 'الطابعة غير موجودة' };
+  if (code === 'P2003') return { status: 400, error: 'بيانات الطابعة مرتبطة بسجل غير موجود' };
+  return { status: 500, error: fallback };
+}
+
+router.get('/', async (_req, res) => {
   try {
     const printers = await prisma.printer.findMany({
       where: { isActive: true },
@@ -11,13 +84,19 @@ router.get('/', async (req, res) => {
     });
     res.json(printers);
   } catch (error) {
+    console.error('Error listing printers:', error);
     res.status(500).json({ error: 'خطأ في جلب الطابعات' });
   }
 });
 
 router.post('/', async (req, res) => {
+  const validationError = validatePrinter(req.body);
+  if (validationError) {
+    return res.status(400).json({ error: validationError });
+  }
+
   try {
-    const { name, type, connection, address, isDefault } = req.body;
+    const { name, type, connection, address, usbVid, usbPid, isDefault } = req.body;
 
     if (isDefault) {
       await prisma.printer.updateMany({
@@ -26,18 +105,33 @@ router.post('/', async (req, res) => {
       });
     }
 
-    const printer = await prisma.printer.create({
-      data: { name, type, connection, address, isDefault: isDefault || false },
-    });
+    const data: any = {
+      name: String(name).trim(),
+      type,
+      connection,
+      address: typeof address === 'string' ? address.trim() : null,
+      isDefault: isDefault === true,
+    };
+    if (usbVid != null && usbVid !== '') data.usbVid = String(usbVid).trim();
+    if (usbPid != null && usbPid !== '') data.usbPid = String(usbPid).trim();
+
+    const printer = await prisma.printer.create({ data });
     res.json(printer);
   } catch (error) {
-    res.status(500).json({ error: 'خطأ في إضافة الطابعة' });
+    console.error('Error adding printer:', error);
+    const mapped = arabicForPrismaError(error, 'خطأ في إضافة الطابعة');
+    res.status(mapped.status).json({ error: mapped.error });
   }
 });
 
 router.put('/:id', async (req, res) => {
+  const validationError = validatePrinter(req.body, true);
+  if (validationError) {
+    return res.status(400).json({ error: validationError });
+  }
+
   try {
-    const { name, type, connection, address, isActive, isDefault } = req.body;
+    const { name, type, connection, address, usbVid, usbPid, isActive, isDefault } = req.body;
 
     if (isDefault) {
       await prisma.printer.updateMany({
@@ -46,13 +140,25 @@ router.put('/:id', async (req, res) => {
       });
     }
 
+    const data: any = {};
+    if (name !== undefined) data.name = String(name).trim();
+    if (type !== undefined) data.type = type;
+    if (connection !== undefined) data.connection = connection;
+    if (address !== undefined) data.address = typeof address === 'string' ? address.trim() : null;
+    if (isActive !== undefined) data.isActive = isActive === true;
+    if (isDefault !== undefined) data.isDefault = isDefault === true;
+    if (usbVid != null && usbVid !== '') data.usbVid = String(usbVid).trim();
+    if (usbPid != null && usbPid !== '') data.usbPid = String(usbPid).trim();
+
     const printer = await prisma.printer.update({
       where: { id: req.params.id },
-      data: { name, type, connection, address, isActive, isDefault },
+      data,
     });
     res.json(printer);
   } catch (error) {
-    res.status(500).json({ error: 'خطأ في تحديث الطابعة' });
+    console.error('Error updating printer:', error);
+    const mapped = arabicForPrismaError(error, 'خطأ في تحديث الطابعة');
+    res.status(mapped.status).json({ error: mapped.error });
   }
 });
 
@@ -66,11 +172,13 @@ router.post('/:id/test', async (req, res) => {
       return res.status(404).json({ error: 'الطابعة غير موجودة' });
     }
 
-    // Simulate print test - in production, would send to actual printer
-    console.log(`🖨️ Test print to ${printer.name} (${printer.connection})`);
-    
-    res.json({ success: true, message: `تم إرسال اختبار الطباعة إلى ${printer.name}` });
+    // Test print is initiated by the Flutter client directly (raw ESC/POS bytes).
+    // This endpoint exists for logging/audit purposes only.
+    console.log(`🖨️ Test print logged for ${printer.name} (${printer.connection})`);
+
+    res.json({ success: true, message: `تم تسجيل اختبار الطباعة لـ ${printer.name}` });
   } catch (error) {
+    console.error('Error logging printer test:', error);
     res.status(500).json({ error: 'خطأ في اختبار الطابعة' });
   }
 });
@@ -82,7 +190,9 @@ router.delete('/:id', async (req, res) => {
     });
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ error: 'خطأ في حذف الطابعة' });
+    console.error('Error deleting printer:', error);
+    const mapped = arabicForPrismaError(error, 'خطأ في حذف الطابعة');
+    res.status(mapped.status).json({ error: mapped.error });
   }
 });
 

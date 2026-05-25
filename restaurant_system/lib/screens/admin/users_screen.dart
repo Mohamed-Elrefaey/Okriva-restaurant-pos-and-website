@@ -312,15 +312,6 @@ class _UsersScreenState extends State<UsersScreen> {
                         }
                         if (ctx.mounted) {
                           Navigator.pop(ctx);
-                          if (success) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                    content: Text(isEditing
-                                        ? 'تم تحديث المستخدم'
-                                        : 'تم إضافة المستخدم وحفظه للاستخدام بدون نت'),
-                                    backgroundColor:
-                                        AppTheme.successColor));
-                          }
                         }
                       },
                       child: const Text('حفظ')),
@@ -359,12 +350,7 @@ class _UsersScreenState extends State<UsersScreen> {
                     final success = await context
                         .read<UsersProvider>()
                         .resetUserPin(user.id, newPinController.text);
-                    if (success && mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('تم إعادة تعيين الرقم السري'),
-                              backgroundColor: AppTheme.successColor));
-                    } else if (mounted) {
+                    if (!success && mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                               content: Text('حدث خطأ أثناء إعادة التعيين'),
@@ -390,15 +376,9 @@ class _UsersScreenState extends State<UsersScreen> {
                       backgroundColor: AppTheme.errorColor),
                   onPressed: () async {
                     final provider = context.read<UsersProvider>();
-                    final success = await provider.deleteUser(userId);
+                    await provider.deleteUser(userId);
                     if (ctx.mounted) {
                       Navigator.pop(ctx);
-                      if (success) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text('تم حذف المستخدم'),
-                                backgroundColor: AppTheme.successColor));
-                      }
                     }
                   },
                   child: const Text('حذف')),

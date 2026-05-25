@@ -4,6 +4,7 @@ import 'package:quickserve_shared/models/driver_model.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
+import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 
 class DriversScreen extends StatefulWidget {
@@ -53,18 +54,42 @@ class _DriversScreenState extends State<DriversScreen> {
   Future<void> _loadDrivers() async {
     final branchId = context.read<BranchProvider>().currentBranchId;
     if (branchId == null) return;
-    setState(() => _isLoading = true);
+
+    final restaurantId = await LocalDatabase.resolveRestaurantId();
+    final rows = restaurantId != null
+        ? await LocalDatabase.getLocalDrivers(restaurantId)
+        : <Map<String, dynamic>>[];
+
+    if (!mounted) return;
+    final now = DateTime.now();
+    setState(() {
+      if (rows.isNotEmpty) {
+        _drivers = rows.map((r) => Driver(
+          id: r['id'] as String? ?? '',
+          restaurantId: r['restaurant_id'] as String? ?? '',
+          name: r['name'] as String? ?? '',
+          phone: r['phone'] as String? ?? '',
+          isActive: (r['is_active'] as int?) == 1,
+          totalDeliveries: (r['total_deliveries'] as int?) ?? 0,
+          totalCollected: (r['total_collected'] as num?)?.toDouble() ?? 0,
+          createdAt: now,
+          updatedAt: now,
+        )).toList();
+      }
+      _isLoading = false;
+    });
+
+    _refreshDriversInBackground(branchId);
+  }
+
+  Future<void> _refreshDriversInBackground(String branchId) async {
     try {
       final api = context.read<RestaurantApiService>();
-      final drivers = await api.getBranchDrivers(branchId);
-      if (mounted)
-        setState(() {
-          _drivers = drivers;
-          _isLoading = false;
-        });
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
-    }
+      final drivers = await api.getBranchDrivers(branchId)
+          .timeout(const Duration(seconds: 5));
+      if (!mounted) return;
+      setState(() => _drivers = drivers);
+    } catch (_) {}
   }
 
   Future<void> _addDriver(String branchId) async {
@@ -74,14 +99,6 @@ class _DriversScreenState extends State<DriversScreen> {
       final api = context.read<RestaurantApiService>();
       await api.createBranchDriver(branchId, result['name']!, result['phone']!);
       _loadDrivers();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✅ تم إضافة السواق'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -102,14 +119,6 @@ class _DriversScreenState extends State<DriversScreen> {
         phone: result['phone'],
       );
       _loadDrivers();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✅ تم تحديث بيانات السواق'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -163,24 +172,8 @@ class _DriversScreenState extends State<DriversScreen> {
     final branchId = context.read<BranchProvider>().currentBranchId ?? '';
     try {
       final api = context.read<RestaurantApiService>();
-      final result = await api.deleteBranchDriver(branchId, driver.id);
+      await api.deleteBranchDriver(branchId, driver.id);
       _loadDrivers();
-      if (mounted) {
-        final isSoft = result['softDelete'] == true;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(isSoft ? 'تم تعطيل السواق (لديه توصيلات)' : 'تم حذف السواق'),
-            backgroundColor: isSoft ? Colors.orange : Colors.green,
-            action: isSoft
-                ? SnackBarAction(
-                    label: 'تراجع',
-                    textColor: Colors.white,
-                    onPressed: () => _reactivateDriver(driver, branchId),
-                  )
-                : null,
-          ),
-        );
-      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -190,24 +183,6 @@ class _DriversScreenState extends State<DriversScreen> {
     }
   }
 
-  Future<void> _reactivateDriver(Driver driver, String branchId) async {
-    try {
-      final api = context.read<RestaurantApiService>();
-      await api.reactivateBranchDriver(branchId, driver.id);
-      _loadDrivers();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إعادة تفعيل السواق'), backgroundColor: Colors.green),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشل الإعادة: $e'), backgroundColor: Colors.red),
-        );
-      }
-    }
-  }
 
   Future<Map<String, String>?> _showDriverDialog({Driver? driver}) async {
     final nameController = TextEditingController(text: driver?.name ?? '');

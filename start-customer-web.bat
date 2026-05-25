@@ -11,7 +11,7 @@ echo.
 echo [2/2] Building Customer Web with HTML renderer...
 echo.
 cd /d D:\pos resturant\customer_Web
-call flutter build web --web-renderer html --release
+call flutter build web --release
 if %errorlevel% neq 0 (
     echo ERROR: Flutter build failed!
     pause

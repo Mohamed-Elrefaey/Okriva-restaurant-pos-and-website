@@ -34,4 +34,6 @@ class AppConstants {
 
   static const int maxExtraQuantity = 5;
   static const int maxOrderItemQuantity = 99;
+
+  static const String hallOrderCustomerName = 'اوردر صاله';
 }

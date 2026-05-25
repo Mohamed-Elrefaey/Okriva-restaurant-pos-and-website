@@ -10,5 +10,5 @@ echo.
 echo Starting Flutter web with HTML renderer...
 echo.
 cd /d D:\pos resturant\customer_Web
-flutter run -d chrome --web-renderer html
+flutter run -d chrome
 pause

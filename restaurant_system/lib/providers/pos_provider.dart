@@ -27,6 +27,9 @@ class PosProvider extends ChangeNotifier {
   int _unpaidOrdersBadge = 0;
   bool _isAcceptingWebOrders = true;
   bool _isToggling = false;
+  // Incremented every time an order is saved to local DB so that
+  // UnpaidOrdersScreen can react immediately (offline-first).
+  int _localOrdersVersion = 0;
 
   PosProvider(this._apiService);
 
@@ -40,6 +43,14 @@ class PosProvider extends ChangeNotifier {
   bool get isAcceptingWebOrders => _isAcceptingWebOrders;
   bool get showWebOrdersPanel => _isAcceptingWebOrders;
   bool get isToggling => _isToggling;
+  int get localOrdersVersion => _localOrdersVersion;
+
+  /// Called by CartPanel immediately after an order is saved to local DB.
+  /// Causes UnpaidOrdersScreen to refresh without waiting for the poll timer.
+  void notifyLocalOrderCreated() {
+    _localOrdersVersion++;
+    notifyListeners();
+  }
 
   /// Expose SocketService's connection status for UI indicators
   Stream<bool> get socketConnectionStatus => SocketService.connectionStatus;
@@ -66,24 +77,27 @@ class PosProvider extends ChangeNotifier {
       // Load areas from local DB first (offline-first)
       if (restaurantId != null && restaurantId.isNotEmpty) {
         final localAreas = await OfflineDatabaseService.getAreas(restaurantId);
-        _areas = localAreas.map((a) => Area.fromJson({
-          'id': a['id'],
-          'name': a['name'],
-          'nameAr': a['name_ar'],
-          'deliveryFee': a['delivery_fee'],
-          'minOrder': a['min_order'],
-          'estimatedTime': a['estimated_time'],
-          'isActive': a['is_active'] == 1,
-          'createdAt': DateTime.now().toIso8601String(),
-          'updatedAt': DateTime.now().toIso8601String(),
-        })).toList();
+        _areas = localAreas
+            .map(
+              (a) => Area.fromJson({
+                'id': a['id'],
+                'name': a['name'],
+                'nameAr': a['name_ar'],
+                'deliveryFee': a['delivery_fee'],
+                'minOrder': a['min_order'],
+                'estimatedTime': a['estimated_time'],
+                'isActive': a['is_active'] == 1,
+                'createdAt': DateTime.now().toIso8601String(),
+                'updatedAt': DateTime.now().toIso8601String(),
+              }),
+            )
+            .toList();
       } else {
         _areas = await PosLocalStorage.getAreas();
       }
 
-      if (_areas.isEmpty) {
-        await syncFromServer();
-      }
+      // Always try to refresh areas from server for latest data
+      await syncFromServer();
     } catch (e) {
       _error = e.toString();
     }
@@ -95,7 +109,9 @@ class PosProvider extends ChangeNotifier {
     try {
       final status = await _apiService.getWebOrdersStatus();
       _isAcceptingWebOrders = status.acceptingWebOrders;
-      print('📡 Web orders status loaded: ${_isAcceptingWebOrders ? "مفعل" : "متوقف"}');
+      print(
+        '📡 Web orders status loaded: ${_isAcceptingWebOrders ? "مفعل" : "متوقف"}',
+      );
     } catch (e) {
       print('Error loading web orders status: $e');
       _isAcceptingWebOrders = true;
@@ -120,7 +136,9 @@ class PosProvider extends ChangeNotifier {
 
       if (result.success) {
         _isAcceptingWebOrders = result.acceptingWebOrders;
-        print('✅ Web orders toggled to: ${result.acceptingWebOrders ? "مفعل" : "متوقف"}');
+        print(
+          '✅ Web orders toggled to: ${result.acceptingWebOrders ? "مفعل" : "متوقف"}',
+        );
         _isToggling = false;
         notifyListeners();
         return true;
@@ -129,7 +147,6 @@ class PosProvider extends ChangeNotifier {
       _isToggling = false;
       notifyListeners();
       return false;
-
     } catch (e) {
       print('Toggle web orders error: $e');
       _isToggling = false;
@@ -140,8 +157,11 @@ class PosProvider extends ChangeNotifier {
 
   Future<void> syncFromServer() async {
     try {
-      _areas = await _apiService.getAreas();
-      await PosLocalStorage.saveAreas(_areas);
+      final serverAreas = await _apiService.getAreas();
+      if (serverAreas.isNotEmpty) {
+        _areas = serverAreas;
+        await PosLocalStorage.saveAreas(_areas);
+      }
       _isOnline = true;
     } catch (e) {
       _isOnline = false;
@@ -160,6 +180,7 @@ class PosProvider extends ChangeNotifier {
         final isAccepting = data['acceptingWebOrders'] == true;
         updateWebOrdersStatus(isAccepting);
       });
+      SocketService.onAreasUpdated((_) => _handleAreasUpdated());
     }
 
     socketService.connect(
@@ -220,6 +241,25 @@ class PosProvider extends ChangeNotifier {
   void _handleWebOrderRejected(Map<String, dynamic> data) {
     _ordersProvider?.loadWebOrders();
     _ordersProvider?.loadOrders();
+    notifyListeners();
+  }
+
+  /// Called when socket receives areas:updated event — refresh from server
+  void _handleAreasUpdated() {
+    refreshAreas();
+  }
+
+  /// Force-fetch areas from server and update local state
+  Future<void> refreshAreas() async {
+    try {
+      final serverAreas = await _apiService.getAreas();
+      if (serverAreas.isNotEmpty) {
+        _areas = serverAreas;
+        await PosLocalStorage.saveAreas(_areas);
+      }
+    } catch (e) {
+      print('Error refreshing areas: $e');
+    }
     notifyListeners();
   }
 
