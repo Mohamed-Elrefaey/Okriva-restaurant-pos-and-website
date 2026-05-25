@@ -34,7 +34,7 @@ packages:
     source: hosted
     version: "2.2.9"
   bcrypt:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: bcrypt
       sha256: "6073a700cbbc59f1d4ab27cd532755e3de5e676c4941f535f351374df849270b"
