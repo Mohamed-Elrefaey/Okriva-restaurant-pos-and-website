@@ -93,7 +93,7 @@ class SecureCredentialsStore {
         final hash = e['pinHash'] as String? ?? '';
         if (hash.isEmpty) continue;
 
-        final match = await compute(_checkPin, _PinCheck(pin: pin, hash: hash));
+        final match = await compute(_checkPin, [pin, hash]);
         if (match) {
           return OfflineCredential(
             userId:        e['userId']        as String? ?? '',
@@ -137,8 +137,8 @@ class SecureCredentialsStore {
   static String _hashPin(String pin) =>
       BCrypt.hashpw(pin, BCrypt.gensalt());
 
-  static bool _checkPin(_PinCheck args) =>
-      BCrypt.checkpw(args.pin, args.hash);
+  static bool _checkPin(List<String> args) =>
+      BCrypt.checkpw(args[0], args[1]);
 }
 
 // ─── Value objects ────────────────────────────────────────────────────────────
@@ -161,8 +161,3 @@ class OfflineCredential {
   });
 }
 
-class _PinCheck {
-  final String pin;
-  final String hash;
-  const _PinCheck({required this.pin, required this.hash});
-}
