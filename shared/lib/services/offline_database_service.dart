@@ -987,6 +987,31 @@ class OfflineDatabaseService {
     } catch (_) {}
   }
 
+  /// After a full server sync, soft-deletes local orders that no longer exist
+  /// on the server. Guards against destroying offline-created orders that are
+  /// still pending INSERT in the sync queue.
+  static Future<void> purgeStaleServerOrders(
+      String restaurantId, Set<String> serverIds) async {
+    if (serverIds.isEmpty) return;
+    final db = await database;
+    final placeholders = serverIds.map((_) => '?').join(',');
+    await db.rawUpdate('''
+      UPDATE "order"
+      SET deleted = 1, last_modified = ?
+      WHERE restaurant_id = ?
+        AND (deleted IS NULL OR deleted = 0)
+        AND id NOT IN ($placeholders)
+        AND id NOT IN (
+          SELECT local_id FROM sync_queue
+          WHERE entity = 'orders' AND sync_action = 'INSERT' AND is_synced = 0
+        )
+    ''', [
+      DateTime.now().millisecondsSinceEpoch,
+      restaurantId,
+      ...serverIds,
+    ]);
+  }
+
   static Future<void> updateOrderStatus(String orderId, String status) async {
     final db = await database;
     await db.update('order', {

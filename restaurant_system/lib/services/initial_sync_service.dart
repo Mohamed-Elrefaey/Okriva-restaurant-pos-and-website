@@ -67,7 +67,9 @@ class InitialSyncService {
       for (final order in orders) {
         await OfflineDatabaseService.saveOrder(order.toJson());
       }
-      if (orders.isNotEmpty) SyncService.notifyOrdersChanged();
+      final serverIds = orders.map((o) => o.id).toSet();
+      await OfflineDatabaseService.purgeStaleServerOrders(restaurantId, serverIds);
+      SyncService.notifyOrdersChanged();
 
       await OfflineDatabaseService.updateLastSync('full_sync');
 
