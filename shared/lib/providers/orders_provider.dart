@@ -51,13 +51,15 @@ class OrdersProvider extends ChangeNotifier {
           _orders = await _apiService.getOrders(status: status);
         }
 
-        // Background sync: merge server orders into local DB, then re-read
-        // local DB so unsynced offline orders are preserved in the list.
+        // Background sync: merge server orders into local DB, purge stale
+        // server rows, then re-read so unsynced offline orders are preserved.
         try {
           final serverOrders = await _apiService.getOrders(status: status);
           for (final order in serverOrders) {
             await OfflineDatabaseService.saveOrder(order.toJson());
           }
+          final serverIds = serverOrders.map((o) => o.id).toSet();
+          await OfflineDatabaseService.purgeStaleServerOrders(rid, serverIds);
           final merged = await OfflineDatabaseService.getAllOrders(rid, status: status);
           _orders = merged.map((o) => Order.fromJson(o)).toList();
         } catch (_) {}
