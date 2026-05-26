@@ -168,6 +168,11 @@ class PosProvider extends ChangeNotifier {
   }
 
   void connectSocket(String restaurantId) {
+    // Guard: skip if we're already connecting/connected to this restaurant.
+    // Without this, repeated calls before the socket finishes connecting
+    // accumulate callbacks (onConnect, onNewOrder, …) and fire them N times.
+    if (SocketService.currentRestaurantId == restaurantId) return;
+
     final token = _apiService.token ?? '';
     if (token.isEmpty) return;
 

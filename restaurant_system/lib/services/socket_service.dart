@@ -483,6 +483,9 @@ class SocketService {
     _socket?.dispose();
     _socket = null;
     _isConnected = false;
+    _currentRestaurantId = null;
+    _currentToken = null;
+    _currentType = null;
     _newOrderCallbacks.clear();
     _orderStatusCallbacks.clear();
     _webOrdersStatusCallbacks.clear();
