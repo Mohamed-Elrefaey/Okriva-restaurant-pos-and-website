@@ -15,8 +15,6 @@ import 'package:quickserve_shared/providers/customers_provider.dart';
 import 'package:quickserve_shared/providers/settings_provider.dart';
 import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/providers/global_extras_provider.dart';
-import 'package:quickserve_shared/widgets/login_screen.dart';
-
 import 'config/app_config.dart';
 import 'screens/setup/restaurant_selection_screen.dart';
 import 'screens/setup/pin_login_screen.dart';
@@ -436,18 +434,21 @@ class _AdminLayoutState extends State<AdminLayout> {
             onPressed: () async {
               final navigator = Navigator.of(context);
               final authProvider = context.read<AuthProvider>();
+              SyncService.stop();
+              BackgroundSyncService.stop();
               await LocalAuthService.logout();
               await authProvider.logout();
+              final prefs = await SharedPreferences.getInstance();
+              final restaurantName = prefs.getString(StorageKeys.restaurantName) ?? '';
+              final branchName     = prefs.getString(StorageKeys.branchName)     ?? '';
               navigator.pushAndRemoveUntil(
                 MaterialPageRoute(
-                  builder: (_) => LoginScreen(
-                    adminDestination: const AdminLayout(),
-                    cashierDestination: const PosLayout(),
-                    localLoginCallback: (pin, slug) =>
-                        LocalAuthService.login(pin, slug),
+                  builder: (_) => PinLoginScreen(
+                    restaurantName: restaurantName,
+                    branchName:     branchName,
                   ),
                 ),
-                (route) => false,
+                (_) => false,
               );
             },
           ),
@@ -822,18 +823,21 @@ class _PosLayoutState extends State<PosLayout> {
             onPressed: () async {
               final navigator = Navigator.of(context);
               final authProvider = context.read<AuthProvider>();
+              SyncService.stop();
+              BackgroundSyncService.stop();
               await LocalAuthService.logout();
               await authProvider.logout();
+              final prefs = await SharedPreferences.getInstance();
+              final restaurantName = prefs.getString(StorageKeys.restaurantName) ?? '';
+              final branchName     = prefs.getString(StorageKeys.branchName)     ?? '';
               navigator.pushAndRemoveUntil(
                 MaterialPageRoute(
-                  builder: (_) => LoginScreen(
-                    adminDestination: const AdminLayout(),
-                    cashierDestination: const PosLayout(),
-                    localLoginCallback: (pin, slug) =>
-                        LocalAuthService.login(pin, slug),
+                  builder: (_) => PinLoginScreen(
+                    restaurantName: restaurantName,
+                    branchName:     branchName,
                   ),
                 ),
-                (route) => false,
+                (_) => false,
               );
             },
           ),

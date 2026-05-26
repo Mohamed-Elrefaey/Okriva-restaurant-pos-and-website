@@ -38,7 +38,11 @@ void main() {
           ChangeNotifierProvider(create: (_) => PosProvider(apiService)),
           ChangeNotifierProvider(create: (_) => SessionProvider(apiService)),
         ],
-        child: const QuickServeApp(),
+        child: const QuickServeApp(
+          setupDone:      false,
+          restaurantName: '',
+          branchName:     '',
+        ),
       ),
     );
     expect(find.text('QuickServe'), findsOneWidget);
