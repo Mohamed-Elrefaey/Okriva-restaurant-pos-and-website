@@ -145,6 +145,25 @@ class PosProvider extends ChangeNotifier {
   Future<bool> toggleWebOrders(bool newValue) async {
     if (_isToggling) return false;
 
+    // Optimistic update — instant UI feedback regardless of connectivity
+    _isAcceptingWebOrders = newValue;
+    notifyListeners();
+
+    // Persist locally immediately so the value survives if the server call fails
+    Future<void> persistLocally(bool value) async {
+      try {
+        final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+        if (slug != null) await OfflineDatabaseService.updateWebOrdersStatus(slug, value);
+      } catch (_) {}
+    }
+    await persistLocally(newValue);
+
+    // Offline session: no token — local update is the only action
+    if (_apiService.token == null) {
+      print('⚠️ Web orders toggle saved locally — server offline');
+      return true;
+    }
+
     _isToggling = true;
     notifyListeners();
 
@@ -153,19 +172,24 @@ class PosProvider extends ChangeNotifier {
 
       if (result.success) {
         _isAcceptingWebOrders = result.acceptingWebOrders;
-        print(
-          '✅ Web orders toggled to: ${result.acceptingWebOrders ? "مفعل" : "متوقف"}',
-        );
+        await persistLocally(result.acceptingWebOrders);
+        print('✅ Web orders toggled to: ${result.acceptingWebOrders ? "مفعل" : "متوقف"}');
         _isToggling = false;
         notifyListeners();
         return true;
       }
 
+      // Server rejected the change — rollback
+      _isAcceptingWebOrders = !newValue;
+      await persistLocally(!newValue);
       _isToggling = false;
       notifyListeners();
       return false;
     } catch (e) {
       print('Toggle web orders error: $e');
+      // Network error — rollback optimistic update
+      _isAcceptingWebOrders = !newValue;
+      await persistLocally(!newValue);
       _isToggling = false;
       notifyListeners();
       return false;
