@@ -733,7 +733,7 @@ class _PosLayoutState extends State<PosLayout> {
                 ),
               ),
               Switch(
-                value: pos.isAcceptingWebOrders,
+                value: pos.socketConnected && pos.isAcceptingWebOrders,
                 onChanged: (pos.isToggling || !pos.socketConnected)
                     ? null
                     : (v) => pos.toggleWebOrders(v),
