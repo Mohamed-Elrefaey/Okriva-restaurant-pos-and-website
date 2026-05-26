@@ -106,6 +106,13 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
     if (!_isMounted) return;
     try {
       final api = context.read<RestaurantApiService>();
+      // Skip entirely when offline — no token means no valid session.
+      // _ensureToken only logs a warning, so we guard here to avoid
+      // SocketException spam every 3 seconds.
+      if (api.token == null) {
+        if (_isMounted) setState(() => _isLoading = false);
+        return;
+      }
       final orders = await api.getPendingWebOrders();
       if (_isMounted) {
         setState(() {
@@ -114,10 +121,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         });
       }
     } catch (e) {
-      print('Error loading web orders: $e');
-      if (_isMounted) {
-        setState(() => _isLoading = false);
-      }
+      if (_isMounted) setState(() => _isLoading = false);
     }
   }
 
