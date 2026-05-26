@@ -17,6 +17,10 @@ import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/providers/global_extras_provider.dart';
 import 'package:quickserve_shared/widgets/login_screen.dart';
 
+import 'config/app_config.dart';
+import 'screens/setup/restaurant_selection_screen.dart';
+import 'screens/setup/pin_login_screen.dart';
+
 import 'providers/pos_provider.dart';
 import 'providers/branch_provider.dart';
 import 'providers/connection_provider.dart';
@@ -87,11 +91,30 @@ void main() async {
     SyncService.startPeriodicSync(restaurantSlug: syncSlug);
   }
 
-  runApp(const QuickServeApp());
+  // Resolve first-launch vs returning-user routing before runApp so _buildHome
+  // can be synchronous (no FutureBuilder required on the hot path).
+  final setupDone      = prefs.getBool(StorageKeys.setupComplete) ?? false;
+  final restaurantName = setupDone ? (prefs.getString(StorageKeys.restaurantName) ?? '') : '';
+  final branchName     = setupDone ? (prefs.getString(StorageKeys.branchName) ?? '') : '';
+
+  runApp(QuickServeApp(
+    setupDone:      setupDone,
+    restaurantName: restaurantName,
+    branchName:     branchName,
+  ));
 }
 
 class QuickServeApp extends StatefulWidget {
-  const QuickServeApp({super.key});
+  final bool   setupDone;
+  final String restaurantName;
+  final String branchName;
+
+  const QuickServeApp({
+    super.key,
+    required this.setupDone,
+    required this.restaurantName,
+    required this.branchName,
+  });
 
   @override
   State<QuickServeApp> createState() => _QuickServeAppState();
@@ -99,9 +122,6 @@ class QuickServeApp extends StatefulWidget {
 
 class _QuickServeAppState extends State<QuickServeApp> {
   final _apiService = _sharedApiService;
-
-  Future<bool> _localLogin(String pin, String restaurantSlug) =>
-      LocalAuthService.login(pin, restaurantSlug);
 
   static bool _isAdminRole(AuthProvider auth) {
     final role = auth.currentUser?.role.toUpperCase() ?? '';
@@ -157,30 +177,33 @@ darkTheme: _isAdminRole(auth) ? AdminTheme.getDarkTheme() : PosTheme.getDarkThem
   }
 
   Widget _buildHome(AuthProvider auth) {
+    // ── Already authenticated (token or local session restored on startup) ──
     if (auth.currentUser != null) {
-      final role = auth.currentUser!.role.toUpperCase();
+      final role    = auth.currentUser!.role.toUpperCase();
       final isAdmin = role == 'ADMIN' || role == 'MANAGER';
       final branchId = auth.currentUser!.branchId ?? auth.currentUser!.restaurantId ?? '';
-      BranchSyncService.configure(
-        isMainBranch: isAdmin,
-        branchId: branchId,
-      );
-      if (isAdmin) return const AdminLayout();
-      return const PosLayout();
+      BranchSyncService.configure(isMainBranch: isAdmin, branchId: branchId);
+      return isAdmin ? const AdminLayout() : const PosLayout();
     }
     if (LocalAuthService.isLoggedIn) return const PosLayout();
-    return LoginScreen(
-      adminDestination: const AdminLayout(),
+
+    // ── First launch: run Phase 1 → 2 → 3 setup ──────────────────────────
+    if (!widget.setupDone) return const RestaurantSelectionScreen();
+
+    // ── Returning user: go straight to Phase 3 (PIN) ─────────────────────
+    return PinLoginScreen(
+      restaurantName:    widget.restaurantName,
+      branchName:        widget.branchName,
+      onLoginSuccess:    _onLoginSuccess,
+      adminDestination:  const AdminLayout(),
       cashierDestination: const PosLayout(),
-      localLoginCallback: _localLogin,
-      onLoginSuccess: _onLoginSuccess,
     );
   }
 
   void _onLoginSuccess() {
     // Seed restaurant + full catalog to local SQLite so offline auth and
     // BackgroundSyncService work on the next app launch without a server.
-    final slug = UrlHelper.getRestaurantSlug();
+    final slug  = UrlHelper.getRestaurantSlug();
     final token = _apiService.token ?? '';
     if (slug.isNotEmpty && token.isNotEmpty) {
       unawaited(InitialSyncService.syncAllData(slug, token));
