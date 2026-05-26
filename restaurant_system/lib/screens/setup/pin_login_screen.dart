@@ -6,8 +6,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
 
 import '../../config/app_config.dart';
+import '../../services/background_sync_service.dart';
 import '../../services/local_auth_service.dart';
 import '../../services/local_database.dart';
+import '../../services/sync_service.dart';
 import 'developer_password_screen.dart';
 import 'restaurant_selection_screen.dart';
 
@@ -136,6 +138,9 @@ class _PinLoginScreenState extends State<PinLoginScreen>
         if (ok && auth.currentUser != null) {
           // Immediately persist restaurant so offline login works next time
           await _cacheForOffline(auth, loginSlug, prefs);
+          // Restart background sync timers (they were stopped on the previous logout)
+          SyncService.startPeriodicSync();
+          BackgroundSyncService.startPeriodicSync();
           widget.onLoginSuccess?.call();
           _routeByRole(auth.currentUser!.role);
           return;
