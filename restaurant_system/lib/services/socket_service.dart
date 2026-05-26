@@ -99,12 +99,11 @@ class SocketService {
     });
 
     _socket?.onReconnect((attempt) {
+      // socket.io also fires 'connect' on reconnect — callbacks are handled
+      // there. Only update state here to avoid double-firing everything.
       _isConnected = true;
       _connectionController.add(true);
-      print('✅ Socket reconnected successfully! (attempt $attempt)');
-      _registerServerListeners();
-      for (var cb in _permanentConnectCallbacks) { _safeInvoke(cb, label: 'onReconnectPermanent'); }
-      for (var cb in _connectCallbacks) { _safeInvoke(cb, label: 'onReconnect'); }
+      print('✅ Socket reconnected (attempt $attempt)');
     });
 
     _socket?.onReconnectAttempt((_) {
