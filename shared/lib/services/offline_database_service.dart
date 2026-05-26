@@ -1092,4 +1092,18 @@ class OfflineDatabaseService {
     if (result.isEmpty) return null;
     return result.first['value'] as String?;
   }
+
+  // ============ WEB ORDERS STATUS ==========
+
+  /// Persist the accepting_web_orders flag locally so the POS can show
+  /// the correct toggle state even when the server is offline.
+  static Future<void> updateWebOrdersStatus(String slug, bool accepting) async {
+    final db = await database;
+    await db.update(
+      'restaurant',
+      {'accepting_web_orders': accepting ? 1 : 0},
+      where: 'slug = ?',
+      whereArgs: [slug],
+    );
+  }
 }

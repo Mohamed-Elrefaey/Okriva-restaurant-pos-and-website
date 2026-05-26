@@ -103,15 +103,31 @@ class PosProvider extends ChangeNotifier {
   }
 
   Future<void> loadWebOrdersStatus() async {
+    // Local-first: read cached value from SQLite before any network call
+    try {
+      final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+      if (slug != null) {
+        final row = await OfflineDatabaseService.getRestaurant(slug);
+        if (row != null) {
+          _isAcceptingWebOrders = row['accepting_web_orders'] == 1;
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+
+    // Background refresh — skip when no token (offline session)
+    if (_apiService.token == null) return;
     try {
       final status = await _apiService.getWebOrdersStatus();
       _isAcceptingWebOrders = status.acceptingWebOrders;
-      print(
-        '📡 Web orders status loaded: ${_isAcceptingWebOrders ? "مفعل" : "متوقف"}',
-      );
+      print('📡 Web orders status loaded: ${_isAcceptingWebOrders ? "مفعل" : "متوقف"}');
+      // Persist server value back to local DB
+      final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+      if (slug != null) {
+        await OfflineDatabaseService.updateWebOrdersStatus(slug, _isAcceptingWebOrders);
+      }
     } catch (e) {
       print('Error loading web orders status: $e');
-      _isAcceptingWebOrders = true;
     }
     notifyListeners();
   }
@@ -120,6 +136,10 @@ class PosProvider extends ChangeNotifier {
     _isAcceptingWebOrders = accepting;
     notifyListeners();
     print('📡 Web orders status updated: ${accepting ? "مفعل" : "متوقف"}');
+    // Persist so the value survives a server restart
+    OfflineDatabaseService.getPreference('last_restaurant_slug').then((slug) {
+      if (slug != null) OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
+    }).catchError((_) {});
   }
 
   Future<bool> toggleWebOrders(bool newValue) async {
