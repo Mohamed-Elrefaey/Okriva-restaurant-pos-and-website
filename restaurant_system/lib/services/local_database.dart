@@ -116,6 +116,60 @@ class LocalDatabase {
     // Add missing columns to the shared "user" table (safe no-ops if already present)
     try { await db.execute('ALTER TABLE "user" ADD COLUMN branch_id TEXT'); } catch (_) {}
     try { await db.execute('ALTER TABLE "user" ADD COLUMN phone TEXT'); } catch (_) {}
+
+    // Branch table for offline device setup (Phase 1 of 3-phase login flow)
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS branch (
+        id            TEXT PRIMARY KEY,
+        restaurant_id TEXT,
+        name          TEXT,
+        name_ar       TEXT,
+        slug          TEXT,
+        is_main       INTEGER DEFAULT 0,
+        is_active     INTEGER DEFAULT 1
+      )
+    ''');
+  }
+
+  // ─── Restaurant / Branch upserts ──────────────────────────
+
+  /// Upserts a restaurant row using its slug as the lookup key.
+  /// Uses ConflictAlgorithm.replace so repeat calls (e.g. each online login)
+  /// update the row rather than failing.
+  static Future<void> upsertRestaurant(Map<String, dynamic> data) async {
+    await OfflineDatabaseService.syncRestaurant({
+      'id':                  data['id']                ?? '',
+      'slug':                data['slug']               ?? '',
+      'name':                data['name']               ?? '',
+      'nameAr':              data['nameAr']             ?? '',
+      'isActive':            data['isActive']           ?? true,
+      'acceptingWebOrders':  data['acceptingWebOrders'] ?? true,
+      'currentSerialNumber': data['currentSerialNumber'] ?? 0,
+    });
+  }
+
+  /// Upserts a branch row.
+  static Future<void> upsertBranch(Map<String, dynamic> data) async {
+    final db = await _db;
+    await db.insert('branch', data, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// Upserts a single user into the shared "user" table.
+  /// Only persists the PIN when the server returns a non-empty value.
+  static Future<void> upsertUser(Map<String, dynamic> data) async {
+    final db = await _db;
+    final pin = (data['pin'] as String? ?? '').trim();
+    await db.insert('"user"', {
+      'id':            data['id']           ?? '',
+      'restaurant_id': data['restaurantId'] ?? '',
+      'name':          data['name']         ?? '',
+      'username':      data['username']     ?? '',
+      if (pin.isNotEmpty) 'pin': pin,
+      'role':          data['role']         ?? '',
+      'is_active':     (data['isActive'] == true) ? 1 : 0,
+      'branch_id':     data['branchId'],
+      'phone':         data['phone']        ?? '',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   // ─── Offline Order Numbers ─────────────────────────────────
