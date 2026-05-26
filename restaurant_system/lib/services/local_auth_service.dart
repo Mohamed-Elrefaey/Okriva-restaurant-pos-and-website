@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quickserve_shared/models/user_model.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 
+import 'secure_credentials_store.dart';
+
 /// Offline-first, PIN-based authentication for cashier logins.
 ///
 /// Persists the session in [SharedPreferences] so the cashier is still logged
@@ -105,6 +107,28 @@ class LocalAuthService {
     await _persistSession();
     debugPrint('Local login successful: ${_currentUser!.name}');
     return true;
+  }
+
+  // ─── Set from SecureStorage credential (offline admin/cashier) ────────────
+
+  /// Called when [SecureCredentialsStore.verifyPin] succeeds so the rest of
+  /// the app can read the current user without querying the network.
+  static Future<void> setFromSecureCredential(OfflineCredential cred) async {
+    _currentRestaurantId   = cred.restaurantId;
+    _currentRestaurantSlug = cred.restaurantSlug;
+    _currentUser = User(
+      id:           cred.userId,
+      name:         cred.name,
+      username:     cred.username,
+      pin:          '',
+      role:         cred.role,
+      phone:        '',
+      restaurantId: cred.restaurantId,
+      isActive:     true,
+      createdAt:    DateTime.now(),
+    );
+    await _persistSession();
+    debugPrint('Local auth set from secure credential: ${cred.name} (${cred.role})');
   }
 
   // ─── Logout ────────────────────────────────────────────────

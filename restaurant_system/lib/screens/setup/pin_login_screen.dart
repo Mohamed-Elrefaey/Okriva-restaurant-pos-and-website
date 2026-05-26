@@ -9,6 +9,7 @@ import '../../config/app_config.dart';
 import '../../services/background_sync_service.dart';
 import '../../services/local_auth_service.dart';
 import '../../services/local_database.dart';
+import '../../services/secure_credentials_store.dart';
 import '../../services/sync_service.dart';
 import 'developer_password_screen.dart';
 import 'restaurant_selection_screen.dart';
@@ -137,7 +138,7 @@ class _PinLoginScreenState extends State<PinLoginScreen>
 
         if (ok && auth.currentUser != null) {
           // Immediately persist restaurant so offline login works next time
-          await _cacheForOffline(auth, loginSlug, prefs);
+          await _cacheForOffline(auth, loginSlug, pin, prefs);
           // Restart background sync timers (they were stopped on the previous logout)
           SyncService.startPeriodicSync();
           BackgroundSyncService.startPeriodicSync();
@@ -159,18 +160,29 @@ class _PinLoginScreenState extends State<PinLoginScreen>
     }
 
     // ── Offline path ─────────────────────────────────────────────────────────
-    // Delegates to LocalAuthService which queries the local SQLite "user" table.
-    // Admin offline login is not supported here — requires a prior successful
-    // online session and the SecureStorage credential cache feature.
+    // 1. Try SecureStorage first — supports any role, survives logout.
+    final cred = await SecureCredentialsStore.verifyPin(
+      pin: pin,
+      restaurantSlug: loginSlug,
+    );
+    if (!mounted) return;
+
+    if (cred != null) {
+      await LocalAuthService.setFromSecureCredential(cred);
+      if (!mounted) return;
+      _routeByRole(cred.role);
+      return;
+    }
+
+    // 2. Fall back to SQLite (cashier only — PIN hash seeded by InitialSyncService).
     final offlineOk = await LocalAuthService.login(pin, loginSlug);
     if (!mounted) return;
 
     if (!offlineOk) {
-      final msg = LocalAuthService.currentUser == null
-          ? 'لا توجد بيانات محلية لهذا الفرع.\n'
-            'سجّل دخولك مرة واحدة عبر الإنترنت أولاً.'
-          : 'رقم سري غير صحيح.';
-      _showError(msg);
+      _showError(
+        'لا توجد بيانات محلية لهذا الفرع.\n'
+        'سجّل دخولك مرة واحدة عبر الإنترنت أولاً.',
+      );
       setState(() => _isLoading = false);
       return;
     }
@@ -181,14 +193,15 @@ class _PinLoginScreenState extends State<PinLoginScreen>
   Future<void> _cacheForOffline(
     AuthProvider auth,
     String loginSlug,
+    String pin,
     SharedPreferences prefs,
   ) async {
     try {
       final user = auth.currentUser!;
-      // Upsert the restaurant record using the login slug so LocalAuthService
-      // can find it by slug on the next offline login attempt.
+
+      // 1. Persist restaurant to SQLite so LocalAuthService can find it.
       await LocalDatabase.upsertRestaurant({
-        'id':   user.restaurantId, // branchId in backward-compat mapping
+        'id':   user.restaurantId,
         'slug': loginSlug,
         'name': widget.branchName.isNotEmpty
             ? widget.branchName
@@ -199,10 +212,19 @@ class _PinLoginScreenState extends State<PinLoginScreen>
         'currentSerialNumber': 0,
       });
 
-      // Upsert the user record. The server currently omits the PIN from the
-      // login response, so offline PIN verification relies on InitialSyncService
-      // having already seeded the "user" table with hashed PINs.
       await LocalDatabase.upsertUser(user.toJson());
+
+      // 2. Persist hashed PIN to SecureStorage — survives logout, works for
+      //    any role, expires after 15 days.
+      await SecureCredentialsStore.saveCredential(
+        userId:        user.id,
+        name:          user.name,
+        username:      user.username,
+        role:          user.role,
+        restaurantId:  user.restaurantId,
+        restaurantSlug: loginSlug,
+        pin:           pin,
+      );
     } catch (_) {
       // Best-effort — don't block the login flow
     }
