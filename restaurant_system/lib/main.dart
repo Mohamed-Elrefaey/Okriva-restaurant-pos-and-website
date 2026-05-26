@@ -722,16 +722,19 @@ class _PosLayoutState extends State<PosLayout> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                pos.isAcceptingWebOrders ? 'مفعلة' : 'متوقفة',
+                !pos.isOnline
+                    ? 'السيرفر غير متصل'
+                    : (pos.isAcceptingWebOrders ? 'مفعلة' : 'متوقفة'),
                 style: TextStyle(
                   fontSize: 11,
-                  color:
-                      pos.isAcceptingWebOrders ? Colors.green : Colors.red,
+                  color: !pos.isOnline
+                      ? Colors.grey
+                      : (pos.isAcceptingWebOrders ? Colors.green : Colors.red),
                 ),
               ),
               Switch(
                 value: pos.isAcceptingWebOrders,
-                onChanged: pos.isToggling
+                onChanged: (pos.isToggling || !pos.isOnline)
                     ? null
                     : (v) => pos.toggleWebOrders(v),
                 activeColor: Colors.green,
