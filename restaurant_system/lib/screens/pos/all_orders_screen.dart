@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/order_model.dart';
@@ -7,6 +8,7 @@ import 'package:restaurant_system/services/local_auth_service.dart';
 import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/sync_service.dart';
 import 'package:restaurant_system/widgets/pos/edit_order_dialog.dart';
 
 class AllOrdersScreen extends StatefulWidget {
@@ -27,15 +29,22 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _showOnlyLast24Hours = true;
+  StreamSubscription<void>? _syncSub;
 
   @override
   void initState() {
     super.initState();
     _loadOrders();
+    // Reload when initial sync or web orders arrive so the screen doesn't stay
+    // empty after login (InitialSyncService runs unawaited in the background).
+    _syncSub = SyncService.ordersChangedStream.listen((_) {
+      if (mounted) _loadOrders();
+    });
   }
 
   @override
   void dispose() {
+    _syncSub?.cancel();
     _searchController.dispose();
     super.dispose();
   }

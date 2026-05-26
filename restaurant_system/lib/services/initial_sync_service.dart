@@ -1,5 +1,6 @@
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'restaurant_api_service.dart';
+import 'sync_service.dart';
 
 class InitialSyncService {
   static bool _isSyncing = false;
@@ -66,6 +67,7 @@ class InitialSyncService {
       for (final order in orders) {
         await OfflineDatabaseService.saveOrder(order.toJson());
       }
+      if (orders.isNotEmpty) SyncService.notifyOrdersChanged();
 
       await OfflineDatabaseService.updateLastSync('full_sync');
 

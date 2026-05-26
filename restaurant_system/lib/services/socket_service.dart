@@ -61,7 +61,7 @@ class SocketService {
 
     _socket = io.io(ApiConstants.socketUrl, <String, dynamic>{
       'transports': ['websocket'],
-      'autoConnect': true,
+      'autoConnect': false,
       'reconnection': true,
       'reconnectionAttempts': 999,
       'reconnectionDelay': 1000,

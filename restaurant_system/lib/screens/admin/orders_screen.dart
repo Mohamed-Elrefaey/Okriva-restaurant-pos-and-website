@@ -8,6 +8,7 @@ import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/utils/formatters.dart';
 import 'package:restaurant_system/providers/pos_provider.dart';
+import 'package:restaurant_system/services/socket_service.dart';
 import 'package:restaurant_system/providers/branch_provider.dart';
 import 'package:restaurant_system/widgets/branch_tab_wrapper.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
@@ -79,14 +80,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   void _setupSocketListeners() {
     try {
-      final posProvider = context.read<PosProvider>();
-      posProvider.socketService.on('order:status_updated', (data) {
+      SocketService.on('order:status_updated', (data) {
         _loadOrders();
       });
-      posProvider.socketService.on('order:cash_collected', (data) {
+      SocketService.on('order:cash_collected', (data) {
         _loadOrders();
       });
-      posProvider.socketService.on('order:paid', (_) {
+      SocketService.on('order:paid', (_) {
         _loadOrders();
       });
     } catch (_) {}

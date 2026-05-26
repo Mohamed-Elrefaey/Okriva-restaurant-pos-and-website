@@ -5,6 +5,7 @@ import 'package:quickserve_shared/providers/customers_provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/utils/formatters.dart';
 import 'package:restaurant_system/providers/pos_provider.dart';
+import 'package:restaurant_system/services/socket_service.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import 'package:restaurant_system/services/local_database.dart';
@@ -65,14 +66,13 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   void _setupSocketListeners() {
     try {
-      final posProvider = context.read<PosProvider>();
-      posProvider.socketService.on('customer:new', (_) {
+      SocketService.on('customer:new', (_) {
         if (mounted) _loadCustomers();
       });
-      posProvider.socketService.on('customer:updated', (_) {
+      SocketService.on('customer:updated', (_) {
         if (mounted) _loadCustomers();
       });
-      posProvider.socketService.on('order:new', (_) {
+      SocketService.on('order:new', (_) {
         if (mounted) _loadCustomers();
       });
     } catch (_) {}

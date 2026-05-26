@@ -1,19 +1,16 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:uuid/uuid.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/providers/orders_provider.dart';
 import 'package:quickserve_shared/models/area_model.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import '../services/pos_local_storage.dart';
-import '../services/pos_socket_service.dart';
 import '../services/restaurant_api_service.dart';
 import '../services/socket_service.dart';
+import '../services/sync_service.dart';
 
 class PosProvider extends ChangeNotifier {
   final RestaurantApiService _apiService;
-  final PosSocketService socketService = PosSocketService();
-  final Uuid _uuid = const Uuid();
 
   ProductsProvider? _productsProvider;
   OrdersProvider? _ordersProvider;
@@ -172,52 +169,28 @@ class PosProvider extends ChangeNotifier {
 
   void connectSocket(String restaurantId) {
     final token = _apiService.token ?? '';
-    if (token.isNotEmpty) {
-      SocketService.connect(restaurantId, token, type: 'pos');
-      SocketService.onNewOrder((data) => _handleWebOrderNew(data));
-      SocketService.onOrderStatus((data) => _handleOrderStatusUpdate(data));
-      SocketService.onWebOrdersStatus((data) {
-        final isAccepting = data['acceptingWebOrders'] == true;
-        updateWebOrdersStatus(isAccepting);
-      });
-      SocketService.onAreasUpdated((_) => _handleAreasUpdated());
-    }
+    if (token.isEmpty) return;
 
-    socketService.connect(
-      deviceId: _uuid.v4(),
-      restaurantId: restaurantId,
-      token: token,
-      onNewOrder: _handleNewOrder,
-      onOrderStatusUpdate: _handleOrderStatusUpdate,
-      onConnected: () {
-        _socketConnected = true;
-        _isOnline = true;
-        _ordersProvider?.loadWebOrders();
-        _ordersProvider?.loadOrders();
-        notifyListeners();
-      },
-      onDisconnected: () {
-        _socketConnected = false;
-        _isOnline = false;
-        notifyListeners();
-      },
-      onOrderPaid: _handleOrderPaid,
-      onWebOrderNew: _handleWebOrderNew,
-      onWebOrderAccepted: _handleWebOrderAccepted,
-      onWebOrderRejected: _handleWebOrderRejected,
-    );
-  }
-
-  void _handleOrderPaid(Map<String, dynamic> data) {
-    _ordersProvider?.loadOrders();
-    _ordersProvider?.loadWebOrders();
-    notifyListeners();
-  }
-
-  void _handleNewOrder(Map<String, dynamic> data) {
-    _ordersProvider?.loadWebOrders();
-    _ordersProvider?.loadOrders();
-    notifyListeners();
+    SocketService.connect(restaurantId, token, type: 'pos');
+    SocketService.onConnect(() {
+      _socketConnected = true;
+      _isOnline = true;
+      _ordersProvider?.loadWebOrders();
+      _ordersProvider?.loadOrders();
+      notifyListeners();
+    });
+    SocketService.onDisconnect(() {
+      _socketConnected = false;
+      _isOnline = false;
+      notifyListeners();
+    });
+    SocketService.onNewOrder((data) => _handleWebOrderNew(data));
+    SocketService.onOrderStatus((data) => _handleOrderStatusUpdate(data));
+    SocketService.onWebOrdersStatus((data) {
+      final isAccepting = data['acceptingWebOrders'] == true;
+      updateWebOrdersStatus(isAccepting);
+    });
+    SocketService.onAreasUpdated((_) => _handleAreasUpdated());
   }
 
   void _handleOrderStatusUpdate(Map<String, dynamic> data) {
@@ -229,18 +202,7 @@ class PosProvider extends ChangeNotifier {
   void _handleWebOrderNew(Map<String, dynamic> data) {
     _ordersProvider?.loadWebOrders();
     _ordersProvider?.loadOrders();
-    notifyListeners();
-  }
-
-  void _handleWebOrderAccepted(Map<String, dynamic> data) {
-    _ordersProvider?.loadWebOrders();
-    _ordersProvider?.loadOrders();
-    notifyListeners();
-  }
-
-  void _handleWebOrderRejected(Map<String, dynamic> data) {
-    _ordersProvider?.loadWebOrders();
-    _ordersProvider?.loadOrders();
+    SyncService.notifyOrdersChanged();
     notifyListeners();
   }
 
@@ -286,9 +248,4 @@ class PosProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  @override
-  void dispose() {
-    socketService.disconnect();
-    super.dispose();
-  }
 }

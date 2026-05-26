@@ -18,6 +18,17 @@ class SyncService {
   static const int _syncIntervalSeconds = 10;
   static const int _maxBackoffSeconds = 300;
 
+  static final StreamController<void> _ordersChangedController =
+      StreamController<void>.broadcast();
+
+  /// Fires whenever orders are added or updated in the local DB from a server
+  /// sync (initial sync or web-order push). Screens can listen to reload.
+  static Stream<void> get ordersChangedStream => _ordersChangedController.stream;
+
+  static void notifyOrdersChanged() {
+    if (!_ordersChangedController.isClosed) _ordersChangedController.add(null);
+  }
+
   // ─── Configuration ─────────────────────────────────────────
 
   static void configure({
@@ -336,7 +347,11 @@ class SyncService {
   static Future<void> _mergeDrivers(List<Map<String, dynamic>> serverDrivers) async {
     if (_api == null) return;
     for (final driver in serverDrivers) {
-      final restaurantId = driver['restaurantId'] as String? ?? '';
+      // Server returns branchId (not restaurantId) — branchId IS the restaurant_id
+      // column value in local SQLite (backward-compat mapping, branch.id = restaurantId).
+      final restaurantId = driver['branchId'] as String?
+          ?? driver['restaurantId'] as String?
+          ?? '';
       if (restaurantId.isEmpty) continue;
       try {
         await OfflineDatabaseService.saveDriver(driver, restaurantId);
