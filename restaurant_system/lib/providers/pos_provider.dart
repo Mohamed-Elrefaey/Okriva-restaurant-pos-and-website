@@ -39,7 +39,7 @@ class PosProvider extends ChangeNotifier {
   int get webOrdersBadge => _webOrdersBadge;
   int get unpaidOrdersBadge => _unpaidOrdersBadge;
   bool get isAcceptingWebOrders => _isAcceptingWebOrders;
-  bool get showWebOrdersPanel => _isAcceptingWebOrders;
+  bool get showWebOrdersPanel => _isServerReachable && _isAcceptingWebOrders;
   bool get isToggling => _isToggling;
   bool get isServerReachable => _isServerReachable;
   int get localOrdersVersion => _localOrdersVersion;
