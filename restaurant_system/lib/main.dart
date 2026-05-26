@@ -444,8 +444,10 @@ class _AdminLayoutState extends State<AdminLayout> {
               navigator.pushAndRemoveUntil(
                 MaterialPageRoute(
                   builder: (_) => PinLoginScreen(
-                    restaurantName: restaurantName,
-                    branchName:     branchName,
+                    restaurantName:    restaurantName,
+                    branchName:        branchName,
+                    adminDestination:  const AdminLayout(),
+                    cashierDestination: const PosLayout(),
                   ),
                 ),
                 (_) => false,
@@ -833,8 +835,10 @@ class _PosLayoutState extends State<PosLayout> {
               navigator.pushAndRemoveUntil(
                 MaterialPageRoute(
                   builder: (_) => PinLoginScreen(
-                    restaurantName: restaurantName,
-                    branchName:     branchName,
+                    restaurantName:    restaurantName,
+                    branchName:        branchName,
+                    adminDestination:  const AdminLayout(),
+                    cashierDestination: const PosLayout(),
                   ),
                 ),
                 (_) => false,
