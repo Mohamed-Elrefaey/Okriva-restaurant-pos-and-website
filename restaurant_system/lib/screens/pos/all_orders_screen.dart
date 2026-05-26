@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/order_model.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
+import 'package:restaurant_system/services/local_auth_service.dart';
+import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/widgets/pos/edit_order_dialog.dart';
@@ -39,8 +41,11 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
   }
 
   Future<void> _loadOrders() async {
-    final restaurantId = context.read<AuthProvider>().currentUser?.branchId ??
-        context.read<AuthProvider>().currentUser?.restaurantId ?? '';
+    final authUser = context.read<AuthProvider>().currentUser;
+    final restaurantId = authUser?.branchId
+        ?? authUser?.restaurantId
+        ?? LocalAuthService.currentUser?.restaurantId
+        ?? '';
 
     setState(() => _isLoading = true);
 
@@ -120,6 +125,74 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
       return false;
     }
     return true;
+  }
+
+  bool _canCancel(Order order) {
+    const nonCancellable = {
+      'COMPLETED',
+      'DELIVERY_WITH_DRIVER',
+      'DELIVERY_AWAITING_CASH',
+      'CANCELLED',
+      'REJECTED',
+    };
+    return !nonCancellable.contains(order.status);
+  }
+
+  Future<void> _cancelOrder(Order order) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('إلغاء الطلب'),
+          content: Text(
+            'هل أنت متأكد من إلغاء الطلب رقم #${order.orderNumber.split('-').last}؟\n'
+            'لا يمكن التراجع عن هذا الإجراء.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('تراجع'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('إلغاء الطلب',
+                  style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    // Capture services before any async gap.
+    final api = context.read<RestaurantApiService>();
+
+    try {
+      // 1. Update locally + enqueue for background sync.
+      final serverId =
+          await LocalDatabase.getServerIdForLocalId('orders', order.id);
+      await LocalDatabase.updateOrderStatusAndEnqueue(
+        order.id,
+        'CANCELLED',
+        serverId: serverId,
+      );
+
+      // 2. Attempt immediate server push (fire and forget — queue handles retry).
+      api.updateOrderStatus(serverId ?? order.id, 'CANCELLED')
+          .catchError((_) => null);
+
+      // 3. Refresh list.
+      if (mounted) _loadOrders();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('فشل إلغاء الطلب. حاول مرة أخرى.'),
+          backgroundColor: Colors.red,
+        ));
+      }
+    }
   }
 
   Future<void> _editOrder(Order order) async {
@@ -402,7 +475,7 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
             child: Text('الحالة', style: TextStyle(fontWeight: FontWeight.bold), textAlign: TextAlign.center),
           ),
           const SizedBox(
-            width: 110,
+            width: 140,
             child: Text('الإجراءات', style: TextStyle(fontWeight: FontWeight.bold), textAlign: TextAlign.center),
           ),
         ],
@@ -510,7 +583,7 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
                   ),
                 ),
                 SizedBox(
-                  width: 110,
+                  width: 140,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -533,6 +606,12 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
                         onPressed: () => _showPrintMenu(order),
                         tooltip: 'طباعة',
                       ),
+                      if (_canCancel(order))
+                        IconButton(
+                          icon: const Icon(Icons.cancel_outlined, size: 18, color: Colors.red),
+                          onPressed: () => _cancelOrder(order),
+                          tooltip: 'إلغاء الطلب',
+                        ),
                     ],
                   ),
                 ),

@@ -11,6 +11,7 @@ import 'package:restaurant_system/services/branch_sync_service.dart';
 import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/local_auth_service.dart';
 import 'package:restaurant_system/services/sync_service.dart';
 
 class CartPanel extends StatefulWidget {
@@ -148,9 +149,11 @@ class _CartPanelState extends State<CartPanel> {
       final auth = context.read<AuthProvider>();
       final cart = context.read<CartProvider>();
       final printService = context.read<PrintService>();
-      final userId = auth.currentUser?.id ?? '';
-      final restaurantId = auth.currentUser?.restaurantId ?? '';
-      final cashierName = auth.currentUser?.name;
+      // Fall back to LocalAuthService when offline (AuthProvider.currentUser is null)
+      final offlineUser   = LocalAuthService.currentUser;
+      final userId        = auth.currentUser?.id         ?? offlineUser?.id         ?? '';
+      final restaurantId  = auth.currentUser?.restaurantId ?? offlineUser?.restaurantId ?? '';
+      final cashierName   = auth.currentUser?.name       ?? offlineUser?.name;
 
       // التقاط بيانات العميل قبل مسح السلة
       final customerPhone = cart.customerPhone;

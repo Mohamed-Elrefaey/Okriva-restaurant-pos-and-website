@@ -10,6 +10,7 @@ import 'package:restaurant_system/providers/branch_provider.dart';
 import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/print_service.dart';
+import 'package:restaurant_system/services/local_auth_service.dart';
 import 'package:restaurant_system/services/socket_service.dart';
 
 class UnpaidOrdersScreen extends StatefulWidget {
@@ -178,6 +179,7 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
       // initialized yet on this particular session startup.
       final branchId = context.read<BranchProvider>().currentBranchId
           ?? context.read<AuthProvider>().currentUser?.restaurantId
+          ?? LocalAuthService.currentUser?.restaurantId
           ?? '';
       if (branchId.isEmpty) {
         if (mounted) setState(() => _isLoading = false);
@@ -358,79 +360,20 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
 
   Future<void> _assignDriverAndPrint(Order order) async {
     try {
-      // Capture services and branchId before any async gap
       final api = context.read<RestaurantApiService>();
       final printService = context.read<PrintService>();
       final branchId = context.read<BranchProvider>().currentBranchId
           ?? context.read<AuthProvider>().currentUser?.restaurantId
+          ?? LocalAuthService.currentUser?.restaurantId
           ?? '';
 
-      // Offline-first: try branch-scoped API (getBranchDrivers uses Dio and
-      // throws on network errors, so the catch block correctly activates for
-      // the local-DB fallback). The old getDrivers() used http and silently
-      // returned [] on any error, so the fallback never ran.
-      List<Driver> drivers = [];
-      try {
-        if (branchId.isNotEmpty) {
-          drivers = await api.getBranchDrivers(branchId, isActive: true);
-        }
-        // Cache fetched drivers locally so next offline access is fresh
-        if (drivers.isNotEmpty && branchId.isNotEmpty) {
-          OfflineDatabaseService.syncDrivers(
-            drivers.map((d) => d.toJson()).toList(),
-            branchId,
-          ).catchError((_) {});
-        }
-      } catch (_) {
-        // Network error or server unreachable — load from local SQLite
-        if (branchId.isNotEmpty) {
-          final rows = await OfflineDatabaseService.getDrivers(branchId);
-          drivers = rows.map((row) => Driver.fromJson({
-            'id': row['id'],
-            'restaurantId': row['restaurant_id'] ?? branchId,
-            'name': row['name'] ?? '',
-            'phone': row['phone'] ?? '',
-            'isActive': (row['is_active'] as int?) == 1,
-            'totalDeliveries': row['total_deliveries'] ?? 0,
-            'totalCollected': (row['total_collected'] as num?)?.toDouble() ?? 0.0,
-            'createdAt': DateTime.now().toIso8601String(),
-            'updatedAt': DateTime.now().toIso8601String(),
-          })).toList();
-        }
-      }
       if (!_isMounted) return;
 
       final driverId = await showDialog<String>(
         context: context,
-        builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: const Text('تعيين سواق'),
-            content: drivers.isEmpty
-                ? const Text('لا يوجد سواقين متاحين')
-                : SizedBox(
-                    width: double.maxFinite,
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: drivers.length,
-                      itemBuilder: (_, i) {
-                        final d = drivers[i];
-                        return ListTile(
-                          leading: const Icon(Icons.motorcycle),
-                          title: Text(d.name),
-                          subtitle: Text(d.phone),
-                          onTap: () => Navigator.pop(ctx, d.id),
-                        );
-                      },
-                    ),
-                  ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('إلغاء'),
-              ),
-            ],
-          ),
+        builder: (ctx) => _DriverSelectionDialog(
+          branchId: branchId,
+          api: api,
         ),
       );
       if (driverId == null) return;
@@ -1131,6 +1074,222 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ─── Driver selection dialog ───────────────────────────────────────────────────
+// Loads active drivers from GET /api/drivers (cashier-accessible, JWT-scoped).
+// Falls back to local SQLite when offline. Also allows adding a new driver
+// on-the-spot so the cashier doesn't need to leave to the Admin panel.
+
+class _DriverSelectionDialog extends StatefulWidget {
+  const _DriverSelectionDialog({required this.branchId, required this.api});
+  final String branchId;
+  final RestaurantApiService api;
+
+  @override
+  State<_DriverSelectionDialog> createState() => _DriverSelectionDialogState();
+}
+
+class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
+  List<Driver> _drivers = [];
+  bool _loading = true;
+  bool _showAddForm = false;
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  bool _saving = false;
+  final _formKey = GlobalKey<FormState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDrivers();
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadDrivers() async {
+    setState(() => _loading = true);
+
+    // Use GET /api/drivers — cashier-accessible, scoped to JWT branchId.
+    List<Driver> drivers = await widget.api.getDrivers(isActive: true);
+
+    // Offline fallback: getDrivers() eats errors and returns [] when server
+    // is unreachable. If online fetch returns empty, try local SQLite cache.
+    if (drivers.isEmpty && widget.branchId.isNotEmpty) {
+      final rows = await OfflineDatabaseService.getDrivers(widget.branchId);
+      drivers = rows.map((row) => Driver.fromJson({
+        'id': row['id'],
+        'restaurantId': row['restaurant_id'] ?? widget.branchId,
+        'name': row['name'] ?? '',
+        'phone': row['phone'] ?? '',
+        'isActive': (row['is_active'] as int?) == 1,
+        'totalDeliveries': row['total_deliveries'] ?? 0,
+        'totalCollected': (row['total_collected'] as num?)?.toDouble() ?? 0.0,
+        'createdAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toIso8601String(),
+      })).toList();
+    } else if (drivers.isNotEmpty && widget.branchId.isNotEmpty) {
+      // Warm the local cache so next offline session has fresh data.
+      OfflineDatabaseService.syncDrivers(
+        drivers.map((d) => d.toJson()).toList(),
+        widget.branchId,
+      ).catchError((_) {});
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _drivers = drivers;
+      _loading = false;
+    });
+  }
+
+  Future<void> _saveNewDriver() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      await widget.api.createDriver(
+        _nameCtrl.text.trim(),
+        _phoneCtrl.text.trim(),
+      );
+      _nameCtrl.clear();
+      _phoneCtrl.clear();
+      if (!mounted) return;
+      setState(() { _showAddForm = false; _saving = false; });
+      await _loadDrivers();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('فشل إضافة السواق: $e'),
+        backgroundColor: Colors.red,
+      ));
+      setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        title: Row(
+          children: [
+            const Text('تعيين سواق'),
+            const Spacer(),
+            TextButton.icon(
+              icon: Icon(_showAddForm ? Icons.close : Icons.add),
+              label: Text(_showAddForm ? 'إلغاء' : 'إضافة سواق'),
+              onPressed: () => setState(() {
+                _showAddForm = !_showAddForm;
+                if (!_showAddForm) {
+                  _nameCtrl.clear();
+                  _phoneCtrl.clear();
+                }
+              }),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: _loading
+              ? const SizedBox(
+                  height: 80,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_showAddForm) _buildAddForm(),
+                    if (_drivers.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 16),
+                        child: Text(
+                          'لا يوجد سواقين متاحين\nأضف سواقاً جديداً من الزر أعلاه.',
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: _drivers.length,
+                          itemBuilder: (_, i) {
+                            final d = _drivers[i];
+                            return ListTile(
+                              leading: const Icon(Icons.motorcycle),
+                              title: Text(d.name),
+                              subtitle: Text(d.phone),
+                              onTap: () => Navigator.pop(context, d.id),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAddForm() {
+    return Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextFormField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'الاسم',
+              prefixIcon: Icon(Icons.person_outline),
+            ),
+            autofocus: true,
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'الاسم مطلوب' : null,
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _phoneCtrl,
+            decoration: const InputDecoration(
+              labelText: 'رقم الهاتف',
+              prefixIcon: Icon(Icons.phone_outlined),
+            ),
+            keyboardType: TextInputType.phone,
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'رقم الهاتف مطلوب' : null,
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              icon: _saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.save),
+              label: const Text('حفظ السواق'),
+              onPressed: _saving ? null : _saveNewDriver,
+            ),
+          ),
+          const Divider(height: 24),
+        ],
       ),
     );
   }
