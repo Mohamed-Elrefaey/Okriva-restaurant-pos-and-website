@@ -27,6 +27,7 @@ import 'providers/users_provider.dart';
 import 'services/print_service.dart';
 import 'services/restaurant_api_service.dart';
 import 'services/socket_service.dart';
+import 'services/connectivity_service.dart';
 import 'services/local_auth_service.dart';
 import 'services/branch_sync_service.dart';
 import 'services/local_database.dart';
@@ -512,6 +513,7 @@ class _PosLayoutState extends State<PosLayout> {
   bool _printerOk = false;
   bool _printerChecked = false;
   Timer? _timeSettingsTimer;
+  Timer? _connectivityTimer;
 
   @override
   void initState() {
@@ -522,6 +524,7 @@ class _PosLayoutState extends State<PosLayout> {
   @override
   void dispose() {
     _timeSettingsTimer?.cancel();
+    _connectivityTimer?.cancel();
     super.dispose();
   }
 
@@ -534,6 +537,7 @@ class _PosLayoutState extends State<PosLayout> {
     final rid = auth.currentUser?.restaurantId ?? LocalAuthService.currentRestaurantId ?? '';
     await pos.init(products, orders, restaurantId: rid.isNotEmpty ? rid : null);
     await pos.loadWebOrdersStatus();
+    _startConnectivityWatcher();
     if (rid.isNotEmpty) pos.connectSocket(rid);
     _checkPrinterStatus();
     _schedulePrinterCheck();
@@ -575,6 +579,20 @@ class _PosLayoutState extends State<PosLayout> {
         sp.clearLogo();
       }
     } catch (_) {}
+  }
+
+  void _startConnectivityWatcher() {
+    _checkConnectivity();
+    _connectivityTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _checkConnectivity(),
+    );
+  }
+
+  Future<void> _checkConnectivity() async {
+    final online = await ConnectivityService.isOnline();
+    if (!mounted) return;
+    context.read<PosProvider>().updateServerReachable(online);
   }
 
   Future<void> _checkPrinterStatus() async {
@@ -722,19 +740,19 @@ class _PosLayoutState extends State<PosLayout> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                !pos.socketConnected
+                !pos.isServerReachable
                     ? 'السيرفر غير متصل'
                     : (pos.isAcceptingWebOrders ? 'مفعلة' : 'متوقفة'),
                 style: TextStyle(
                   fontSize: 11,
-                  color: !pos.socketConnected
+                  color: !pos.isServerReachable
                       ? Colors.grey
                       : (pos.isAcceptingWebOrders ? Colors.green : Colors.red),
                 ),
               ),
               Switch(
-                value: pos.socketConnected && pos.isAcceptingWebOrders,
-                onChanged: (pos.isToggling || !pos.socketConnected)
+                value: pos.isServerReachable && pos.isAcceptingWebOrders,
+                onChanged: (pos.isToggling || !pos.isServerReachable)
                     ? null
                     : (v) => pos.toggleWebOrders(v),
                 activeColor: Colors.green,

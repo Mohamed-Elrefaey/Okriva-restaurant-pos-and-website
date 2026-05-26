@@ -24,6 +24,7 @@ class PosProvider extends ChangeNotifier {
   int _unpaidOrdersBadge = 0;
   bool _isAcceptingWebOrders = true;
   bool _isToggling = false;
+  bool _isServerReachable = false;
   // Incremented every time an order is saved to local DB so that
   // UnpaidOrdersScreen can react immediately (offline-first).
   int _localOrdersVersion = 0;
@@ -40,6 +41,7 @@ class PosProvider extends ChangeNotifier {
   bool get isAcceptingWebOrders => _isAcceptingWebOrders;
   bool get showWebOrdersPanel => _isAcceptingWebOrders;
   bool get isToggling => _isToggling;
+  bool get isServerReachable => _isServerReachable;
   int get localOrdersVersion => _localOrdersVersion;
 
   /// Called by CartPanel immediately after an order is saved to local DB.
@@ -296,6 +298,19 @@ class PosProvider extends ChangeNotifier {
   void updateUnpaidOrdersBadge(int count) {
     _unpaidOrdersBadge = count;
     notifyListeners();
+  }
+
+  /// Called by the periodic HTTP ping in PosLayout.
+  /// Transitions offline→online trigger a background data refresh.
+  void updateServerReachable(bool reachable) {
+    final wasOffline = !_isServerReachable;
+    _isServerReachable = reachable;
+    notifyListeners();
+    if (reachable && wasOffline) {
+      loadWebOrdersStatus();
+      _ordersProvider?.loadWebOrders();
+      _ordersProvider?.loadOrders();
+    }
   }
 
 }
