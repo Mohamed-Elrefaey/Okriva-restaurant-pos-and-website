@@ -530,10 +530,10 @@ class _PosLayoutState extends State<PosLayout> {
     final pos = context.read<PosProvider>();
     final products = context.read<ProductsProvider>();
     final orders = context.read<OrdersProvider>();
-    await pos.init(products, orders);
-    await pos.loadWebOrdersStatus();
     final auth = context.read<AuthProvider>();
-    final rid = auth.currentUser?.restaurantId ?? '';
+    final rid = auth.currentUser?.restaurantId ?? LocalAuthService.currentRestaurantId ?? '';
+    await pos.init(products, orders, restaurantId: rid.isNotEmpty ? rid : null);
+    await pos.loadWebOrdersStatus();
     if (rid.isNotEmpty) pos.connectSocket(rid);
     _checkPrinterStatus();
     _schedulePrinterCheck();
@@ -722,19 +722,19 @@ class _PosLayoutState extends State<PosLayout> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                !pos.isOnline
+                !pos.socketConnected
                     ? 'السيرفر غير متصل'
                     : (pos.isAcceptingWebOrders ? 'مفعلة' : 'متوقفة'),
                 style: TextStyle(
                   fontSize: 11,
-                  color: !pos.isOnline
+                  color: !pos.socketConnected
                       ? Colors.grey
                       : (pos.isAcceptingWebOrders ? Colors.green : Colors.red),
                 ),
               ),
               Switch(
                 value: pos.isAcceptingWebOrders,
-                onChanged: (pos.isToggling || !pos.isOnline)
+                onChanged: (pos.isToggling || !pos.socketConnected)
                     ? null
                     : (v) => pos.toggleWebOrders(v),
                 activeColor: Colors.green,

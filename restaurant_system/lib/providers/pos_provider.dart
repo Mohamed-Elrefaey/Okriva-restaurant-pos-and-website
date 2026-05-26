@@ -54,12 +54,13 @@ class PosProvider extends ChangeNotifier {
 
   Future<void> init(
     ProductsProvider productsProvider,
-    OrdersProvider ordersProvider,
-  ) async {
+    OrdersProvider ordersProvider, {
+    String? restaurantId,
+  }) async {
     _productsProvider = productsProvider;
     _ordersProvider = ordersProvider;
     await PosLocalStorage.init();
-    await loadData();
+    await loadData(restaurantId: restaurantId);
   }
 
   Future<void> loadData({String? restaurantId}) async {
