@@ -1,28 +1,32 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:bcrypt/bcrypt.dart';
+import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../config/app_config.dart';
 
-/// Stores hashed PIN credentials in the platform's secure keychain so
-/// cashiers can log in without a server connection for up to 15 days.
+/// Stores hashed PIN credentials in an AES-encrypted file in the app's
+/// private data directory so cashiers and admins can log in offline for
+/// up to 15 days after their last successful online login.
 ///
-/// Layout under SecureKeys.offlineSessions (a single JSON array):
-///   [ { userId, name, username, role, restaurantId, restaurantSlug,
-///       pinHash, expiresAt }, ... ]
+/// File: <appDataDir>/offline_sessions_v1.enc
+/// Format: AES-256-CBC encrypted JSON array, each element:
+///   { userId, name, username, role, restaurantId, restaurantSlug,
+///     pinHash (BCrypt), expiresAt (ms epoch) }
 ///
-/// Rules:
-///   - Saved on every successful ONLINE login (any role).
-///   - Verified on OFFLINE login — role returned drives routing.
-///   - Entries expire after 15 days and are silently removed on next read.
-///   - Logout never touches this key.
+/// Logout never touches this file — credentials survive logout.
 class SecureCredentialsStore {
-  static const _storage = FlutterSecureStorage(
-    wOptions: WindowsOptions(useBackwardCompatibility: false),
-  );
-
   static const int _expiryDays = 15;
+
+  // AES key derived from a fixed app secret + storage key name.
+  // The real security comes from BCrypt — AES just prevents casual reading.
+  static final _key = enc.Key.fromUtf8(
+    _pad32('QS-offline-${SecureKeys.offlineSessions}'),
+  );
+  static final _iv = enc.IV.fromUtf8('QS-IV-16bytes!!!');
+  static final _encrypter = enc.Encrypter(enc.AES(_key, mode: enc.AESMode.cbc));
 
   // ─── Write ────────────────────────────────────────────────────────────────
 
@@ -43,19 +47,18 @@ class SecureCredentialsStore {
 
       final entries = await _readEntries();
 
-      // Upsert by userId + restaurantSlug
       entries.removeWhere(
         (e) => e['userId'] == userId && e['restaurantSlug'] == restaurantSlug,
       );
       entries.add({
-        'userId':        userId,
-        'name':          name,
-        'username':      username,
-        'role':          role,
-        'restaurantId':  restaurantId,
+        'userId':         userId,
+        'name':           name,
+        'username':       username,
+        'role':           role,
+        'restaurantId':   restaurantId,
         'restaurantSlug': restaurantSlug,
-        'pinHash':       pinHash,
-        'expiresAt':     expiresAt,
+        'pinHash':        pinHash,
+        'expiresAt':      expiresAt,
       });
 
       await _writeEntries(entries);
@@ -65,10 +68,8 @@ class SecureCredentialsStore {
     }
   }
 
-  // ─── Read / Verify ────────────────────────────────────────────────────────
+  // ─── Verify ───────────────────────────────────────────────────────────────
 
-  /// Returns an [OfflineCredential] if a non-expired entry exists for
-  /// [restaurantSlug] and the [pin] matches its stored hash; null otherwise.
   static Future<OfflineCredential?> verifyPin({
     required String pin,
     required String restaurantSlug,
@@ -82,11 +83,10 @@ class SecureCredentialsStore {
 
       for (final e in entries) {
         final exp = e['expiresAt'] as int? ?? 0;
-        if (now > exp) { dirty = true; continue; }  // silently drop expired
+        if (now > exp) { dirty = true; continue; }
         valid.add(e);
       }
-
-      if (dirty) await _writeEntries(valid);  // persist pruned list
+      if (dirty) await _writeEntries(valid);
 
       for (final e in valid) {
         if ((e['restaurantSlug'] as String? ?? '') != restaurantSlug) continue;
@@ -96,11 +96,11 @@ class SecureCredentialsStore {
         final match = await compute(_checkPin, [pin, hash]);
         if (match) {
           return OfflineCredential(
-            userId:        e['userId']        as String? ?? '',
-            name:          e['name']          as String? ?? '',
-            username:      e['username']      as String? ?? '',
-            role:          e['role']          as String? ?? '',
-            restaurantId:  e['restaurantId']  as String? ?? '',
+            userId:         e['userId']         as String? ?? '',
+            name:           e['name']           as String? ?? '',
+            username:       e['username']       as String? ?? '',
+            role:           e['role']           as String? ?? '',
+            restaurantId:   e['restaurantId']   as String? ?? '',
             restaurantSlug: e['restaurantSlug'] as String? ?? '',
           );
         }
@@ -112,13 +112,21 @@ class SecureCredentialsStore {
     }
   }
 
-  // ─── Internal ─────────────────────────────────────────────────────────────
+  // ─── File helpers ─────────────────────────────────────────────────────────
+
+  static Future<File> _credFile() async {
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}/${SecureKeys.offlineSessions}.enc');
+  }
 
   static Future<List<Map<String, dynamic>>> _readEntries() async {
-    final raw = await _storage.read(key: SecureKeys.offlineSessions);
-    if (raw == null || raw.isEmpty) return [];
     try {
-      final list = jsonDecode(raw) as List<dynamic>;
+      final file = await _credFile();
+      if (!file.existsSync()) return [];
+      final cipher = file.readAsStringSync();
+      if (cipher.isEmpty) return [];
+      final plain = _encrypter.decrypt64(cipher, iv: _iv);
+      final list  = jsonDecode(plain) as List<dynamic>;
       return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     } catch (_) {
       return [];
@@ -126,19 +134,26 @@ class SecureCredentialsStore {
   }
 
   static Future<void> _writeEntries(List<Map<String, dynamic>> entries) async {
-    await _storage.write(
-      key:   SecureKeys.offlineSessions,
-      value: jsonEncode(entries),
-    );
+    final file   = await _credFile();
+    final plain  = jsonEncode(entries);
+    final cipher = _encrypter.encrypt(plain, iv: _iv).base64;
+    await file.writeAsString(cipher, flush: true);
   }
 
-  // ─── Isolate helpers (BCrypt is CPU-intensive) ────────────────────────────
+  // ─── Isolate helpers ──────────────────────────────────────────────────────
 
   static String _hashPin(String pin) =>
       BCrypt.hashpw(pin, BCrypt.gensalt());
 
   static bool _checkPin(List<String> args) =>
       BCrypt.checkpw(args[0], args[1]);
+
+  // ─── Utilities ────────────────────────────────────────────────────────────
+
+  static String _pad32(String s) {
+    if (s.length >= 32) return s.substring(0, 32);
+    return s.padRight(32, '0');
+  }
 }
 
 // ─── Value objects ────────────────────────────────────────────────────────────
@@ -160,4 +175,3 @@ class OfflineCredential {
     required this.restaurantSlug,
   });
 }
-
