@@ -495,7 +495,7 @@ public class RawPrint {
 
     doc.addPage(pw.Page(
       pageFormat: PdfPageFormat.roll57,
-      margin: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      margin: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 4),
       build: (_) {
         final showCustomer =
             order.type.toUpperCase() == 'DELIVERY' ||
@@ -712,6 +712,7 @@ public class RawPrint {
         children: [
           pw.Text(
             value,
+            textDirection: pw.TextDirection.rtl,
             style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
           ),
           pw.Text(
@@ -754,7 +755,7 @@ public class RawPrint {
 
     doc.addPage(pw.Page(
       pageFormat: PdfPageFormat.roll57,
-      margin: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      margin: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 4),
       build: (_) {
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -927,6 +928,7 @@ public class RawPrint {
         children: [
           pw.Text(
             value,
+            textDirection: pw.TextDirection.rtl,
             style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
           ),
           pw.Text(
