@@ -497,6 +497,9 @@ public class RawPrint {
       pageFormat: PdfPageFormat.roll57,
       margin: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       build: (_) {
+        final showCustomer =
+            order.type.toUpperCase() == 'DELIVERY' ||
+            order.type.toUpperCase() == 'PICKUP_UNPAID';
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
@@ -546,9 +549,63 @@ public class RawPrint {
             if (order.cashierName != null && order.cashierName!.isNotEmpty)
               _kRow('الكاشير', order.cashierName!),
 
+            // ── Customer info (delivery + unpaid pickup only) ───────────
+            if (showCustomer) ...[
+              pw.SizedBox(height: 3),
+              _rxSep(),
+              pw.SizedBox(height: 3),
+              pw.Center(
+                child: pw.Text(
+                  'بيانات العميل',
+                  style: pw.TextStyle(
+                      fontSize: 11, fontWeight: pw.FontWeight.bold),
+                  textDirection: pw.TextDirection.rtl,
+                ),
+              ),
+              pw.SizedBox(height: 3),
+              if (order.customerName != null &&
+                  order.customerName!.isNotEmpty)
+                _kRow('الاسم', order.customerName!),
+              if (order.customerPhone.isNotEmpty)
+                _kRow('الهاتف', order.customerPhone),
+              if (order.type.toUpperCase() == 'DELIVERY' &&
+                  order.deliveryAddress != null &&
+                  order.deliveryAddress!.isNotEmpty)
+                _kRow('العنوان', order.deliveryAddress!),
+            ],
+
             pw.SizedBox(height: 3),
             _rxSep(),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 3),
+
+            // ── Products table header ──────────────────────────────────
+            pw.Row(
+              children: [
+                pw.SizedBox(
+                  width: 28,
+                  child: pw.Text(
+                    'كمية',
+                    textAlign: pw.TextAlign.left,
+                    style: pw.TextStyle(
+                        fontSize: 10, fontWeight: pw.FontWeight.bold),
+                  ),
+                ),
+                pw.Expanded(
+                  child: pw.Text(
+                    'الصنف',
+                    textAlign: pw.TextAlign.right,
+                    textDirection: pw.TextDirection.rtl,
+                    style: pw.TextStyle(
+                        fontSize: 10, fontWeight: pw.FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            pw.Container(
+              height: 0.5,
+              decoration: const pw.BoxDecoration(color: PdfColors.black),
+            ),
+            pw.SizedBox(height: 3),
 
             // ── Items ──────────────────────────────────────────────────
             ...order.items.map((item) => pw.Padding(
@@ -556,17 +613,17 @@ public class RawPrint {
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.stretch,
                 children: [
-                  // Product name + quantity
                   pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
-                      // Quantity on the left (LTR side)
-                      pw.Text(
-                        '× ${item.quantity}',
-                        style: pw.TextStyle(
-                            fontSize: 12, fontWeight: pw.FontWeight.bold),
+                      pw.SizedBox(
+                        width: 28,
+                        child: pw.Text(
+                          '× ${item.quantity}',
+                          textAlign: pw.TextAlign.left,
+                          style: pw.TextStyle(
+                              fontSize: 12, fontWeight: pw.FontWeight.bold),
+                        ),
                       ),
-                      // Product name on the right (RTL)
                       pw.Expanded(
                         child: pw.Text(
                           item.productName,
