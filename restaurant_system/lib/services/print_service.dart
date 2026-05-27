@@ -494,8 +494,8 @@ public class RawPrint {
         : order.orderNumber;
 
     doc.addPage(pw.Page(
-      pageFormat: PdfPageFormat.roll57,
-      margin: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+      pageFormat: const PdfPageFormat(58 * PdfPageFormat.mm, double.infinity),
+      margin: const pw.EdgeInsets.symmetric(horizontal: 1, vertical: 4),
       build: (_) {
         final showCustomer =
             order.type.toUpperCase() == 'DELIVERY' ||
@@ -578,102 +578,85 @@ public class RawPrint {
                 _kRow('العنوان', order.deliveryAddress!),
             ],
 
-            pw.SizedBox(height: 3),
-            _rxSep(),
-            pw.SizedBox(height: 3),
-
-            // ── Products table header ──────────────────────────────────
-            pw.Row(
+            // ── Products table (2 columns: item + qty) ─────────────────
+            pw.Table(
+              border: pw.TableBorder(
+                top:              const pw.BorderSide(width: 1.5),
+                bottom:           const pw.BorderSide(width: 1.5),
+                left:             pw.BorderSide.none,
+                right:            pw.BorderSide.none,
+                horizontalInside: const pw.BorderSide(width: 0.5, color: PdfColors.grey400),
+                verticalInside:   const pw.BorderSide(width: 0.5),
+              ),
+              columnWidths: const {
+                0: pw.FixedColumnWidth(28),
+                1: pw.FlexColumnWidth(),
+              },
               children: [
-                pw.SizedBox(
-                  width: 28,
-                  child: pw.Text(
-                    'كمية',
-                    textAlign: pw.TextAlign.left,
-                    style: pw.TextStyle(
-                        fontSize: 10, fontWeight: pw.FontWeight.bold),
+                pw.TableRow(
+                  decoration: const pw.BoxDecoration(
+                    border: pw.Border(bottom: pw.BorderSide(width: 1.5)),
                   ),
+                  children: [
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                      child: pw.Text('كم',
+                          textAlign: pw.TextAlign.center,
+                          textDirection: pw.TextDirection.rtl,
+                          style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                      child: pw.Text('الصنف',
+                          textAlign: pw.TextAlign.right,
+                          textDirection: pw.TextDirection.rtl,
+                          style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                    ),
+                  ],
                 ),
-                pw.Expanded(
-                  child: pw.Text(
-                    'الصنف',
-                    textAlign: pw.TextAlign.right,
-                    textDirection: pw.TextDirection.rtl,
-                    style: pw.TextStyle(
-                        fontSize: 10, fontWeight: pw.FontWeight.bold),
-                  ),
-                ),
+                ...order.items.map((item) {
+                  final displaySize = _getDisplaySize(item.sizeName);
+                  return pw.TableRow(
+                    children: [
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                        child: pw.Text('${item.quantity}',
+                            textAlign: pw.TextAlign.center,
+                            style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                        child: pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.end,
+                          children: [
+                            pw.Text(item.productName,
+                                textAlign: pw.TextAlign.right,
+                                textDirection: pw.TextDirection.rtl,
+                                style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                            if (displaySize != null)
+                              pw.Text(displaySize,
+                                  textAlign: pw.TextAlign.right,
+                                  textDirection: pw.TextDirection.rtl,
+                                  style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                            ...item.extras.map((ex) => pw.Text(
+                                '+ ${ex.extraName} ×${ex.quantity}',
+                                textAlign: pw.TextAlign.right,
+                                textDirection: pw.TextDirection.rtl,
+                                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+                            if (item.notes != null && item.notes!.isNotEmpty)
+                              pw.Text('⚠ ${item.notes}',
+                                  textAlign: pw.TextAlign.right,
+                                  textDirection: pw.TextDirection.rtl,
+                                  style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold,
+                                      color: PdfColors.red)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                }),
               ],
             ),
-            pw.Container(
-              height: 0.5,
-              decoration: const pw.BoxDecoration(color: PdfColors.black),
-            ),
-            pw.SizedBox(height: 3),
-
-            // ── Items ──────────────────────────────────────────────────
-            ...order.items.expand((item) => [
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                children: [
-                  // Product name — full width, wraps if long
-                  pw.Text(
-                    item.productName,
-                    textAlign: pw.TextAlign.right,
-                    textDirection: pw.TextDirection.rtl,
-                    style: pw.TextStyle(
-                        fontSize: 11, fontWeight: pw.FontWeight.bold),
-                  ),
-                  // Quantity right-aligned on its own line
-                  pw.Text(
-                    '× ${item.quantity}',
-                    textAlign: pw.TextAlign.left,
-                    style: pw.TextStyle(
-                        fontSize: 11, fontWeight: pw.FontWeight.bold),
-                  ),
-                  // Size (skip default 'سعر واحد')
-                  if (item.sizeName != null &&
-                      item.sizeName!.isNotEmpty &&
-                      item.sizeName != 'سعر واحد')
-                    pw.Text(
-                      '  ${item.sizeName}',
-                      textAlign: pw.TextAlign.right,
-                      textDirection: pw.TextDirection.rtl,
-                      style: pw.TextStyle(
-                          fontSize: 10, fontWeight: pw.FontWeight.bold),
-                    ),
-                  // Extras
-                  ...item.extras.map((ex) => pw.Text(
-                    '  + ${ex.extraName}  ×${ex.quantity}',
-                    textAlign: pw.TextAlign.right,
-                    textDirection: pw.TextDirection.rtl,
-                    style: pw.TextStyle(
-                        fontSize: 10, fontWeight: pw.FontWeight.bold),
-                  )),
-                  // Item note
-                  if (item.notes != null && item.notes!.isNotEmpty)
-                    pw.Text(
-                      '  ⚠ ${item.notes}',
-                      textAlign: pw.TextAlign.right,
-                      textDirection: pw.TextDirection.rtl,
-                      style: pw.TextStyle(
-                          fontSize: 10,
-                          fontWeight: pw.FontWeight.bold,
-                          color: PdfColors.red),
-                    ),
-                ],
-              ),
-              // Dashed separator between items
-              pw.Padding(
-                padding: const pw.EdgeInsets.symmetric(vertical: 3),
-                child: pw.Container(
-                  height: 0.5,
-                  decoration: const pw.BoxDecoration(color: PdfColors.grey400),
-                ),
-              ),
-            ]),
-
-            _rxSep(),
             pw.SizedBox(height: 3),
 
             // ── Order-level notes ──────────────────────────────────────
@@ -759,8 +742,8 @@ public class RawPrint {
         : order.orderNumber;
 
     doc.addPage(pw.Page(
-      pageFormat: PdfPageFormat.roll57,
-      margin: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+      pageFormat: const PdfPageFormat(58 * PdfPageFormat.mm, double.infinity),
+      margin: const pw.EdgeInsets.symmetric(horizontal: 1, vertical: 4),
       build: (_) {
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -880,19 +863,17 @@ public class RawPrint {
             pw.SizedBox(height: 4),
 
             // ── 16. Products subtotal ──────────────────────────────────
-            _rxTotal('مجموع المنتجات',
-                '${order.subtotal.toStringAsFixed(2)} ج.م'),
+            _rxTotal('مجموع المنتجات', _formatPrice(order.subtotal)),
 
             // ── 17. Delivery fee (delivery only, > 0) ─────────────────
             if (isDelivery && order.deliveryFee > 0)
-              _rxTotal('سعر التوصيل',
-                  '${order.deliveryFee.toStringAsFixed(2)} ج.م'),
+              _rxTotal('سعر التوصيل', _formatPrice(order.deliveryFee)),
 
             // ── 18. Grand total (bold, 13pt) ──────────────────────────
             pw.SizedBox(height: 2),
             _rxTotal(
               'الإجمالي النهائي',
-              '${order.total.toStringAsFixed(2)} ج.م',
+              _formatPrice(order.total),
               fontSize: 13,
             ),
             pw.SizedBox(height: 4),
@@ -969,176 +950,109 @@ public class RawPrint {
     );
   }
 
-  /// 4-column products table — bold throughout.
-  ///
-  /// Column layout (left → right on paper, right → left in Arabic reading):
-  ///   [الإجمالي 38pt] [سعر 38pt] [كمية 20pt] [المنتج flex]
-  ///
-  /// Paper usable width ≈ 138pt (57mm roll − 8pt margins).
+  /// 4-column products table: جملة | سعر | كم | المنتج (left→right on paper, RTL reading order).
   static pw.Widget _rxProductsTable(List<OrderItem> items) {
-    // Bold styles used throughout
-    pw.TextStyle hdr() =>
-        pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold);
-    pw.TextStyle cell() =>
-        pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold);
-    pw.TextStyle extra() =>
-        pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold,
-            color: PdfColors.grey700);
-    pw.TextStyle noteStyle() =>
-        pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold,
-            color: PdfColors.red);
+    pw.TextStyle hdr() => pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold);
+    pw.TextStyle cell() => pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold);
+    pw.TextStyle sub() => pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold,
+        color: PdfColors.grey700);
+    pw.TextStyle noteStyle() => pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold,
+        color: PdfColors.red);
 
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+    return pw.Table(
+      border: pw.TableBorder(
+        top:              const pw.BorderSide(width: 1.5),
+        bottom:           const pw.BorderSide(width: 1.5),
+        left:             pw.BorderSide.none,
+        right:            pw.BorderSide.none,
+        horizontalInside: const pw.BorderSide(width: 0.5, color: PdfColors.grey400),
+        verticalInside:   const pw.BorderSide(width: 0.5),
+      ),
+      columnWidths: const {
+        0: pw.FixedColumnWidth(36), // جملة
+        1: pw.FixedColumnWidth(36), // سعر
+        2: pw.FixedColumnWidth(20), // كم
+        3: pw.FlexColumnWidth(),    // المنتج
+      },
       children: [
-        // ── Header row ─────────────────────────────────────────────────
-        pw.Container(
+        // Header row
+        pw.TableRow(
           decoration: const pw.BoxDecoration(
-            border: pw.Border(
-              top: pw.BorderSide(width: 1),
-              bottom: pw.BorderSide(width: 1),
+            border: pw.Border(bottom: pw.BorderSide(width: 1.5)),
+          ),
+          children: [
+            pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+              child: pw.Text('جملة', textAlign: pw.TextAlign.center,
+                  textDirection: pw.TextDirection.rtl, style: hdr()),
             ),
-          ),
-          padding: const pw.EdgeInsets.symmetric(vertical: 3),
-          child: pw.Row(
-            children: [
-              // إجمالي — leftmost
-              pw.SizedBox(
-                width: 38,
-                child: pw.Text('إجمالي',
-                    textAlign: pw.TextAlign.left,
-                    textDirection: pw.TextDirection.rtl,
-                    style: hdr()),
-              ),
-              // سعر
-              pw.SizedBox(
-                width: 38,
-                child: pw.Text('سعر',
-                    textAlign: pw.TextAlign.center,
-                    textDirection: pw.TextDirection.rtl,
-                    style: hdr()),
-              ),
-              // كمية
-              pw.SizedBox(
-                width: 20,
-                child: pw.Text('كمية',
-                    textAlign: pw.TextAlign.center,
-                    textDirection: pw.TextDirection.rtl,
-                    style: hdr()),
-              ),
-              // المنتج — rightmost, flex
-              pw.Expanded(
-                child: pw.Text('المنتج',
-                    textAlign: pw.TextAlign.right,
-                    textDirection: pw.TextDirection.rtl,
-                    style: hdr()),
-              ),
-            ],
-          ),
+            pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+              child: pw.Text('سعر', textAlign: pw.TextAlign.center,
+                  textDirection: pw.TextDirection.rtl, style: hdr()),
+            ),
+            pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+              child: pw.Text('كم', textAlign: pw.TextAlign.center,
+                  textDirection: pw.TextDirection.rtl, style: hdr()),
+            ),
+            pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+              child: pw.Text('المنتج', textAlign: pw.TextAlign.right,
+                  textDirection: pw.TextDirection.rtl, style: hdr()),
+            ),
+          ],
         ),
-
-        // ── Data rows ──────────────────────────────────────────────────
+        // Data rows
         ...items.map((item) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          final displaySize = _getDisplaySize(item.sizeName);
+          return pw.TableRow(
             children: [
               pw.Padding(
-                padding: const pw.EdgeInsets.symmetric(vertical: 3),
-                child: pw.Row(
+                padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                child: pw.Text(_formatPrice(item.totalPrice),
+                    textAlign: pw.TextAlign.left, style: cell()),
+              ),
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                child: pw.Text(_formatPrice(item.unitPrice),
+                    textAlign: pw.TextAlign.center, style: cell()),
+              ),
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                child: pw.Text('${item.quantity}',
+                    textAlign: pw.TextAlign.center, style: cell()),
+              ),
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
-                    pw.SizedBox(
-                      width: 38,
-                      child: pw.Text(
-                        item.totalPrice.toStringAsFixed(2),
-                        textAlign: pw.TextAlign.left,
-                        style: cell(),
-                      ),
-                    ),
-                    pw.SizedBox(
-                      width: 38,
-                      child: pw.Text(
-                        item.unitPrice.toStringAsFixed(2),
-                        textAlign: pw.TextAlign.center,
-                        style: cell(),
-                      ),
-                    ),
-                    pw.SizedBox(
-                      width: 20,
-                      child: pw.Text(
-                        '${item.quantity}',
-                        textAlign: pw.TextAlign.center,
-                        style: cell(),
-                      ),
-                    ),
-                    pw.Expanded(
-                      child: pw.Text(
-                        item.productName,
+                    pw.Text(item.productName,
                         textAlign: pw.TextAlign.right,
                         textDirection: pw.TextDirection.rtl,
-                        style: cell(),
-                      ),
-                    ),
+                        style: cell()),
+                    if (displaySize != null)
+                      pw.Text(displaySize,
+                          textAlign: pw.TextAlign.right,
+                          textDirection: pw.TextDirection.rtl,
+                          style: sub()),
+                    ...item.extras.map((ex) => pw.Text(
+                        '+ ${ex.extraName}  ${_formatPrice(ex.totalPrice)}',
+                        textAlign: pw.TextAlign.right,
+                        textDirection: pw.TextDirection.rtl,
+                        style: sub())),
+                    if (item.notes != null && item.notes!.isNotEmpty)
+                      pw.Text('* ${item.notes}',
+                          textAlign: pw.TextAlign.right,
+                          textDirection: pw.TextDirection.rtl,
+                          style: noteStyle()),
                   ],
                 ),
               ),
-              // Size on its own indented line — skip default 'سعر واحد'
-              if (item.sizeName != null &&
-                  item.sizeName!.isNotEmpty &&
-                  item.sizeName != 'سعر واحد')
-                pw.Padding(
-                  padding: const pw.EdgeInsets.only(bottom: 2),
-                  child: pw.Text(
-                    '  ${item.sizeName}',
-                    textAlign: pw.TextAlign.right,
-                    textDirection: pw.TextDirection.rtl,
-                    style: extra(),
-                  ),
-                ),
-              // Extras
-              ...item.extras.map((ex) => pw.Padding(
-                    padding: const pw.EdgeInsets.only(bottom: 2),
-                    child: pw.Row(
-                      children: [
-                        pw.SizedBox(
-                          width: 38,
-                          child: pw.Text(
-                            ex.totalPrice.toStringAsFixed(2),
-                            textAlign: pw.TextAlign.left,
-                            style: extra(),
-                          ),
-                        ),
-                        pw.SizedBox(width: 58), // spans unit + qty columns
-                        pw.Expanded(
-                          child: pw.Text(
-                            '+ ${ex.extraName}',
-                            textAlign: pw.TextAlign.right,
-                            textDirection: pw.TextDirection.rtl,
-                            style: extra(),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )),
-              // Item notes
-              if (item.notes != null && item.notes!.isNotEmpty)
-                pw.Padding(
-                  padding: const pw.EdgeInsets.only(bottom: 2),
-                  child: pw.Text(
-                    '* ${item.notes}',
-                    textAlign: pw.TextAlign.right,
-                    textDirection: pw.TextDirection.rtl,
-                    style: noteStyle(),
-                  ),
-                ),
             ],
           );
         }),
-
-        // Bottom border of the table
-        pw.Container(
-          height: 1,
-          decoration: const pw.BoxDecoration(color: PdfColors.black),
-        ),
       ],
     );
   }
@@ -1167,6 +1081,23 @@ public class RawPrint {
   static String _formatDateTime(DateTime dt) {
     // Use TimeHelper (reads from SharedPreferences) — respects 12/24h and date format settings.
     return TimeHelper.formatDateTime(dt);
+  }
+
+  static String? _getDisplaySize(String? sizeName) {
+    if (sizeName == null) return null;
+    if (sizeName.trim().isEmpty) return null;
+    const hiddenSizes = [
+      'سعر واحد', 'سعر  واحد', 'سعرواحد', 'single price', 'single', 'default', 'one size', 'one price',
+    ];
+    if (hiddenSizes.any((s) => sizeName.trim().toLowerCase() == s.toLowerCase())) {
+      return null;
+    }
+    return sizeName.trim();
+  }
+
+  static String _formatPrice(double price) {
+    if (price == price.truncateToDouble()) return price.toInt().toString();
+    return price.toStringAsFixed(2);
   }
 
   /// Load logo bytes from SharedPreferences (persisted by SettingsProvider).
