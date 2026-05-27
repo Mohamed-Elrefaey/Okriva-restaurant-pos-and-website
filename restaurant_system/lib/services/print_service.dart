@@ -494,8 +494,8 @@ public class RawPrint {
         : order.orderNumber;
 
     doc.addPage(pw.Page(
-      pageFormat: PdfPageFormat.roll80,
-      margin: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      pageFormat: PdfPageFormat.roll57,
+      margin: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       build: (_) {
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -505,19 +505,19 @@ public class RawPrint {
             pw.Center(
               child: pw.Text(
                 'إيصال مطبخ',
-                style: pw.TextStyle(fontSize: 28, fontWeight: pw.FontWeight.bold),
+                style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
                 textDirection: pw.TextDirection.rtl,
               ),
             ),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 3),
             _rxSep(),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 3),
 
             // ── Order type (prominent) ─────────────────────────────────
             pw.Center(
               child: pw.Text(
                 _orderTypeAr(order.type),
-                style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
+                style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
                 textDirection: pw.TextDirection.rtl,
               ),
             ),
@@ -526,19 +526,19 @@ public class RawPrint {
             if (order.type.toUpperCase() == 'DINE_IN' &&
                 order.tableNumber != null &&
                 order.tableNumber!.isNotEmpty) ...[
-              pw.SizedBox(height: 3),
+              pw.SizedBox(height: 2),
               pw.Center(
                 child: pw.Text(
                   'رقم التربيزة: ${order.tableNumber}',
-                  style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold),
+                  style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
                   textDirection: pw.TextDirection.rtl,
                 ),
               ),
             ],
 
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 3),
             _rxSep(),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 3),
 
             // ── Order details ──────────────────────────────────────────
             _kRow('رقم الطلب', displayOrderNum),
@@ -546,13 +546,13 @@ public class RawPrint {
             if (order.cashierName != null && order.cashierName!.isNotEmpty)
               _kRow('الكاشير', order.cashierName!),
 
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 3),
             _rxSep(),
-            pw.SizedBox(height: 6),
+            pw.SizedBox(height: 4),
 
             // ── Items ──────────────────────────────────────────────────
             ...order.items.map((item) => pw.Padding(
-              padding: const pw.EdgeInsets.only(bottom: 8),
+              padding: const pw.EdgeInsets.only(bottom: 5),
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.stretch,
                 children: [
@@ -564,7 +564,7 @@ public class RawPrint {
                       pw.Text(
                         '× ${item.quantity}',
                         style: pw.TextStyle(
-                            fontSize: 18, fontWeight: pw.FontWeight.bold),
+                            fontSize: 12, fontWeight: pw.FontWeight.bold),
                       ),
                       // Product name on the right (RTL)
                       pw.Expanded(
@@ -573,7 +573,7 @@ public class RawPrint {
                           textAlign: pw.TextAlign.right,
                           textDirection: pw.TextDirection.rtl,
                           style: pw.TextStyle(
-                              fontSize: 18, fontWeight: pw.FontWeight.bold),
+                              fontSize: 12, fontWeight: pw.FontWeight.bold),
                         ),
                       ),
                     ],
@@ -581,28 +581,28 @@ public class RawPrint {
                   // Size
                   if (item.sizeName != null && item.sizeName!.isNotEmpty)
                     pw.Text(
-                      '    الحجم: ${item.sizeName}',
+                      '  الحجم: ${item.sizeName}',
                       textAlign: pw.TextAlign.right,
                       textDirection: pw.TextDirection.rtl,
                       style: pw.TextStyle(
-                          fontSize: 16, fontWeight: pw.FontWeight.bold),
+                          fontSize: 10, fontWeight: pw.FontWeight.bold),
                     ),
                   // Extras
                   ...item.extras.map((ex) => pw.Text(
-                    '    + ${ex.extraName}  ×${ex.quantity}',
+                    '  + ${ex.extraName}  ×${ex.quantity}',
                     textAlign: pw.TextAlign.right,
                     textDirection: pw.TextDirection.rtl,
                     style: pw.TextStyle(
-                        fontSize: 16, fontWeight: pw.FontWeight.bold),
+                        fontSize: 10, fontWeight: pw.FontWeight.bold),
                   )),
                   // Item note
                   if (item.notes != null && item.notes!.isNotEmpty)
                     pw.Text(
-                      '    ⚠ ${item.notes}',
+                      '  ⚠ ${item.notes}',
                       textAlign: pw.TextAlign.right,
                       textDirection: pw.TextDirection.rtl,
                       style: pw.TextStyle(
-                          fontSize: 16,
+                          fontSize: 10,
                           fontWeight: pw.FontWeight.bold,
                           color: PdfColors.red),
                     ),
@@ -611,7 +611,7 @@ public class RawPrint {
             )),
 
             _rxSep(),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 3),
 
             // ── Order-level notes ──────────────────────────────────────
             if (order.notes != null && order.notes!.isNotEmpty) ...[
@@ -620,11 +620,11 @@ public class RawPrint {
                 textAlign: pw.TextAlign.right,
                 textDirection: pw.TextDirection.rtl,
                 style: pw.TextStyle(
-                    fontSize: 16,
+                    fontSize: 10,
                     fontWeight: pw.FontWeight.bold,
                     color: PdfColors.red),
               ),
-              pw.SizedBox(height: 4),
+              pw.SizedBox(height: 3),
             ],
 
             // ── Footer ─────────────────────────────────────────────────
@@ -632,7 +632,7 @@ public class RawPrint {
               child: pw.Text(
                 'يرجى التحضير فوراً',
                 style: pw.TextStyle(
-                    fontSize: 16, fontWeight: pw.FontWeight.bold),
+                    fontSize: 11, fontWeight: pw.FontWeight.bold),
                 textDirection: pw.TextDirection.rtl,
               ),
             ),
@@ -645,21 +645,21 @@ public class RawPrint {
     return doc.save();
   }
 
-  /// Kitchen info row helper — bold, 20pt, label right / value left.
+  /// Kitchen info row helper — bold, label right / value left.
   static pw.Widget _kRow(String label, String value) {
     return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 2),
+      padding: const pw.EdgeInsets.symmetric(vertical: 1),
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           pw.Text(
             value,
-            style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
           ),
           pw.Text(
             '$label:',
             textDirection: pw.TextDirection.rtl,
-            style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
           ),
         ],
       ),
@@ -695,8 +695,8 @@ public class RawPrint {
         : order.orderNumber;
 
     doc.addPage(pw.Page(
-      pageFormat: PdfPageFormat.roll80,
-      margin: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      pageFormat: PdfPageFormat.roll57,
+      margin: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       build: (_) {
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -705,54 +705,54 @@ public class RawPrint {
             // ── 1. Logo (only if uploaded) ─────────────────────────────
             if (logoImage != null) ...[
               pw.Center(
-                child: pw.Image(logoImage, height: 60, fit: pw.BoxFit.contain),
+                child: pw.Image(logoImage, height: 40, fit: pw.BoxFit.contain),
               ),
-              pw.SizedBox(height: 4),
+              pw.SizedBox(height: 3),
             ],
 
-            // ── 2. Restaurant Arabic name (bold, centered, 22pt) ──────
+            // ── 2. Restaurant Arabic name (bold, centered) ────────────
             if (nameAr != null && nameAr.isNotEmpty) ...[
               pw.Center(
                 child: pw.Text(
                   nameAr,
                   style: pw.TextStyle(
-                      fontSize: 22, fontWeight: pw.FontWeight.bold),
+                      fontSize: 14, fontWeight: pw.FontWeight.bold),
                   textDirection: pw.TextDirection.rtl,
                 ),
               ),
               pw.SizedBox(height: 2),
             ],
 
-            // ── 3. Phone numbers (18pt bold, separated by " | ") ──────
+            // ── 3. Phone numbers (separated by " | ") ─────────────────
             if (phoneNumbers != null && phoneNumbers.isNotEmpty) ...[
               pw.Center(
                 child: pw.Text(
                   phoneNumbers.join('  |  '),
                   style: pw.TextStyle(
-                      fontSize: 18, fontWeight: pw.FontWeight.bold),
+                      fontSize: 11, fontWeight: pw.FontWeight.bold),
                   textDirection: pw.TextDirection.rtl,
                 ),
               ),
-              pw.SizedBox(height: 4),
+              pw.SizedBox(height: 3),
             ] else
-              pw.SizedBox(height: 4),
+              pw.SizedBox(height: 3),
 
             // ── 4. Separator ───────────────────────────────────────────
             _rxSep(),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 3),
 
-            // ── 4b. Receipt type title (22pt bold centered) ────────────
+            // ── 4b. Receipt type title (bold centered) ─────────────────
             pw.Center(
               child: pw.Text(
                 _invoiceTitle(order.type),
                 style: pw.TextStyle(
-                    fontSize: 22, fontWeight: pw.FontWeight.bold),
+                    fontSize: 13, fontWeight: pw.FontWeight.bold),
                 textDirection: pw.TextDirection.rtl,
               ),
             ),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 3),
             _rxSep(),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: 3),
 
             // ── 5. Order number ────────────────────────────────────────
             _rxRow('طلب رقم', displayOrderNum),
@@ -766,12 +766,12 @@ public class RawPrint {
             _rxSep(),
             pw.SizedBox(height: 4),
 
-            // ── 8. Customer section header (22pt bold) ─────────────────
+            // ── 8. Customer section header ─────────────────────────────
             pw.Center(
               child: pw.Text(
                 'بيانات العميل',
                 style: pw.TextStyle(
-                    fontWeight: pw.FontWeight.bold, fontSize: 22),
+                    fontWeight: pw.FontWeight.bold, fontSize: 12),
                 textDirection: pw.TextDirection.rtl,
               ),
             ),
@@ -827,12 +827,12 @@ public class RawPrint {
               _rxTotal('سعر التوصيل',
                   '${order.deliveryFee.toStringAsFixed(2)} ج.م'),
 
-            // ── 18. Grand total (bold, 26pt) ──────────────────────────
+            // ── 18. Grand total (bold, 13pt) ──────────────────────────
             pw.SizedBox(height: 2),
             _rxTotal(
               'الإجمالي النهائي',
               '${order.total.toStringAsFixed(2)} ج.م',
-              fontSize: 26,
+              fontSize: 13,
             ),
             pw.SizedBox(height: 4),
 
@@ -840,12 +840,12 @@ public class RawPrint {
             _rxSep(),
             pw.SizedBox(height: 6),
 
-            // ── 20. Footer (18pt bold) ─────────────────────────────────
+            // ── 20. Footer ─────────────────────────────────────────────
             pw.Center(
               child: pw.Text(
                 'شكراً لزيارتكم',
                 style: pw.TextStyle(
-                    fontWeight: pw.FontWeight.bold, fontSize: 18),
+                    fontWeight: pw.FontWeight.bold, fontSize: 11),
                 textDirection: pw.TextDirection.rtl,
               ),
             ),
@@ -866,7 +866,7 @@ public class RawPrint {
         decoration: const pw.BoxDecoration(color: PdfColors.black),
       );
 
-  /// Info row: Arabic label on the right, value on the left — bold 18pt.
+  /// Info row: Arabic label on the right, value on the left — bold 10pt.
   static pw.Widget _rxRow(String label, String value) {
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 2),
@@ -875,23 +875,23 @@ public class RawPrint {
         children: [
           pw.Text(
             value,
-            style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
           ),
           pw.Text(
             '$label:',
             textDirection: pw.TextDirection.rtl,
-            style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
           ),
         ],
       ),
     );
   }
 
-  /// Total row: always bold. Default 20pt; pass fontSize: 26 for grand total.
+  /// Total row: always bold. Default 11pt; pass fontSize: 13 for grand total.
   static pw.Widget _rxTotal(
     String label,
     String amount, {
-    double fontSize = 20,
+    double fontSize = 11,
   }) {
     final style =
         pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: fontSize);
@@ -910,20 +910,20 @@ public class RawPrint {
   /// 4-column products table — bold throughout.
   ///
   /// Column layout (left → right on paper, right → left in Arabic reading):
-  ///   [الإجمالي 55pt] [سعر الوحدة 55pt] [الكمية 30pt] [المنتج flex]
+  ///   [الإجمالي 38pt] [سعر 38pt] [كمية 20pt] [المنتج flex]
   ///
-  /// Paper usable width ≈ 211pt (80mm roll − 16pt margins).
+  /// Paper usable width ≈ 138pt (57mm roll − 8pt margins).
   static pw.Widget _rxProductsTable(List<OrderItem> items) {
     // Bold styles used throughout
     pw.TextStyle hdr() =>
-        pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold);
+        pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold);
     pw.TextStyle cell() =>
-        pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold);
+        pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold);
     pw.TextStyle extra() =>
-        pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold,
+        pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold,
             color: PdfColors.grey700);
     pw.TextStyle noteStyle() =>
-        pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold,
+        pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold,
             color: PdfColors.red);
 
     return pw.Column(
@@ -940,25 +940,25 @@ public class RawPrint {
           padding: const pw.EdgeInsets.symmetric(vertical: 3),
           child: pw.Row(
             children: [
-              // الإجمالي — leftmost
+              // إجمالي — leftmost
               pw.SizedBox(
-                width: 55,
-                child: pw.Text('الإجمالي',
+                width: 38,
+                child: pw.Text('إجمالي',
                     textAlign: pw.TextAlign.left,
                     textDirection: pw.TextDirection.rtl,
                     style: hdr()),
               ),
-              // سعر الوحدة
+              // سعر
               pw.SizedBox(
-                width: 55,
-                child: pw.Text('سعر\nالوحدة',
+                width: 38,
+                child: pw.Text('سعر',
                     textAlign: pw.TextAlign.center,
                     textDirection: pw.TextDirection.rtl,
                     style: hdr()),
               ),
-              // الكمية
+              // كمية
               pw.SizedBox(
-                width: 30,
+                width: 20,
                 child: pw.Text('كمية',
                     textAlign: pw.TextAlign.center,
                     textDirection: pw.TextDirection.rtl,
@@ -991,7 +991,7 @@ public class RawPrint {
                 child: pw.Row(
                   children: [
                     pw.SizedBox(
-                      width: 55,
+                      width: 38,
                       child: pw.Text(
                         item.totalPrice.toStringAsFixed(2),
                         textAlign: pw.TextAlign.left,
@@ -999,7 +999,7 @@ public class RawPrint {
                       ),
                     ),
                     pw.SizedBox(
-                      width: 55,
+                      width: 38,
                       child: pw.Text(
                         item.unitPrice.toStringAsFixed(2),
                         textAlign: pw.TextAlign.center,
@@ -1007,7 +1007,7 @@ public class RawPrint {
                       ),
                     ),
                     pw.SizedBox(
-                      width: 30,
+                      width: 20,
                       child: pw.Text(
                         '${item.quantity}',
                         textAlign: pw.TextAlign.center,
@@ -1031,14 +1031,14 @@ public class RawPrint {
                     child: pw.Row(
                       children: [
                         pw.SizedBox(
-                          width: 55,
+                          width: 38,
                           child: pw.Text(
                             ex.totalPrice.toStringAsFixed(2),
                             textAlign: pw.TextAlign.left,
                             style: extra(),
                           ),
                         ),
-                        pw.SizedBox(width: 85), // spans unit + qty columns
+                        pw.SizedBox(width: 58), // spans unit + qty columns
                         pw.Expanded(
                           child: pw.Text(
                             '+ ${ex.extraName}',
