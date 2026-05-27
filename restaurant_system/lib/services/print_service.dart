@@ -543,25 +543,26 @@ public class RawPrint {
             _rxSep(),
             pw.SizedBox(height: 3),
 
-            // ── Order details ──────────────────────────────────────────
-            _kRow('رقم الطلب', displayOrderNum),
-            _kRow('التاريخ', _formatDateTime(order.createdAt)),
-            if (order.cashierName != null && order.cashierName!.isNotEmpty)
-              _kRow('الكاشير', order.cashierName!),
+            // ── Order number (large, centered, no label) ───────────────
+            pw.Center(
+              child: pw.Text(
+                displayOrderNum,
+                style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+              ),
+            ),
+
+            // ── Date (centered, no label) ──────────────────────────────
+            pw.Center(
+              child: pw.Text(
+                _formatDateTime(order.createdAt),
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+              ),
+            ),
 
             // ── Customer info (delivery + unpaid pickup only) ───────────
             if (showCustomer) ...[
               pw.SizedBox(height: 3),
               _rxSep(),
-              pw.SizedBox(height: 3),
-              pw.Center(
-                child: pw.Text(
-                  'بيانات العميل',
-                  style: pw.TextStyle(
-                      fontSize: 11, fontWeight: pw.FontWeight.bold),
-                  textDirection: pw.TextDirection.rtl,
-                ),
-              ),
               pw.SizedBox(height: 3),
               if (order.customerName != null &&
                   order.customerName!.isNotEmpty)
@@ -762,7 +763,7 @@ public class RawPrint {
             // ── 1. Logo (only if uploaded) ─────────────────────────────
             if (logoImage != null) ...[
               pw.Center(
-                child: pw.Image(logoImage, height: 40, fit: pw.BoxFit.contain),
+                child: pw.Image(logoImage, height: 55, fit: pw.BoxFit.contain),
               ),
               pw.SizedBox(height: 3),
             ],
@@ -773,7 +774,7 @@ public class RawPrint {
                 child: pw.Text(
                   nameAr,
                   style: pw.TextStyle(
-                      fontSize: 14, fontWeight: pw.FontWeight.bold),
+                      fontSize: 16, fontWeight: pw.FontWeight.bold),
                   textDirection: pw.TextDirection.rtl,
                 ),
               ),
@@ -811,28 +812,29 @@ public class RawPrint {
             _rxSep(),
             pw.SizedBox(height: 3),
 
-            // ── 5. Order number ────────────────────────────────────────
-            _rxRow('طلب رقم', displayOrderNum),
+            // ── 5. Order number (large, centered, no label) ───────────
+            pw.Center(
+              child: pw.Text(
+                displayOrderNum,
+                style: pw.TextStyle(
+                    fontSize: 16, fontWeight: pw.FontWeight.bold),
+              ),
+            ),
             pw.SizedBox(height: 2),
 
-            // ── 6. Date and time ───────────────────────────────────────
-            _rxRow('التاريخ', _formatDateTime(order.createdAt)),
+            // ── 6. Date and time (centered, no label) ─────────────────
+            pw.Center(
+              child: pw.Text(
+                _formatDateTime(order.createdAt),
+                style: pw.TextStyle(
+                    fontSize: 10, fontWeight: pw.FontWeight.bold),
+              ),
+            ),
             pw.SizedBox(height: 4),
 
             // ── 7. Separator ───────────────────────────────────────────
             _rxSep(),
             pw.SizedBox(height: 4),
-
-            // ── 8. Customer section header ─────────────────────────────
-            pw.Center(
-              child: pw.Text(
-                'بيانات العميل',
-                style: pw.TextStyle(
-                    fontWeight: pw.FontWeight.bold, fontSize: 12),
-                textDirection: pw.TextDirection.rtl,
-              ),
-            ),
-            pw.SizedBox(height: 3),
 
             // ── 9. Customer name (only if exists) ──────────────────────
             if (order.customerName != null &&
@@ -863,13 +865,6 @@ public class RawPrint {
             // ── 13. Separator ──────────────────────────────────────────
             _rxSep(),
             pw.SizedBox(height: 4),
-
-            // ── 14. Cashier name ───────────────────────────────────────
-            if (order.cashierName != null &&
-                order.cashierName!.isNotEmpty) ...[
-              _rxRow('الكاشير', order.cashierName!),
-              pw.SizedBox(height: 4),
-            ],
 
             // ── 15. Products table (4 columns) ─────────────────────────
             _rxProductsTable(order.items),
