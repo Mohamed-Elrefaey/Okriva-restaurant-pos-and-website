@@ -26,6 +26,8 @@ const _corsOriginFn = (origin: string | undefined, callback: (err: Error | null,
 
 if (_allowedOrigins.includes('*')) {
   console.warn('⚠️  CORS_ORIGIN is set to wildcard (*). Restrict to specific origins before production deployment.');
+} else {
+  console.log(`✅ CORS_ORIGIN restricted to: ${_rawCorsOrigin}`);
 }
 
 const app = express();
