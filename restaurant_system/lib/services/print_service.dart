@@ -565,9 +565,12 @@ public class RawPrint {
               _rxSep(),
               pw.SizedBox(height: 3),
               if (order.customerName != null &&
-                  order.customerName!.isNotEmpty)
+                  order.customerName!.isNotEmpty &&
+                  order.customerName != 'عميل نقد' &&
+                  order.customerName!.toLowerCase() != 'cash customer')
                 _kRow('الاسم', order.customerName!),
-              if (order.customerPhone.isNotEmpty)
+              if (order.customerPhone.isNotEmpty &&
+                  order.customerPhone != '0000000000')
                 _kRow('الهاتف', order.customerPhone),
               if (order.type.toUpperCase() == 'DELIVERY' &&
                   order.deliveryAddress != null &&
@@ -609,37 +612,31 @@ public class RawPrint {
             pw.SizedBox(height: 3),
 
             // ── Items ──────────────────────────────────────────────────
-            ...order.items.map((item) => pw.Padding(
-              padding: const pw.EdgeInsets.only(bottom: 5),
-              child: pw.Column(
+            ...order.items.expand((item) => [
+              pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.stretch,
                 children: [
-                  pw.Row(
-                    children: [
-                      pw.SizedBox(
-                        width: 28,
-                        child: pw.Text(
-                          '× ${item.quantity}',
-                          textAlign: pw.TextAlign.left,
-                          style: pw.TextStyle(
-                              fontSize: 12, fontWeight: pw.FontWeight.bold),
-                        ),
-                      ),
-                      pw.Expanded(
-                        child: pw.Text(
-                          item.productName,
-                          textAlign: pw.TextAlign.right,
-                          textDirection: pw.TextDirection.rtl,
-                          style: pw.TextStyle(
-                              fontSize: 12, fontWeight: pw.FontWeight.bold),
-                        ),
-                      ),
-                    ],
+                  // Product name — full width, wraps if long
+                  pw.Text(
+                    item.productName,
+                    textAlign: pw.TextAlign.right,
+                    textDirection: pw.TextDirection.rtl,
+                    style: pw.TextStyle(
+                        fontSize: 11, fontWeight: pw.FontWeight.bold),
                   ),
-                  // Size
-                  if (item.sizeName != null && item.sizeName!.isNotEmpty)
+                  // Quantity right-aligned on its own line
+                  pw.Text(
+                    '× ${item.quantity}',
+                    textAlign: pw.TextAlign.left,
+                    style: pw.TextStyle(
+                        fontSize: 11, fontWeight: pw.FontWeight.bold),
+                  ),
+                  // Size (skip default 'سعر واحد')
+                  if (item.sizeName != null &&
+                      item.sizeName!.isNotEmpty &&
+                      item.sizeName != 'سعر واحد')
                     pw.Text(
-                      '  الحجم: ${item.sizeName}',
+                      '  ${item.sizeName}',
                       textAlign: pw.TextAlign.right,
                       textDirection: pw.TextDirection.rtl,
                       style: pw.TextStyle(
@@ -666,7 +663,15 @@ public class RawPrint {
                     ),
                 ],
               ),
-            )),
+              // Dashed separator between items
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(vertical: 3),
+                child: pw.Container(
+                  height: 0.5,
+                  decoration: const pw.BoxDecoration(color: PdfColors.grey400),
+                ),
+              ),
+            ]),
 
             _rxSep(),
             pw.SizedBox(height: 3),
@@ -837,13 +842,16 @@ public class RawPrint {
             _rxSep(),
             pw.SizedBox(height: 4),
 
-            // ── 9. Customer name (only if exists) ──────────────────────
+            // ── 9. Customer name (skip placeholder 'عميل نقد') ─────────
             if (order.customerName != null &&
-                order.customerName!.isNotEmpty)
+                order.customerName!.isNotEmpty &&
+                order.customerName != 'عميل نقد' &&
+                order.customerName!.toLowerCase() != 'cash customer')
               _rxRow('الاسم', order.customerName!),
 
-            // ── 10. Customer phone (only if exists) ────────────────────
-            if (order.customerPhone.isNotEmpty)
+            // ── 10. Customer phone (skip placeholder 0000000000) ───────
+            if (order.customerPhone.isNotEmpty &&
+                order.customerPhone != '0000000000')
               _rxRow('الهاتف', order.customerPhone),
 
             // ── 11. Delivery-only fields ───────────────────────────────
@@ -1031,12 +1039,6 @@ public class RawPrint {
 
         // ── Data rows ──────────────────────────────────────────────────
         ...items.map((item) {
-          // Append size in parentheses if present
-          final productLabel = (item.sizeName != null &&
-                  item.sizeName!.isNotEmpty)
-              ? '${item.productName} (${item.sizeName})'
-              : item.productName;
-
           return pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
@@ -1070,7 +1072,7 @@ public class RawPrint {
                     ),
                     pw.Expanded(
                       child: pw.Text(
-                        productLabel,
+                        item.productName,
                         textAlign: pw.TextAlign.right,
                         textDirection: pw.TextDirection.rtl,
                         style: cell(),
@@ -1079,6 +1081,19 @@ public class RawPrint {
                   ],
                 ),
               ),
+              // Size on its own indented line — skip default 'سعر واحد'
+              if (item.sizeName != null &&
+                  item.sizeName!.isNotEmpty &&
+                  item.sizeName != 'سعر واحد')
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 2),
+                  child: pw.Text(
+                    '  ${item.sizeName}',
+                    textAlign: pw.TextAlign.right,
+                    textDirection: pw.TextDirection.rtl,
+                    style: extra(),
+                  ),
+                ),
               // Extras
               ...item.extras.map((ex) => pw.Padding(
                     padding: const pw.EdgeInsets.only(bottom: 2),
@@ -1140,11 +1155,12 @@ public class RawPrint {
 
   static String _orderTypeAr(String type) {
     switch (type.toUpperCase()) {
-      case 'DELIVERY': return 'توصيل';
-      case 'DINE_IN': return 'صالة';
-      case 'PICKUP_PAID': return 'استلام مدفوع';
+      case 'DELIVERY':      return 'توصيل';
+      case 'DINE_IN':       return 'صالة';
+      case 'PICKUP':
+      case 'PICKUP_PAID':   return 'استلام مدفوع';
       case 'PICKUP_UNPAID': return 'استلام';
-      default: return type;
+      default:              return type;
     }
   }
 

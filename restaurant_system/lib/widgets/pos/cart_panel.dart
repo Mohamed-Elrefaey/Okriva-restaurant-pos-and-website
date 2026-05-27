@@ -237,6 +237,7 @@ class _CartPanelState extends State<CartPanel> {
           api: api,
           orderData: orderData,
           localId: localId,
+          localSimpleOrderNumber: localOrderNumber,
           customerPhone: customerPhone,
           customerName: customerName,
           hasCustomer: hasCustomer,
@@ -327,6 +328,7 @@ class _CartPanelState extends State<CartPanel> {
     required RestaurantApiService api,
     required Map<String, dynamic> orderData,
     required String localId,
+    required String localSimpleOrderNumber,
     required String customerPhone,
     required String customerName,
     required bool hasCustomer,
@@ -353,9 +355,16 @@ class _CartPanelState extends State<CartPanel> {
           }).catchError((_) {});
         }
 
-        // المطبخ طُبع مسبقاً محلياً — طباعة إيصال العميل فقط من بيانات السيرفر
+        // المطبخ طُبع مسبقاً محلياً بالرقم المحلي — نستخدم نفس الرقم في إيصال العميل
+        // حتى يتطابق الرقمان (الخادم قد يعطي رقماً مختلفاً من عداده الخاص).
+        final orderForPrint = Order.fromJson({
+          ...order.toJson(),
+          'simpleOrderNumber': localSimpleOrderNumber,
+        });
+
+        // طباعة إيصال العميل فقط من بيانات السيرفر (مع رقم الطلب المحلي)
         if (mounted) {
-          _printCustomerReceiptsOnly(order).catchError((e) {
+          _printCustomerReceiptsOnly(orderForPrint).catchError((e) {
             debugPrint('⚠️ خطأ الطباعة (غير حارج): $e');
           });
         }
