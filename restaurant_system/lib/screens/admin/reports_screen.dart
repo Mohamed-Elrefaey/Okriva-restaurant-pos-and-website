@@ -127,13 +127,12 @@ class _ReportsScreenState extends State<ReportsScreen>
       initialDateRange: DateTimeRange(start: _startDate, end: _endDate),
       locale: const Locale('ar'),
     );
-    if (picked != null) {
-      setState(() {
-        _startDate = picked.start;
-        _endDate = picked.end;
-      });
-      _loadCurrentTab();
-    }
+    if (picked == null) return;
+    setState(() {
+      _startDate = picked.start;
+      _endDate = DateTime(picked.end.year, picked.end.month, picked.end.day, 23, 59, 59, 999);
+    });
+    await _loadCurrentTab();
   }
 
   void _setQuickPeriod(String period) {
@@ -763,7 +762,8 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   Widget _buildHourlyChart(List hourlySales) {
     if (hourlySales.isEmpty) return const Card(child: Center(child: Text('لا توجد بيانات')));
-    final maxY = hourlySales.fold<double>(0, (max, h) => (h['revenue'] ?? 0) > max ? (h['revenue'] as num).toDouble() : max);
+    final rawMaxY = hourlySales.fold<double>(0, (max, h) => (h['revenue'] ?? 0) > max ? (h['revenue'] as num).toDouble() : max);
+    final maxY = rawMaxY > 0 ? rawMaxY : 1.0;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -842,7 +842,8 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   Widget _buildDailyLineChart(List dailySales) {
     if (dailySales.isEmpty) return const Card(child: Center(child: Text('لا توجد بيانات يومية')));
-    final maxY = dailySales.fold<double>(0, (max, d) => (d['revenue'] ?? 0) > max ? (d['revenue'] as num).toDouble() : max);
+    final rawMaxY = dailySales.fold<double>(0, (max, d) => (d['revenue'] ?? 0) > max ? (d['revenue'] as num).toDouble() : max);
+    final maxY = rawMaxY > 0 ? rawMaxY : 1.0;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -857,7 +858,7 @@ class _ReportsScreenState extends State<ReportsScreen>
                 LineChartData(
                   minY: 0,
                   maxY: maxY * 1.2,
-                  gridData: FlGridData(show: true, drawVerticalLine: false, horizontalInterval: maxY / 4),
+                  gridData: FlGridData(show: true, drawVerticalLine: false, horizontalInterval: maxY / 4 > 0 ? maxY / 4 : 1.0),
                   titlesData: FlTitlesData(
                     leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 40, getTitlesWidget: (v, _) => Text('${v.toInt()}', style: const TextStyle(fontSize: 10)))),
                     bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, interval: 1, getTitlesWidget: (v, _) {
@@ -922,7 +923,8 @@ class _ReportsScreenState extends State<ReportsScreen>
     if (_productsData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
     final products = (_productsData!['products'] as List?) ?? [];
     if (products.isEmpty) return const Center(child: Text('لا توجد منتجات'));
-    final maxQty = products.fold<int>(0, (max, p) => ((p['_sum'] as Map?)?['quantity'] ?? 0) > max ? ((p['_sum'] as Map?)?['quantity'] as int) : max);
+    final rawMaxQty = products.fold<int>(0, (max, p) => ((p['_sum'] as Map?)?['quantity'] ?? 0) > max ? ((p['_sum'] as Map?)?['quantity'] as num?)?.toInt() ?? 0 : max);
+    final maxQty = rawMaxQty > 0 ? rawMaxQty : 1;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -980,7 +982,8 @@ class _ReportsScreenState extends State<ReportsScreen>
     if (_customersData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
     final customers = (_customersData!['customers'] as List?) ?? [];
     if (customers.isEmpty) return const Center(child: Text('لا يوجد عملاء'));
-    final maxSpent = customers.fold<double>(0, (max, c) => (c['totalSpent'] ?? 0) > max ? (c['totalSpent'] as num).toDouble() : max);
+    final rawMaxSpent = customers.fold<double>(0, (max, c) => (c['totalSpent'] ?? 0) > max ? (c['totalSpent'] as num).toDouble() : max);
+    final maxSpent = rawMaxSpent > 0 ? rawMaxSpent : 1.0;
     final top5 = customers.take(5).toList();
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -1042,7 +1045,8 @@ class _ReportsScreenState extends State<ReportsScreen>
     if (_areasData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
     final areas = (_areasData!['areas'] as List?) ?? [];
     if (areas.isEmpty) return const Center(child: Text('لا توجد مناطق'));
-    final maxRev = areas.fold<double>(0, (max, a) => (a['totalRevenue'] ?? 0) > max ? (a['totalRevenue'] as num).toDouble() : max);
+    final rawMaxRev = areas.fold<double>(0, (max, a) => (a['totalRevenue'] ?? 0) > max ? (a['totalRevenue'] as num).toDouble() : max);
+    final maxRev = rawMaxRev > 0 ? rawMaxRev : 1.0;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
