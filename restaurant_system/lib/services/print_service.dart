@@ -475,7 +475,7 @@ public class RawPrint {
     final doc = pw.Document(theme: await _arabicTheme());
     doc.addPage(pw.Page(
       pageFormat: const PdfPageFormat(80 * PdfPageFormat.mm, double.infinity),
-      margin: const pw.EdgeInsets.symmetric(horizontal: 1, vertical: 4),
+      margin: const pw.EdgeInsets.symmetric(horizontal: 0, vertical: 4),
       build: (_) => pw.Column(children: [
         pw.Text('QuickServe POS', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
         pw.SizedBox(height: 8),
@@ -496,7 +496,7 @@ public class RawPrint {
 
     doc.addPage(pw.Page(
       pageFormat: const PdfPageFormat(80 * PdfPageFormat.mm, double.infinity),
-      margin: const pw.EdgeInsets.symmetric(horizontal: 1, vertical: 4),
+      margin: const pw.EdgeInsets.symmetric(horizontal: 0, vertical: 4),
       build: (_) {
         final showCustomer =
             order.type.toUpperCase() == 'DELIVERY' ||
@@ -744,7 +744,7 @@ public class RawPrint {
 
     doc.addPage(pw.Page(
       pageFormat: const PdfPageFormat(80 * PdfPageFormat.mm, double.infinity),
-      margin: const pw.EdgeInsets.symmetric(horizontal: 1, vertical: 4),
+      margin: const pw.EdgeInsets.symmetric(horizontal: 0, vertical: 4),
       build: (_) {
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,

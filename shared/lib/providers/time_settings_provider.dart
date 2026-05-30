@@ -197,15 +197,17 @@ class TimeHelper {
   }
 
   static String formatTime(DateTime dt) {
-    if ((_timeFormat ?? '24h') == '12h') return DateFormat('hh:mm a').format(dt);
-    return DateFormat('HH:mm').format(dt);
+    final local = dt.toLocal();
+    if ((_timeFormat ?? '24h') == '12h') return DateFormat('hh:mm a').format(local);
+    return DateFormat('HH:mm').format(local);
   }
 
   static String formatDate(DateTime dt) {
+    final local = dt.toLocal();
     try {
-      return DateFormat(_dateFormat ?? 'dd/MM/yyyy').format(dt);
+      return DateFormat(_dateFormat ?? 'dd/MM/yyyy').format(local);
     } catch (_) {
-      return DateFormat('dd/MM/yyyy').format(dt);
+      return DateFormat('dd/MM/yyyy').format(local);
     }
   }
 
