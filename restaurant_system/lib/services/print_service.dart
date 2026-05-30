@@ -744,7 +744,7 @@ public class RawPrint {
 
     doc.addPage(pw.Page(
       pageFormat: const PdfPageFormat(80 * PdfPageFormat.mm, double.infinity),
-      margin: const pw.EdgeInsets.symmetric(horizontal: 0, vertical: 4),
+      margin: const pw.EdgeInsets.only(left: 4, right: 4, bottom: 4),
       build: (_) {
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -802,23 +802,21 @@ public class RawPrint {
             _rxSep(),
             pw.SizedBox(height: 3),
 
-            // ── 5. Order number (large, centered, no label) ───────────
-            pw.Center(
-              child: pw.Text(
-                displayOrderNum,
-                style: pw.TextStyle(
-                    fontSize: 16, fontWeight: pw.FontWeight.bold),
-              ),
-            ),
-            pw.SizedBox(height: 2),
-
-            // ── 6. Date and time (centered, no label) ─────────────────
-            pw.Center(
-              child: pw.Text(
-                _formatDateTime(order.createdAt),
-                style: pw.TextStyle(
-                    fontSize: 10, fontWeight: pw.FontWeight.bold),
-              ),
+            // ── 5. Order number (right, bold) + date (left) on same line ──
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  _formatDateTime(order.createdAt),
+                  style: pw.TextStyle(
+                      fontSize: 10, fontWeight: pw.FontWeight.bold),
+                ),
+                pw.Text(
+                  '#$displayOrderNum',
+                  style: pw.TextStyle(
+                      fontSize: 12, fontWeight: pw.FontWeight.bold),
+                ),
+              ],
             ),
             pw.SizedBox(height: 4),
 
@@ -870,13 +868,9 @@ public class RawPrint {
             if (isDelivery && order.deliveryFee > 0)
               _rxTotal('سعر التوصيل', _formatPrice(order.deliveryFee)),
 
-            // ── 18. Grand total (bold, 13pt) ──────────────────────────
+            // ── 18. Grand total ────────────────────────────────────────
             pw.SizedBox(height: 2),
-            _rxTotal(
-              'الإجمالي النهائي',
-              _formatPrice(order.total),
-              fontSize: 13,
-            ),
+            _rxTotal('الإجمالي النهائي', _formatPrice(order.total)),
             pw.SizedBox(height: 4),
 
             // ── 19. Separator ──────────────────────────────────────────
