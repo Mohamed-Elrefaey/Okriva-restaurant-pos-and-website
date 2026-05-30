@@ -1,4 +1,3 @@
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -91,13 +90,6 @@ class _PinLoginScreenState extends State<PinLoginScreen>
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
 
-  Future<bool> _isOnline() async {
-    final result = await Connectivity().checkConnectivity();
-    return result.contains(ConnectivityResult.wifi) ||
-        result.contains(ConnectivityResult.mobile) ||
-        result.contains(ConnectivityResult.ethernet);
-  }
-
   void _showError(String msg) {
     setState(() => _errorMsg = msg);
     _errorCtrl.forward(from: 0);
@@ -127,36 +119,33 @@ class _PinLoginScreenState extends State<PinLoginScreen>
     final loginSlug = branchSlug.isNotEmpty ? branchSlug : restaurantSlug;
 
     // ── Online path ──────────────────────────────────────────────────────────
-    if (await _isOnline()) {
-      try {
-        final auth = context.read<AuthProvider>();
-        final ok   = await auth
-            .login(pin, restaurantSlug: loginSlug, appType: 'unified')
-            .timeout(const Duration(seconds: 8));
+    try {
+      final auth = context.read<AuthProvider>();
+      final ok   = await auth
+          .login(pin, restaurantSlug: loginSlug, appType: 'unified')
+          .timeout(const Duration(seconds: 8));
 
-        if (!mounted) return;
+      if (!mounted) return;
 
-        if (ok && auth.currentUser != null) {
-          // Immediately persist restaurant so offline login works next time
-          await _cacheForOffline(auth, loginSlug, pin, prefs);
-          // Restart background sync timers (they were stopped on the previous logout)
-          SyncService.startPeriodicSync();
-          BackgroundSyncService.startPeriodicSync();
-          widget.onLoginSuccess?.call();
-          _routeByRole(auth.currentUser!.role);
-          return;
-        }
-
-        // auth.login returned false (wrong PIN, disabled user, etc.)
-        _showError(auth.error ?? 'رقم سري غير صحيح');
-        setState(() => _isLoading = false);
+      if (ok && auth.currentUser != null) {
+        // Immediately persist restaurant so offline login works next time
+        await _cacheForOffline(auth, loginSlug, pin, prefs);
+        // Restart background sync timers (they were stopped on the previous logout)
+        SyncService.startPeriodicSync();
+        BackgroundSyncService.startPeriodicSync();
+        widget.onLoginSuccess?.call();
+        _routeByRole(auth.currentUser!.role);
         return;
-
-      } catch (e) {
-        // 401-style errors from ApiException bubble up as auth.error = false path above.
-        // Any other exception (timeout, socket) → fall through to offline.
-        if (!mounted) return;
       }
+
+      // auth.login returned false (wrong PIN, disabled user, etc.)
+      _showError(auth.error ?? 'رقم سري غير صحيح');
+      setState(() => _isLoading = false);
+      return;
+
+    } catch (e) {
+      // Any other exception (timeout, socket) → fall through to offline.
+      if (!mounted) return;
     }
 
     // ── Offline path ─────────────────────────────────────────────────────────

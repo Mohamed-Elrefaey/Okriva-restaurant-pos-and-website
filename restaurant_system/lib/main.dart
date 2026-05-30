@@ -84,11 +84,6 @@ void main() async {
       '';
 
   BackgroundSyncService.configure(_sharedApiService, restaurantSlug: syncSlug.isNotEmpty ? syncSlug : null);
-  BackgroundSyncService.startPeriodicSync();
-
-  if (syncSlug.isNotEmpty) {
-    SyncService.startPeriodicSync(restaurantSlug: syncSlug);
-  }
 
   // Resolve first-launch vs returning-user routing before runApp so _buildHome
   // can be synchronous (no FutureBuilder required on the hot path).
