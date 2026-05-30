@@ -515,8 +515,8 @@ NavigationRail with 11 sections:
 - Restaurant info from SharedPreferences: `restaurant_name_ar`, `restaurant_name_en`, `restaurant_phone_numbers`
 - Cash drawer kick uses Win32 spooler API (PowerShell script) for ESC/POS raw bytes — bypasses GDI
 - Printer config cached in memory + SharedPreferences (`cached_printers_json`) for offline fallback
-- Kitchen receipt: 58mm roll, 2 columns (qty + item), shows customer info only for DELIVERY and PICKUP_UNPAID
-- Invoice receipt: 58mm roll, logo + name + phones + separator + order# + date + customer section + 4-column items table + totals + footer "شكراً لزيارتكم"
+- Kitchen receipt: 80mm roll, 2 columns (qty + item), shows customer info only for DELIVERY and PICKUP_UNPAID
+- Invoice receipt: 80mm roll, logo + name + phones + separator + order# + date + customer section + 4-column items table + totals + footer "شكراً لزيارتكم"
 - Sizes named "سعر واحد" / "single price" / "default" are hidden on receipts
 
 ### `SocketService` (`lib/services/socket_service.dart`)
@@ -898,7 +898,7 @@ make reset    # down -v + up + follow logs
 - **Customer placeholder:** Phone `0000000000` and name "عميل نقد" / "cash customer" are placeholders — hidden from receipts.
 - **Serial number:** Format `#N-DDMM`, daily reset, max 1000/day, generated inside atomic DB transaction.
 - **Arabic font:** Cairo (Regular + Bold) loaded once per session via `PdfGoogleFonts`.
-- **Receipt paper:** 58mm thermal roll (`PdfPageFormat(58 * PdfPageFormat.mm, double.infinity)`).
+- **Receipt paper:** 80mm thermal roll (`PdfPageFormat(80 * PdfPageFormat.mm, double.infinity)`).
 - **Admin branch switch:** Send `X-Branch-ID: <branchId>` header. Only valid for ADMIN role.
 - **`hallOrderCustomerName = 'اوردر صاله'`** used for DINE_IN orders without a named customer.
 - **`localOrdersVersion`** in `PosProvider` is incremented immediately after local DB write so `UnpaidOrdersScreen` refreshes without waiting for the 10s sync cycle.
