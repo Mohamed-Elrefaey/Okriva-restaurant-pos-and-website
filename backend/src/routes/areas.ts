@@ -1,10 +1,9 @@
 ﻿import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { requireAuth, requireAdmin, AuthRequest } from '../middleware/auth';
 import { socketIO } from '../index';
+import prisma from '../lib/prisma';
 
 const router = Router();
-const prisma = new PrismaClient();
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
   try {
@@ -164,34 +163,18 @@ router.delete('/:id', requireAdmin, async (req: AuthRequest, res) => {
     const { id } = req.params;
     const branchId = req.user?.branchId;
 
-    const area = await prisma.area.findFirst({
-      where: { id, branchId },
-      include: {
-        orders: { take: 1 },
-        addresses: { take: 1 }
-      }
-    });
+    const area = await prisma.area.findFirst({ where: { id, branchId } });
 
     if (!area) {
       return res.status(404).json({ error: 'Area not found' });
     }
 
-    const hasRelatedData = area.orders.length > 0 || area.addresses.length > 0;
-
-    if (hasRelatedData) {
-      await prisma.area.update({
-        where: { id },
-        data: { isActive: false }
-      });
-      console.log(`🔴 Area deactivated (soft delete): ${area.nameAr}`);
-      if (socketIO) socketIO.to(`pos_${branchId}`).emit('areas:updated', { branchId });
-      res.json({ success: true, message: 'تم تعطيل المنطقة (مرتبطة بطلبات سابقة)' });
-    } else {
-      await prisma.area.delete({ where: { id } });
-      console.log(`🗑️ Area deleted: ${area.nameAr}`);
-      if (socketIO) socketIO.to(`pos_${branchId}`).emit('areas:updated', { branchId });
-      res.json({ success: true, message: 'تم حذف المنطقة نهائياً' });
-    }
+    await prisma.order.updateMany({ where: { areaId: id }, data: { areaId: null } });
+    await prisma.customerAddress.updateMany({ where: { areaId: id }, data: { areaId: null } });
+    await prisma.area.delete({ where: { id } });
+    console.log(`🗑️ Area deleted: ${area.nameAr}`);
+    if (socketIO) socketIO.to(`pos_${branchId}`).emit('areas:updated', { branchId });
+    res.json({ success: true, message: 'تم حذف المنطقة نهائياً' });
 
   } catch (error: any) {
     console.error('Delete area error:', error);

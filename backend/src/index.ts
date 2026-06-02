@@ -3,7 +3,7 @@ import { createServer } from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { PrismaClient } from '@prisma/client';
+import prismaDefault from './lib/prisma';
 import path from 'path';
 import { findOrCreateCustomer } from './services/customerService';
 import { getNextSerialNumber } from './services/serialNumberService';
@@ -17,11 +17,15 @@ dotenv.config();
 const _rawCorsOrigin = process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:5000';
 const _allowedOrigins = _rawCorsOrigin.split(',').map((o) => o.trim()).filter(Boolean);
 const _corsOriginFn = (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-  if (!origin || _allowedOrigins.includes('*') || _allowedOrigins.includes(origin)) {
-    callback(null, true);
-  } else {
-    callback(new Error(`CORS: origin ${origin} not allowed`));
-  }
+  // Allow requests with no origin (desktop apps, Postman, same-origin)
+  if (!origin) return callback(null, true);
+  // Wildcard bypass
+  if (_allowedOrigins.includes('*')) return callback(null, true);
+  // Explicit match
+  if (_allowedOrigins.includes(origin)) return callback(null, true);
+  // Allow any localhost port — covers Flutter dev server's random port assignment
+  if (/^https?:\/\/localhost(:\d+)?$/.test(origin)) return callback(null, true);
+  callback(new Error(`CORS: origin ${origin} not allowed`));
 };
 
 if (_allowedOrigins.includes('*')) {
@@ -40,7 +44,7 @@ const io = new Server(httpServer, {
   },
 });
 
-export const prisma = new PrismaClient();
+export const prisma = prismaDefault;
 export const socketIO = io;
 
 // ── CORS (restricted) ───────────────────────────────────────────────────────
@@ -178,43 +182,6 @@ app.use('/api/restaurant', restaurantRoutes);
 // Restaurant settings (admin-only, scoped to the admin's restaurant)
 const restaurantsRoutes = require('./routes/restaurants').default;
 app.use('/api/restaurants', restaurantsRoutes);
-
-// Public endpoint - get active restaurants (for login screen dropdown)
-app.get('/api/restaurants/active', async (req: any, res) => {
-  try {
-    const restaurants = await prisma.restaurant.findMany({
-      where: { isActive: true },
-      select: { id: true, name: true, nameAr: true, slug: true, isActive: true, _count: { select: { branches: true } } },
-    });
-    const result = restaurants.map((r) => ({
-      id: r.id,
-      name: r.name,
-      nameAr: r.nameAr,
-      slug: r.slug,
-      isActive: r.isActive,
-      branchCount: r._count.branches,
-    }));
-    res.json(result);
-  } catch (error) {
-    res.status(500).json({ error: 'خطأ في جلب المطاعم' });
-  }
-});
-
-// Public endpoint - get branches for a restaurant (for login screen branch dropdown)
-app.get('/api/dev/restaurants/:slug/branches', async (req: any, res) => {
-  try {
-    const restaurant = await prisma.restaurant.findUnique({ where: { slug: req.params.slug } });
-    if (!restaurant) return res.status(404).json({ error: 'المطعم غير موجود' });
-    const branches = await prisma.branch.findMany({
-      where: { restaurantId: restaurant.id, isActive: true },
-      select: { id: true, name: true, nameAr: true, slug: true, isMain: true },
-      orderBy: [{ isMain: 'desc' }, { name: 'asc' }],
-    });
-    res.json(branches);
-  } catch (error) {
-    res.status(500).json({ error: 'خطأ في جلب الفروع' });
-  }
-});
 
 // Public endpoint - get branch by slug
 app.get('/api/restaurants/by-slug/:slug', async (req: any, res) => {
@@ -374,9 +341,10 @@ app.use('/api/printers', requireAuth, printerRoutes);
 app.use('/api/offline', requireAuth, offlineRoutes);
 app.use('/api/drivers', requireAuth, driverRoutes);
 
-// Bi-directional sync endpoints (push/pull/initial)
+// Sync endpoints — auth handled per-route (JWT for pull/status, API key for push).
+// Do NOT apply requireAuth globally here to allow branch API key auth on /buffer.
 const syncRoutes = require('./routes/sync').default;
-app.use('/api/sync', requireAuth, syncRoutes);
+app.use('/api/sync', syncRoutes);
 
 // Branch management (admin only)
 const branchRoutes = require('./routes/branches').default;
