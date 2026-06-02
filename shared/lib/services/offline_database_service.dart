@@ -23,7 +23,7 @@ class OfflineDatabaseService {
     final path = join(documentsPath.path, 'quickserve_offline.db');
     return await openDatabase(
       path,
-      version: 11,
+      version: 12,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -51,6 +51,7 @@ class OfflineDatabaseService {
         description TEXT,
         order_index INTEGER,
         is_active INTEGER,
+        updated_at INTEGER,
         FOREIGN KEY (restaurant_id) REFERENCES restaurant(id)
       )
     ''');
@@ -66,6 +67,7 @@ class OfflineDatabaseService {
         type TEXT,
         is_active INTEGER,
         is_available INTEGER,
+        updated_at INTEGER,
         FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
         FOREIGN KEY (category_id) REFERENCES category(id)
       )
@@ -80,6 +82,7 @@ class OfflineDatabaseService {
         sku TEXT,
         prep_time INTEGER,
         is_available INTEGER,
+        updated_at INTEGER,
         FOREIGN KEY (product_id) REFERENCES product(id)
       )
     ''');
@@ -89,8 +92,10 @@ class OfflineDatabaseService {
         restaurant_id TEXT,
         name TEXT,
         name_ar TEXT,
+        description TEXT,
         price REAL,
         is_active INTEGER,
+        updated_at INTEGER,
         FOREIGN KEY (restaurant_id) REFERENCES restaurant(id)
       )
     ''');
@@ -198,6 +203,11 @@ class OfflineDatabaseService {
         last_modified INTEGER DEFAULT (strftime('%s', 'now')),
         deleted INTEGER DEFAULT 0,
         created_at TEXT,
+        shift_id TEXT,
+        rejected_by_id TEXT,
+        rejected_by_name TEXT,
+        rejection_reason TEXT,
+        rejected_at TEXT,
         synced_at TEXT,
         FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
         FOREIGN KEY (customer_id) REFERENCES customer(id),
@@ -305,6 +315,15 @@ class OfflineDatabaseService {
         debugPrint('DB migration v11: added landmark to customer_address');
       } catch (_) {}
     }
+    if (oldVersion < 12) {
+      // Phase 2 catalog: updated_at on catalog tables + description on global_extra
+      try { await db.execute('ALTER TABLE category     ADD COLUMN updated_at INTEGER'); } catch (_) {}
+      try { await db.execute('ALTER TABLE product      ADD COLUMN updated_at INTEGER'); } catch (_) {}
+      try { await db.execute('ALTER TABLE product_size ADD COLUMN updated_at INTEGER'); } catch (_) {}
+      try { await db.execute('ALTER TABLE global_extra ADD COLUMN updated_at INTEGER'); } catch (_) {}
+      try { await db.execute('ALTER TABLE global_extra ADD COLUMN description TEXT'); } catch (_) {}
+      debugPrint('DB migration v12: catalog timestamps + global_extra.description');
+    }
   }
 
   // ============ SYNC METHODS ============
@@ -323,87 +342,157 @@ class OfflineDatabaseService {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  static Future<void> syncCategories(List<Map<String, dynamic>> categories, String restaurantId) async {
-    final db = await database;
+  static Future<void> syncCategories(
+      List<Map<String, dynamic>> categories, String restaurantId) async {
+    final db  = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
     await db.transaction((txn) async {
-      await txn.delete('category', where: 'restaurant_id = ?', whereArgs: [restaurantId]);
+      // Remove categories that are no longer on the server
+      final serverIds = categories.map((c) => c['id'] as String).toSet();
+      if (serverIds.isNotEmpty) {
+        final placeholders = List.filled(serverIds.length, '?').join(',');
+        await txn.rawDelete(
+          'DELETE FROM category WHERE restaurant_id = ? AND id NOT IN ($placeholders)',
+          [restaurantId, ...serverIds],
+        );
+      } else {
+        await txn.delete('category',
+            where: 'restaurant_id = ?', whereArgs: [restaurantId]);
+      }
       for (final cat in categories) {
         await txn.insert('category', {
-          'id': cat['id'],
+          'id':           cat['id'],
           'restaurant_id': restaurantId,
-          'name': cat['name'],
-          'name_ar': cat['nameAr'],
-          'description': cat['description'],
-          'order_index': cat['orderIndex'] ?? cat['sortOrder'] ?? 0,
-          'is_active': cat['isActive'] ? 1 : 0,
+          'name':         cat['name'],
+          'name_ar':      cat['nameAr'] ?? cat['name_ar'] ?? cat['name'],
+          'description':  cat['description'],
+          'order_index':  cat['orderIndex'] ?? cat['sortOrder'] ?? cat['order_index'] ?? 0,
+          'is_active':    _boolToInt(cat['isActive'] ?? true),
+          'updated_at':   now,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
   }
 
-  static Future<void> syncProducts(List<Map<String, dynamic>> products, String restaurantId) async {
-    final db = await database;
+  static Future<void> syncProducts(
+      List<Map<String, dynamic>> products, String restaurantId) async {
+    final db  = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
     await db.transaction((txn) async {
-      await txn.delete('product_size',
-          where: 'product_id IN (SELECT id FROM product WHERE restaurant_id = ?)',
-          whereArgs: [restaurantId]);
-      await txn.delete('product_extra_relation',
-          where: 'product_id IN (SELECT id FROM product WHERE restaurant_id = ?)',
-          whereArgs: [restaurantId]);
-      await txn.delete('product', where: 'restaurant_id = ?', whereArgs: [restaurantId]);
+      final serverIds = products.map((p) => p['id'] as String).toSet();
+
+      // Remove products not on server (cascades sizes+extras via DELETE below)
+      if (serverIds.isNotEmpty) {
+        final placeholders = List.filled(serverIds.length, '?').join(',');
+        await txn.rawDelete(
+          'DELETE FROM product_size WHERE product_id IN '
+          '(SELECT id FROM product WHERE restaurant_id = ? AND id NOT IN ($placeholders))',
+          [restaurantId, ...serverIds],
+        );
+        await txn.rawDelete(
+          'DELETE FROM product_extra_relation WHERE product_id IN '
+          '(SELECT id FROM product WHERE restaurant_id = ? AND id NOT IN ($placeholders))',
+          [restaurantId, ...serverIds],
+        );
+        await txn.rawDelete(
+          'DELETE FROM product WHERE restaurant_id = ? AND id NOT IN ($placeholders)',
+          [restaurantId, ...serverIds],
+        );
+      } else {
+        await txn.rawDelete(
+          'DELETE FROM product_size WHERE product_id IN '
+          '(SELECT id FROM product WHERE restaurant_id = ?)',
+          [restaurantId]);
+        await txn.rawDelete(
+          'DELETE FROM product_extra_relation WHERE product_id IN '
+          '(SELECT id FROM product WHERE restaurant_id = ?)',
+          [restaurantId]);
+        await txn.delete('product',
+            where: 'restaurant_id = ?', whereArgs: [restaurantId]);
+      }
 
       for (final product in products) {
         await txn.insert('product', {
-          'id': product['id'],
+          'id':           product['id'],
           'restaurant_id': restaurantId,
-          'category_id': product['categoryId'],
-          'name': product['name'],
-          'name_ar': product['nameAr'],
-          'description': product['description'],
-          'image_url': product['imageUrl'],
-          'type': product['type'],
-          'is_active': product['isActive'] ? 1 : 0,
-          'is_available': product['isAvailable'] ? 1 : 0,
+          'category_id':  product['categoryId'] ?? product['category_id'],
+          'name':         product['name'],
+          'name_ar':      product['nameAr'] ?? product['name_ar'] ?? product['name'],
+          'description':  product['description'],
+          'image_url':    product['imageUrl'] ?? product['image_url'],
+          'type':         product['type'] ?? 'FIXED',
+          'is_active':    _boolToInt(product['isActive'] ?? product['is_active'] ?? true),
+          'is_available': _boolToInt(product['isAvailable'] ?? product['is_available'] ?? true),
+          'updated_at':   now,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+        // Sizes — replace all for this product
+        await txn.delete('product_size',
+            where: 'product_id = ?', whereArgs: [product['id']]);
         final sizes = product['sizes'] as List? ?? [];
         for (final size in sizes) {
           await txn.insert('product_size', {
-            'id': size['id'],
+            'id':         size['id'],
             'product_id': product['id'],
-            'name': size['name'],
-            'name_ar': size['nameAr'],
-            'price': size['price'],
-            'sku': size['sku'],
-            'prep_time': size['prepTime'] ?? 15,
+            'name':       size['name'],
+            'name_ar':    size['nameAr'] ?? size['name_ar'] ?? size['name'],
+            'price':      size['price'],
+            'sku':        size['sku'],
+            'prep_time':  size['prepTime'] ?? size['prep_time'] ?? 15,
             'is_available': 1,
+            'updated_at': now,
           }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
+
+        // Extras relations
+        await txn.delete('product_extra_relation',
+            where: 'product_id = ?', whereArgs: [product['id']]);
         final extras = product['extras'] as List? ?? [];
         for (final extra in extras) {
           await txn.insert('product_extra_relation', {
             'product_id': product['id'],
-            'extra_id': extra['id'],
+            'extra_id':   extra['id'],
           }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
       }
     });
   }
 
-  static Future<void> syncGlobalExtras(List<Map<String, dynamic>> extras, String restaurantId) async {
-    final db = await database;
+  static Future<void> syncGlobalExtras(
+      List<Map<String, dynamic>> extras, String restaurantId) async {
+    final db  = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
     await db.transaction((txn) async {
-      await txn.delete('global_extra', where: 'restaurant_id = ?', whereArgs: [restaurantId]);
+      final serverIds = extras.map((e) => e['id'] as String).toSet();
+      if (serverIds.isNotEmpty) {
+        final placeholders = List.filled(serverIds.length, '?').join(',');
+        await txn.rawDelete(
+          'DELETE FROM global_extra WHERE restaurant_id = ? AND id NOT IN ($placeholders)',
+          [restaurantId, ...serverIds],
+        );
+      } else {
+        await txn.delete('global_extra',
+            where: 'restaurant_id = ?', whereArgs: [restaurantId]);
+      }
       for (final extra in extras) {
         await txn.insert('global_extra', {
-          'id': extra['id'],
+          'id':           extra['id'],
           'restaurant_id': restaurantId,
-          'name': extra['name'],
-          'name_ar': extra['nameAr'],
-          'price': extra['price'],
-          'is_active': extra['isActive'] ? 1 : 0,
-        });
+          'name':         extra['name'],
+          'name_ar':      extra['nameAr'] ?? extra['name_ar'] ?? extra['name'],
+          'description':  extra['description'],
+          'price':        extra['price'] ?? 0.0,
+          'is_active':    _boolToInt(extra['isActive'] ?? extra['is_active'] ?? true),
+          'updated_at':   now,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
+  }
+
+  static int _boolToInt(dynamic v) {
+    if (v is bool) return v ? 1 : 0;
+    if (v is int)  return v;
+    return 1;
   }
 
   static Future<void> syncAreas(List<Map<String, dynamic>> areas, String restaurantId) async {
@@ -685,7 +774,7 @@ class OfflineDatabaseService {
 
   static Future<Map<String, dynamic>?> getUserByPin(String pin, String restaurantId) async {
     final db = await database;
-    final users = await db.query('user',
+    final users = await db.query('"user"',
         where: 'restaurant_id = ? AND is_active = 1',
         whereArgs: [restaurantId]);
     for (final user in users) {
@@ -698,6 +787,31 @@ class OfflineDatabaseService {
         match = storedPin == pin;
       }
       if (match) return user;
+    }
+    return null;
+  }
+
+  /// Single-restaurant mode: find any active user matching [pin].
+  /// If [requiredRole] is provided, only returns a match for that role.
+  static Future<Map<String, dynamic>?> findUserByPin(
+      String pin, {String? requiredRole}) async {
+    final db = await database;
+    final users = await db.query('"user"', where: 'is_active = 1');
+    for (final user in users) {
+      final storedPin = user['pin'] as String? ?? '';
+      if (storedPin.isEmpty) continue;
+      bool match;
+      if (storedPin.startsWith('\$2')) {
+        match = BCrypt.checkpw(pin, storedPin);
+      } else {
+        match = storedPin == pin;
+      }
+      if (!match) continue;
+      if (requiredRole != null) {
+        final role = (user['role'] as String? ?? '').toUpperCase();
+        if (role != requiredRole.toUpperCase()) continue;
+      }
+      return user;
     }
     return null;
   }
@@ -717,12 +831,17 @@ class OfflineDatabaseService {
     final newTs = (order['lastModified'] as int?) ?? DateTime.now().millisecondsSinceEpoch;
 
     // LWW check: if the local record is already newer, do not overwrite it.
+    // Also captures existing deleted flag to prevent sync from resurrecting
+    // soft-deleted orders (reports filter WHERE deleted IS NULL OR deleted = 0).
     // Wrapped in try/catch: a pre-migration DB missing the column must not crash order save.
+    int existingDeleted = 0;
     try {
       final existing = await db.query('order',
-          columns: ['last_modified'], where: 'id = ?', whereArgs: [id], limit: 1);
+          columns: ['last_modified', 'deleted'],
+          where: 'id = ?', whereArgs: [id], limit: 1);
       if (existing.isNotEmpty) {
         final storedTs = existing.first['last_modified'] as int? ?? 0;
+        existingDeleted = (existing.first['deleted'] as int?) ?? 0;
         if (storedTs > newTs) {
           debugPrint('⏭ saveOrder: skip LWW (local=$storedTs > incoming=$newTs) id=$id');
           return id;
@@ -761,8 +880,13 @@ class OfflineDatabaseService {
         'is_printed': (order['isPrinted'] == true || order['isPrinted'] == 1) ? 1 : 0,
         'is_synced': (order['isSynced'] == true || order['isSynced'] == 1) ? 1 : 0,
         'last_modified': newTs,
-        'deleted': 0,
+        'deleted': existingDeleted,
         'created_at': order['createdAt'] ?? DateTime.now().toIso8601String(),
+        'shift_id': order['shiftId'],
+        'rejected_by_id': order['rejectedById'],
+        'rejected_by_name': order['rejectedByName'],
+        'rejection_reason': order['rejectionReason'],
+        'rejected_at': order['rejectedAt'],
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
       final items = order['items'] as List? ?? [];
@@ -987,6 +1111,227 @@ class OfflineDatabaseService {
     } catch (_) {}
   }
 
+  /// Permanently deletes a product and its child rows (sizes, extra relations)
+  /// from the local database.  Returns true if a row was actually removed.
+  static Future<bool> deleteProduct(String productId) async {
+    final db = await database;
+    final count = await db.transaction<int>((txn) async {
+      await txn.delete('product_size',
+          where: 'product_id = ?', whereArgs: [productId]);
+      await txn.delete('product_extra_relation',
+          where: 'product_id = ?', whereArgs: [productId]);
+      return txn.delete('product',
+          where: 'id = ?', whereArgs: [productId]);
+    });
+    return count > 0;
+  }
+
+  /// Permanently deletes a category row from the local database.
+  static Future<bool> deleteCategory(String categoryId) async {
+    final db = await database;
+    final count = await db.delete('category',
+        where: 'id = ?', whereArgs: [categoryId]);
+    return count > 0;
+  }
+
+  /// Permanently deletes a customer and their addresses from the local DB.
+  static Future<bool> deleteCustomer(String customerId) async {
+    final db = await database;
+    final count = await db.transaction<int>((txn) async {
+      await txn.delete('customer_address',
+          where: 'customer_id = ?', whereArgs: [customerId]);
+      return txn.delete('customer',
+          where: 'id = ?', whereArgs: [customerId]);
+    });
+    return count > 0;
+  }
+
+  /// Permanently deletes a driver row from the local database.
+  static Future<bool> deleteDriver(String driverId) async {
+    final db = await database;
+    final count = await db.delete('driver',
+        where: 'id = ?', whereArgs: [driverId]);
+    return count > 0;
+  }
+
+  /// Permanently deletes an area row from the local database.
+  static Future<bool> deleteArea(String areaId) async {
+    final db = await database;
+    final count = await db.delete('area',
+        where: 'id = ?', whereArgs: [areaId]);
+    return count > 0;
+  }
+
+  /// Permanently deletes a global extra row from the local database.
+  static Future<bool> deleteGlobalExtra(String extraId) async {
+    final db = await database;
+    final count = await db.delete('global_extra',
+        where: 'id = ?', whereArgs: [extraId]);
+    return count > 0;
+  }
+
+  // ──────────────────────────────────────────────────────────────
+  // Individual upsert helpers (local-first writes)
+  // ──────────────────────────────────────────────────────────────
+
+  static Future<void> upsertCategory(
+      Map<String, dynamic> cat, String restaurantId) async {
+    final db = await database;
+    await db.insert('category', {
+      'id':           cat['id'],
+      'restaurant_id': restaurantId,
+      'name':         cat['name'] ?? cat['nameAr'] ?? '',
+      'name_ar':      cat['nameAr'] ?? cat['name_ar'] ?? cat['name'] ?? '',
+      'description':  cat['description'],
+      'order_index':  cat['orderIndex'] ?? cat['order_index'] ?? 0,
+      'is_active':    _boolToInt(cat['isActive'] ?? cat['is_active'] ?? true),
+      'updated_at':   DateTime.now().millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static Future<void> upsertProduct(
+      Map<String, dynamic> product, String restaurantId) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.transaction((txn) async {
+      await txn.insert('product', {
+        'id':           product['id'],
+        'restaurant_id': restaurantId,
+        'category_id':  product['categoryId'] ?? product['category_id'],
+        'name':         product['name'] ?? product['nameAr'] ?? '',
+        'name_ar':      product['nameAr'] ?? product['name_ar'] ?? product['name'] ?? '',
+        'description':  product['description'],
+        'image_url':    product['imageUrl'] ?? product['image_url'],
+        'type':         product['type'] ?? 'FIXED',
+        'is_active':    _boolToInt(product['isActive'] ?? product['is_active'] ?? true),
+        'is_available': _boolToInt(product['isAvailable'] ?? product['is_available'] ?? true),
+        'updated_at':   now,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+      await txn.delete('product_size',
+          where: 'product_id = ?', whereArgs: [product['id']]);
+      final sizes = product['sizes'] as List? ?? [];
+      for (final size in sizes) {
+        final sizeMap = size is Map<String, dynamic> ? size : <String, dynamic>{};
+        final sizeId = sizeMap['id'] as String?;
+        if (sizeId == null || sizeId.isEmpty) continue;
+        await txn.insert('product_size', {
+          'id':         sizeId,
+          'product_id': product['id'],
+          'name':       sizeMap['name'] ?? sizeMap['nameAr'] ?? '',
+          'name_ar':    sizeMap['nameAr'] ?? sizeMap['name_ar'] ?? sizeMap['name'] ?? '',
+          'price':      (sizeMap['price'] as num?)?.toDouble() ?? 0,
+          'sku':        sizeMap['sku'],
+          'prep_time':  sizeMap['prepTime'] ?? sizeMap['prep_time'] ?? 15,
+          'is_available': 1,
+          'updated_at': now,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+
+      await txn.delete('product_extra_relation',
+          where: 'product_id = ?', whereArgs: [product['id']]);
+      final extraIds = product['extraIds'] as List? ?? [];
+      for (final eid in extraIds) {
+        if (eid == null) continue;
+        await txn.insert('product_extra_relation', {
+          'product_id': product['id'],
+          'extra_id':   eid.toString(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  static Future<void> upsertGlobalExtra(
+      Map<String, dynamic> extra, String restaurantId) async {
+    final db = await database;
+    await db.insert('global_extra', {
+      'id':           extra['id'],
+      'restaurant_id': restaurantId,
+      'name':         extra['name'] ?? extra['nameAr'] ?? '',
+      'name_ar':      extra['nameAr'] ?? extra['name_ar'] ?? extra['name'] ?? '',
+      'description':  extra['description'],
+      'price':        (extra['price'] as num?)?.toDouble() ?? 0,
+      'is_active':    _boolToInt(extra['isActive'] ?? extra['is_active'] ?? true),
+      'updated_at':   DateTime.now().millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static Future<void> upsertArea(
+      Map<String, dynamic> area, String restaurantId) async {
+    final db = await database;
+    await db.insert('area', {
+      'id':            area['id'],
+      'restaurant_id': restaurantId,
+      'name':          area['name'] ?? area['nameAr'] ?? '',
+      'name_ar':       area['nameAr'] ?? area['name_ar'] ?? area['name'] ?? '',
+      'delivery_fee':  (area['deliveryFee'] ?? area['delivery_fee'] ?? 0 as num).toDouble(),
+      'min_order':     (area['minOrder'] ?? area['min_order'] ?? 0 as num).toDouble(),
+      'estimated_time': area['estimatedTime'] ?? area['estimated_time'] ?? 30,
+      'is_active':     _boolToInt(area['isActive'] ?? area['is_active'] ?? true),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static Future<void> upsertUser(
+      Map<String, dynamic> user, String restaurantId) async {
+    final db = await database;
+    final pin = (user['pin'] as String? ?? '').trim();
+    await db.insert('"user"', {
+      'id':            user['id'],
+      'restaurant_id': restaurantId,
+      'name':          user['name'] ?? '',
+      'username':      user['username'] ?? '',
+      if (pin.isNotEmpty) 'pin': pin,
+      'role':          user['role'] ?? 'CASHIER',
+      'is_active':     _boolToInt(user['isActive'] ?? user['is_active'] ?? true),
+      'branch_id':     user['branchId'] ?? user['branch_id'],
+      'phone':         user['phone'] ?? '',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static Future<bool> deleteUser(String userId) async {
+    final db = await database;
+    final count = await db.delete('"user"',
+        where: 'id = ?', whereArgs: [userId]);
+    return count > 0;
+  }
+
+  // All-inclusive query variants (include inactive records for admin management)
+
+  static Future<List<Map<String, dynamic>>> getAllCategories(String restaurantId) async {
+    final db = await database;
+    return db.query('category',
+        where: 'restaurant_id = ?', whereArgs: [restaurantId],
+        orderBy: 'order_index ASC');
+  }
+
+  static Future<List<Map<String, dynamic>>> getAllAreas(String restaurantId) async {
+    final db = await database;
+    return db.query('area',
+        where: 'restaurant_id = ?', whereArgs: [restaurantId],
+        orderBy: 'name_ar ASC');
+  }
+
+  static Future<List<Map<String, dynamic>>> getAllDrivers(String restaurantId) async {
+    final db = await database;
+    return db.query('driver',
+        where: 'restaurant_id = ?', whereArgs: [restaurantId],
+        orderBy: 'name ASC');
+  }
+
+  static Future<List<Map<String, dynamic>>> getAllProducts(
+      String restaurantId) async {
+    final db = await database;
+    return db.query('product',
+        where: 'restaurant_id = ?', whereArgs: [restaurantId]);
+  }
+
+  static Future<List<Map<String, dynamic>>> getUsers(String restaurantId) async {
+    final db = await database;
+    return db.query('"user"',
+        where: 'restaurant_id = ?', whereArgs: [restaurantId],
+        orderBy: 'name ASC');
+  }
+
   /// After a full server sync, soft-deletes local orders that no longer exist
   /// on the server. Guards against destroying offline-created orders that are
   /// still pending INSERT in the sync queue.
@@ -1038,6 +1383,60 @@ class OfflineDatabaseService {
       'is_paid': isPaid ? 1 : 0,
       'last_modified': DateTime.now().millisecondsSinceEpoch,
     }, where: 'id = ?', whereArgs: [orderId]);
+  }
+
+  /// Full field update for edit-order flow (offline-first, no server call).
+  /// Updates the order row and replaces its items when [data] contains 'items'.
+  static Future<void> updateOrderLocally(
+    String orderId,
+    Map<String, dynamic> data,
+  ) async {
+    final db = await database;
+    final ts = DateTime.now().millisecondsSinceEpoch;
+
+    final update = <String, dynamic>{'last_modified': ts, 'is_synced': 0};
+    if (data.containsKey('type'))            update['type']             = data['type'];
+    if (data.containsKey('status'))          update['status']           = data['status'];
+    if (data.containsKey('isPaid'))          update['is_paid']          = data['isPaid'] == true ? 1 : 0;
+    if (data.containsKey('customerName'))    update['customer_name']    = data['customerName'];
+    if (data.containsKey('customerPhone'))   update['customer_phone']   = data['customerPhone'];
+    if (data.containsKey('deliveryAddress')) update['delivery_address'] = data['deliveryAddress'];
+    if (data.containsKey('areaId'))          update['area_id']          = data['areaId'];
+    if (data.containsKey('notes'))           update['notes']            = data['notes'];
+    if (data.containsKey('deliveryFee'))     update['delivery_fee']     = (data['deliveryFee'] as num?)?.toDouble() ?? 0;
+    if (data.containsKey('subtotal'))        update['subtotal']         = (data['subtotal']    as num?)?.toDouble();
+    if (data.containsKey('total'))           update['total']            = (data['total']       as num?)?.toDouble();
+
+    await db.update('"order"', update, where: 'id = ?', whereArgs: [orderId]);
+
+    final itemsList = data['items'] as List?;
+    if (itemsList != null) {
+      final oldItems = await db.query('order_item',
+          columns: ['id'], where: 'order_id = ?', whereArgs: [orderId]);
+      for (final old in oldItems) {
+        await db.delete('order_item_extra',
+            where: 'order_item_id = ?', whereArgs: [old['id']]);
+      }
+      await db.delete('order_item', where: 'order_id = ?', whereArgs: [orderId]);
+
+      for (int i = 0; i < itemsList.length; i++) {
+        final item = itemsList[i] as Map;
+        final itemId = '${orderId}_item_$i';
+        await db.insert('order_item', {
+          'id': itemId,
+          'order_id': orderId,
+          'product_id': item['productId'],
+          'product_name': item['productName'],
+          'size_id': item['sizeId'],
+          'size_name': item['sizeName'],
+          'size_price': (item['sizePrice'] ?? 0).toDouble(),
+          'quantity': item['quantity'],
+          'unit_price': (item['unitPrice'] ?? 0).toDouble(),
+          'total_price': (item['totalPrice'] ?? 0).toDouble(),
+          'notes': item['notes'],
+        });
+      }
+    }
   }
 
   /// Atomically marks an order COMPLETED + paid across ALL rows that belong to
