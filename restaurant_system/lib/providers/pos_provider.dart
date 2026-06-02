@@ -6,8 +6,10 @@ import 'package:quickserve_shared/models/area_model.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import '../services/pos_local_storage.dart';
 import '../services/restaurant_api_service.dart';
+import '../services/shift_service.dart';
 import '../services/socket_service.dart';
 import '../services/sync_service.dart';
+import '../services/sync/sync_push_service.dart';
 
 class PosProvider extends ChangeNotifier {
   final RestaurantApiService _apiService;
@@ -28,6 +30,7 @@ class PosProvider extends ChangeNotifier {
   // Incremented every time an order is saved to local DB so that
   // UnpaidOrdersScreen can react immediately (offline-first).
   int _localOrdersVersion = 0;
+  bool _hasActiveShift = false;
 
   PosProvider(this._apiService);
 
@@ -39,16 +42,31 @@ class PosProvider extends ChangeNotifier {
   int get webOrdersBadge => _webOrdersBadge;
   int get unpaidOrdersBadge => _unpaidOrdersBadge;
   bool get isAcceptingWebOrders => _isAcceptingWebOrders;
-  bool get showWebOrdersPanel => _isServerReachable && _isAcceptingWebOrders;
+  bool get showWebOrdersPanel => _isServerReachable && _isAcceptingWebOrders && _hasActiveShift;
   bool get isToggling => _isToggling;
   bool get isServerReachable => _isServerReachable;
   int get localOrdersVersion => _localOrdersVersion;
+  bool get hasActiveShift => _hasActiveShift;
+
+  Future<void> checkActiveShift(String branchId) async {
+    if (branchId.isEmpty) return;
+    final shift = await ShiftService.getActiveShift(branchId);
+    _hasActiveShift = shift != null;
+    notifyListeners();
+  }
+
+  void setShiftActive(bool value) {
+    _hasActiveShift = value;
+    notifyListeners();
+  }
 
   /// Called by CartPanel immediately after an order is saved to local DB.
   /// Causes UnpaidOrdersScreen to refresh without waiting for the poll timer.
   void notifyLocalOrderCreated() {
     _localOrdersVersion++;
     notifyListeners();
+    // Push the new order to the server buffer (fire-and-forget).
+    SyncPushService.triggerAfterOrder();
   }
 
   /// Expose SocketService's connection status for UI indicators
@@ -123,14 +141,14 @@ class PosProvider extends ChangeNotifier {
     try {
       final status = await _apiService.getWebOrdersStatus();
       _isAcceptingWebOrders = status.acceptingWebOrders;
-      print('📡 Web orders status loaded: ${_isAcceptingWebOrders ? "مفعل" : "متوقف"}');
+      debugPrint('📡 Web orders status loaded: ${_isAcceptingWebOrders ? "مفعل" : "متوقف"}');
       // Persist server value back to local DB
       final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
       if (slug != null) {
         await OfflineDatabaseService.updateWebOrdersStatus(slug, _isAcceptingWebOrders);
       }
     } catch (e) {
-      print('Error loading web orders status: $e');
+      debugPrint('Error loading web orders status: $e');
     }
     notifyListeners();
   }
@@ -138,7 +156,7 @@ class PosProvider extends ChangeNotifier {
   void updateWebOrdersStatus(bool accepting) {
     _isAcceptingWebOrders = accepting;
     notifyListeners();
-    print('📡 Web orders status updated: ${accepting ? "مفعل" : "متوقف"}');
+    debugPrint('📡 Web orders status updated: ${accepting ? "مفعل" : "متوقف"}');
     // Persist so the value survives a server restart
     OfflineDatabaseService.getPreference('last_restaurant_slug').then((slug) {
       if (slug != null) OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
@@ -163,7 +181,7 @@ class PosProvider extends ChangeNotifier {
 
     // Offline session: no token — local update is the only action
     if (_apiService.token == null) {
-      print('⚠️ Web orders toggle saved locally — server offline');
+      debugPrint('⚠️ Web orders toggle saved locally — server offline');
       return true;
     }
 
@@ -176,7 +194,7 @@ class PosProvider extends ChangeNotifier {
       if (result.success) {
         _isAcceptingWebOrders = result.acceptingWebOrders;
         await persistLocally(result.acceptingWebOrders);
-        print('✅ Web orders toggled to: ${result.acceptingWebOrders ? "مفعل" : "متوقف"}');
+        debugPrint('✅ Web orders toggled to: ${result.acceptingWebOrders ? "مفعل" : "متوقف"}');
         _isToggling = false;
         notifyListeners();
         return true;
@@ -189,7 +207,7 @@ class PosProvider extends ChangeNotifier {
       notifyListeners();
       return false;
     } catch (e) {
-      print('Toggle web orders error: $e');
+      debugPrint('Toggle web orders error: $e');
       // Network error — rollback optimistic update
       _isAcceptingWebOrders = !newValue;
       await persistLocally(!newValue);
@@ -272,7 +290,7 @@ class PosProvider extends ChangeNotifier {
         await PosLocalStorage.saveAreas(_areas);
       }
     } catch (e) {
-      print('Error refreshing areas: $e');
+      debugPrint('Error refreshing areas: $e');
     }
     notifyListeners();
   }

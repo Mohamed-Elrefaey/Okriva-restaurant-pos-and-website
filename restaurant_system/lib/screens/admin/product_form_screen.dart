@@ -89,29 +89,29 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   Future<void> _saveProduct() async {
     if (_isLoading) return;
     if (!mounted) return;
-    print('🟢 Save button clicked — mode: ${widget.product != null ? "edit" : "create"}');
-    print('🔍 Form currentState: ${_formKey.currentState != null ? "exists" : "null"}');
+    debugPrint('🟢 Save button clicked — mode: ${widget.product != null ? "edit" : "create"}');
+    debugPrint('🔍 Form currentState: ${_formKey.currentState != null ? "exists" : "null"}');
 
     if (_formKey.currentState == null) {
-      print('❌ Form state is null!');
+      debugPrint('❌ Form state is null!');
       if (mounted) _showError('خطأ في حالة النموذج');
       return;
     }
 
-    print('🔍 Validating form...');
+    debugPrint('🔍 Validating form...');
     if (!_formKey.currentState!.validate()) {
-      print('❌ Form validation failed');
+      debugPrint('❌ Form validation failed');
       return;
     }
-    print('✅ Form validation passed');
+    debugPrint('✅ Form validation passed');
 
     if (_selectedCategoryId == null) {
-      print('❌ No category selected');
+      debugPrint('❌ No category selected');
       _showError('الرجاء اختيار قسم');
       return;
     }
     if (_sizes.isEmpty && _productType == ProductType.fixed) {
-      print('❌ No sizes for fixed product');
+      debugPrint('❌ No sizes for fixed product');
       _showError('الرجاء إضافة حجم واحد على الأقل');
       return;
     }
@@ -137,41 +137,41 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       'extraIds': _selectedExtraIds.toList(),
     };
 
-    print('📤 Calling API — ${widget.product != null ? "update" : "create"}...');
-    print('📦 Product ID: ${widget.product?.id ?? "new"}');
-    print('📦 Branch ID: ${widget.branchId}');
-    print('📦 Category: $_selectedCategoryId');
-    print('📦 Sizes count: ${_sizes.length}');
-    print('📦 Extras count: ${_selectedExtraIds.length}');
+    debugPrint('📤 Calling API — ${widget.product != null ? "update" : "create"}...');
+    debugPrint('📦 Product ID: ${widget.product?.id ?? "new"}');
+    debugPrint('📦 Branch ID: ${widget.branchId}');
+    debugPrint('📦 Category: $_selectedCategoryId');
+    debugPrint('📦 Sizes count: ${_sizes.length}');
+    debugPrint('📦 Extras count: ${_selectedExtraIds.length}');
 
     setState(() => _isLoading = true);
     try {
       bool success;
       if (widget.product != null) {
         success = await api.updateBranchProduct(widget.branchId, widget.product!.id, data);
-        print('✅ updateBranchProduct returned: $success');
+        debugPrint('✅ updateBranchProduct returned: $success');
       } else {
         success = await api.createBranchProduct(widget.branchId, data);
-        print('✅ createBranchProduct returned: $success');
+        debugPrint('✅ createBranchProduct returned: $success');
       }
 
       if (!success) {
-        print('❌ API returned failure (non-200)');
+        debugPrint('❌ API returned failure (non-200)');
         setState(() => _isLoading = false);
         if (mounted) _showError('فشل حفظ المنتج — استجابة خاطئة من الخادم');
         return;
       }
 
-      print('✅ Refreshing product list...');
-      await productsProvider.loadData(forceApi: true);
-      print('✅ Product list refreshed');
+      debugPrint('✅ Refreshing product list...');
+      await productsProvider.loadData(branchId: widget.branchId, forceApi: true);
+      debugPrint('✅ Product list refreshed');
 
       setState(() => _isLoading = false);
       if (mounted) {
         Navigator.pop(context, true);
       }
     } catch (e) {
-      print('❌ API error: $e');
+      debugPrint('❌ API error: $e');
       setState(() => _isLoading = false);
       if (mounted) {
         String msg = e.toString();

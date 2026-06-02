@@ -5,7 +5,8 @@ import 'package:quickserve_shared/models/web_order_model.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:restaurant_system/providers/branch_provider.dart';
-import 'package:restaurant_system/services/local_database.dart';
+import 'package:restaurant_system/providers/pos_provider.dart';
+import 'package:restaurant_system/services/shift_service.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/socket_service.dart';
@@ -40,7 +41,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
   void _setupSocketListeners() {
     _onNewOrderHandler = (data) {
       if (!_isMounted) return;
-      print('📦 New order received, refreshing list');
+      debugPrint('📦 New order received, refreshing list');
       _loadWebOrders();
     };
     SocketService.onNewOrder(_onNewOrderHandler!);
@@ -50,7 +51,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!_isMounted) return;
       final orderId = data['orderId'] as String?;
       if (orderId == null) return;
-      print('✅ Order $orderId accepted - removing from panel');
+      debugPrint('✅ Order $orderId accepted - removing from panel');
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
       });
@@ -61,7 +62,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!_isMounted) return;
       final orderId = data['orderId'] as String?;
       if (orderId == null) return;
-      print('❌ Order $orderId rejected - removing from panel');
+      debugPrint('❌ Order $orderId rejected - removing from panel');
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
       });
@@ -72,7 +73,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!_isMounted) return;
       final orderId = data['orderId'] as String?;
       if (orderId == null) return;
-      print('🚫 Order $orderId cancelled - removing from panel');
+      debugPrint('🚫 Order $orderId cancelled - removing from panel');
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
       });
@@ -84,7 +85,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!_isMounted) return;
       final orderId = data['orderId'] as String?;
       if (orderId == null) return;
-      print('⏰ Order $orderId expired - removing from panel');
+      debugPrint('⏰ Order $orderId expired - removing from panel');
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
       });
@@ -127,6 +128,28 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
 
   Future<void> _acceptOrder(WebOrder order) async {
     if (!_isMounted) return;
+    if (!context.read<PosProvider>().hasActiveShift) {
+      showDialog<void>(
+        context: context,
+        builder: (_) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('لا يوجد شيفت نشط', textAlign: TextAlign.right),
+            content: const Text(
+              'يجب بدء الشيفت أولاً قبل قبول أي طلب.',
+              textAlign: TextAlign.right,
+            ),
+            actions: [
+              ElevatedButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('حسناً'),
+              ),
+            ],
+          ),
+        ),
+      );
+      return;
+    }
     // Optimistic remove from panel — re-added on failure
     setState(() {
       _webOrders.removeWhere((o) => o.id == order.id);
@@ -155,13 +178,20 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
 
       String? webNumber;
       try {
-        webNumber = await LocalDatabase.getNextWebOrderNumber(branchId);
+        webNumber = await ShiftService.getNextOrderNumber(branchId, isWeb: true);
 
         // Persist to local DB so the orders list shows the web number.
         // Use the server's Order ID if available (result.orderId), otherwise the
         // web order's own ID.  _mergeOrders will only update status/payment on
         // an existing local row, so simpleOrderNumber is preserved after sync.
         final localId = result.orderId ?? order.id;
+
+        // Assign to the active cashier shift so web orders appear in shift
+        // reports and All Orders screen (same as POS order flow in cart_panel).
+        final activeShift = await ShiftService.getActiveShift(
+            branchId.isNotEmpty ? branchId : 'default');
+        final activeShiftId = activeShift?['id'] as String?;
+
         await OfflineDatabaseService.saveOrder({
           'id': localId,
           'branchId': branchId,
@@ -182,6 +212,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           'isPaid': order.isPaid,
           'isSynced': true,
           'createdAt': order.createdAt.toIso8601String(),
+          if (activeShiftId != null) 'shiftId': activeShiftId,
           'items': order.items.map((i) => i.toJson()).toList(),
         });
       } catch (e, stack) {
@@ -205,7 +236,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (e.toString().contains('already_processed')) {
         return;
       }
-      print('Error accepting order: $e');
+      debugPrint('Error accepting order: $e');
       if (_isMounted) {
         _loadWebOrders();
         _showMessage('فشل قبول الطلب', Colors.red);
@@ -241,6 +272,16 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           ?? context.read<AuthProvider>().currentUser?.restaurantId
           ?? 'default';
       final localId = result.orderId ?? order.id;
+
+      // Assign to the active cashier shift so rejected web orders appear in shift
+      // reports and All Orders screen (same flow as _acceptOrder).
+      final activeShift = await ShiftService.getActiveShift(
+          branchId.isNotEmpty ? branchId : 'default');
+      final activeShiftId = activeShift?['id'] as String?;
+
+      final currentUser = context.read<AuthProvider>().currentUser;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+
       try {
         await OfflineDatabaseService.saveOrder({
           'id': localId,
@@ -261,6 +302,11 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           'isPaid': false,
           'isSynced': true,
           'createdAt': order.createdAt.toIso8601String(),
+          if (activeShiftId != null) 'shiftId': activeShiftId,
+          'rejectedById': currentUser?.id,
+          'rejectedByName': currentUser?.name,
+          'rejectionReason': reason,
+          'rejectedAt': DateTime.fromMillisecondsSinceEpoch(nowMs).toIso8601String(),
           'items': order.items.map((i) => i.toJson()).toList(),
         });
       } catch (e, stack) {

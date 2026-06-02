@@ -11,7 +11,7 @@ class ConnectionProvider extends ChangeNotifier {
       if (_isConnected != connected) {
         _isConnected = connected;
         notifyListeners();
-        print(
+        debugPrint(
           '🔌 Connection status changed to: ${connected ? "متصل" : "غير متصل"}',
         );
       }
