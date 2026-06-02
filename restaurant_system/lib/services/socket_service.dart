@@ -49,7 +49,7 @@ class SocketService {
 
   static void connect(String restaurantId, String token, {String type = 'pos'}) {
     if (_socket != null && _isConnected) {
-      print('🔌 Socket already connected, disconnecting first...');
+      debugPrint('🔌 Socket already connected, disconnecting first...');
       disconnect();
     }
 
@@ -57,7 +57,7 @@ class SocketService {
     _currentRestaurantId = restaurantId;
     _currentType = type;
 
-    print('🔌 Connecting socket for restaurant: $restaurantId (type: $type)');
+    debugPrint('🔌 Connecting socket for restaurant: $restaurantId (type: $type)');
 
     _socket = io.io(ApiConstants.socketUrl, <String, dynamic>{
       'transports': ['websocket'],
@@ -77,9 +77,9 @@ class SocketService {
     _socket?.onConnect((_) {
       _isConnected = true;
       _connectionController.add(true);
-      print('✅ Socket connected successfully!');
-      print('   Socket ID: ${_socket?.id}');
-      print('   Connected to room: ${type}_$restaurantId');
+      debugPrint('✅ Socket connected successfully!');
+      debugPrint('   Socket ID: ${_socket?.id}');
+      debugPrint('   Connected to room: ${type}_$restaurantId');
       _registerServerListeners();
       for (var cb in _permanentConnectCallbacks) { _safeInvoke(cb, label: 'onConnectPermanent'); }
       for (var cb in _connectCallbacks) { _safeInvoke(cb, label: 'onConnect'); }
@@ -88,14 +88,14 @@ class SocketService {
     _socket?.onDisconnect((_) {
       _isConnected = false;
       _connectionController.add(false);
-      print('❌ Socket disconnected');
+      debugPrint('❌ Socket disconnected');
       for (var cb in _disconnectCallbacks) { _safeInvoke(cb, label: 'onDisconnect'); }
     });
 
     _socket?.onConnectError((error) {
       _isConnected = false;
       _connectionController.add(false);
-      print('❌ Socket connection error: $error');
+      debugPrint('❌ Socket connection error: $error');
     });
 
     _socket?.onReconnect((attempt) {
@@ -103,31 +103,31 @@ class SocketService {
       // there. Only update state here to avoid double-firing everything.
       _isConnected = true;
       _connectionController.add(true);
-      print('✅ Socket reconnected (attempt $attempt)');
+      debugPrint('✅ Socket reconnected (attempt $attempt)');
     });
 
     _socket?.onReconnectAttempt((_) {
       _isConnected = false;
       _connectionController.add(false);
-      print('🔄 Socket reconnecting...');
+      debugPrint('🔄 Socket reconnecting...');
     });
 
     _socket?.onReconnectError((error) {
       _isConnected = false;
       _connectionController.add(false);
-      print('❌ Socket reconnect error: $error');
+      debugPrint('❌ Socket reconnect error: $error');
     });
 
     _socket?.onReconnectFailed((_) {
       _isConnected = false;
       _connectionController.add(false);
-      print('❌ Socket reconnect failed - all attempts exhausted');
+      debugPrint('❌ Socket reconnect failed - all attempts exhausted');
     });
 
     _socket?.onError((error) {
       _isConnected = false;
       _connectionController.add(false);
-      print('❌ Socket error: $error');
+      debugPrint('❌ Socket error: $error');
     });
 
     _socket?.connect();
@@ -137,7 +137,7 @@ class SocketService {
     // Always off() first to prevent duplicate listeners on reconnect
     _socket?.off('web_order:new');
     _socket?.on('web_order:new', (data) {
-      print('📦 Socket event: web_order:new received');
+      debugPrint('📦 Socket event: web_order:new received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _newOrderCallbacks) {
@@ -149,7 +149,7 @@ class SocketService {
 
     _socket?.off('order:push');
     _socket?.on('order:push', (data) {
-      print('📦 Socket event: order:push received');
+      debugPrint('📦 Socket event: order:push received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         if (map['type'] == 'NEW_ORDER' && map['order'] is Map && map['order']['source'] == 'WEB') {
@@ -163,7 +163,7 @@ class SocketService {
 
     _socket?.off('order:status_updated');
     _socket?.on('order:status_updated', (data) {
-      print('📦 Socket event: order:status_updated received');
+      debugPrint('📦 Socket event: order:status_updated received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderStatusCallbacks) {
@@ -175,7 +175,7 @@ class SocketService {
 
     _socket?.off('web_order:accepted');
     _socket?.on('web_order:accepted', (data) {
-      print('📦 Socket event: web_order:accepted received');
+      debugPrint('📦 Socket event: web_order:accepted received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderStatusCallbacks) {
@@ -187,7 +187,7 @@ class SocketService {
 
     _socket?.off('web_order:rejected');
     _socket?.on('web_order:rejected', (data) {
-      print('📦 Socket event: web_order:rejected received');
+      debugPrint('📦 Socket event: web_order:rejected received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderStatusCallbacks) {
@@ -199,7 +199,7 @@ class SocketService {
 
     _socket?.off('web_orders_status_changed');
     _socket?.on('web_orders_status_changed', (data) {
-      print('📦 Socket event: web_orders_status_changed received');
+      debugPrint('📦 Socket event: web_orders_status_changed received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _webOrdersStatusCallbacks) {
@@ -211,7 +211,7 @@ class SocketService {
 
     _socket?.off('order:cancelled');
     _socket?.on('order:cancelled', (data) {
-      print('🚫 Socket event: order:cancelled received');
+      debugPrint('🚫 Socket event: order:cancelled received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _cancelledCallbacks) {
@@ -223,7 +223,7 @@ class SocketService {
 
     _socket?.off('order:accepted');
     _socket?.on('order:accepted', (data) {
-      print('✅ Socket: order:accepted received');
+      debugPrint('✅ Socket: order:accepted received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderAcceptedCallbacks) {
@@ -234,7 +234,7 @@ class SocketService {
 
     _socket?.off('order:rejected');
     _socket?.on('order:rejected', (data) {
-      print('❌ Socket: order:rejected received');
+      debugPrint('❌ Socket: order:rejected received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderRejectedCallbacks) {
@@ -245,7 +245,7 @@ class SocketService {
 
     _socket?.off('order:cancelled_by_customer');
     _socket?.on('order:cancelled_by_customer', (data) {
-      print('🚫 Socket: order:cancelled_by_customer received');
+      debugPrint('🚫 Socket: order:cancelled_by_customer received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderCancelledByCustomerCallbacks) {
@@ -256,7 +256,7 @@ class SocketService {
 
     _socket?.off('order:expired');
     _socket?.on('order:expired', (data) {
-      print('⏰ Socket: order:expired received');
+      debugPrint('⏰ Socket: order:expired received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderExpiredCallbacks) {
@@ -267,7 +267,7 @@ class SocketService {
 
     _socket?.off('order:status:broadcast');
     _socket?.on('order:status:broadcast', (data) {
-      print('📡 Socket: order:status:broadcast received');
+      debugPrint('📡 Socket: order:status:broadcast received');
       final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
       for (var callback in _orderStatusBroadcastCallbacks) {
         _safeInvoke(() => callback(map), label: 'order:status:broadcast');
@@ -276,7 +276,7 @@ class SocketService {
 
     _socket?.off('areas:updated');
     _socket?.on('areas:updated', (data) {
-      print('📡 Socket: areas:updated received');
+      debugPrint('📡 Socket: areas:updated received');
       final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
       for (var callback in _areasUpdatedCallbacks) {
         _safeInvoke(() => callback(map), label: 'areas:updated');
@@ -285,7 +285,7 @@ class SocketService {
 
     _socket?.off('force_logout');
     _socket?.on('force_logout', (data) {
-      print('🔴 Force logout received: ${data['reason']}');
+      debugPrint('🔴 Force logout received: ${data['reason']}');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _forceLogoutCallbacks) {
@@ -299,7 +299,7 @@ class SocketService {
 
     _socket?.off('branch:order_received');
     _socket?.on('branch:order_received', (data) {
-      print('📦 Socket: branch:order_received');
+      debugPrint('📦 Socket: branch:order_received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _branchOrderCallbacks) {
@@ -310,7 +310,7 @@ class SocketService {
 
     _socket?.off('catalog:sync');
     _socket?.on('catalog:sync', (data) {
-      print('📡 Socket: catalog:sync received');
+      debugPrint('📡 Socket: catalog:sync received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _catalogSyncCallbacks) {
@@ -374,7 +374,7 @@ class SocketService {
 
   static void on(String event, Function(dynamic) callback) {
     _socket?.on(event, (data) {
-      print('📡 Socket event received: $event');
+      debugPrint('📡 Socket event received: $event');
       callback(data);
     });
   }
@@ -467,10 +467,10 @@ class SocketService {
   static void refreshToken(String newToken) {
     _currentToken = newToken;
     if (_socket?.connected == true) {
-      print('🔄 Refreshing socket token');
+      debugPrint('🔄 Refreshing socket token');
       _socket?.emit('refresh_token', {'token': newToken});
     } else {
-      print('⚠️ Socket not connected — reconnecting with new token');
+      debugPrint('⚠️ Socket not connected — reconnecting with new token');
       if (_currentRestaurantId != null && _currentType != null) {
         disconnect();
         connect(_currentRestaurantId!, newToken, type: _currentType!);
@@ -502,6 +502,6 @@ class SocketService {
     // NOTE: _permanentConnectCallbacks, _branchOrderCallbacks, and
     // _catalogSyncCallbacks are intentionally kept — BranchSyncService
     // must survive login/logout cycles.
-    print('🔌 Socket disconnected and cleaned up');
+    debugPrint('🔌 Socket disconnected and cleaned up');
   }
 }
