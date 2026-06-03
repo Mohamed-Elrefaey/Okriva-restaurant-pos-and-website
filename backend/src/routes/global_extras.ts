@@ -122,4 +122,46 @@ router.delete('/:id', requireAdmin, async (req: AuthRequest, res) => {
   }
 });
 
+// ── Bulk-sync: POS pushes its local extras catalog to the server ──────────────
+router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const { items, restaurantId } = req.body as {
+      items: Record<string, unknown>[];
+      restaurantId?: string;
+    };
+    if (!Array.isArray(items)) return res.status(400).json({ error: 'items array required' });
+    const branchId = req.branchId ?? restaurantId;
+    if (!branchId) return res.status(400).json({ error: 'branchId required' });
+
+    let upserted = 0;
+    for (const e of items) {
+      const id     = (e['id'] as string | undefined)?.trim();
+      const nameAr = ((e['name_ar'] ?? e['nameAr'] ?? e['name']) as string | undefined)?.trim();
+      const name   = ((e['name'] ?? e['nameAr']) as string | undefined)?.trim();
+      if (!id || !nameAr) continue;
+      await prisma.globalExtra.upsert({
+        where: { id },
+        create: {
+          id, branchId,
+          name: name ?? nameAr,
+          nameAr,
+          price: Number(e['price'] ?? 0),
+          isActive: (e['is_active'] ?? e['isActive'] ?? true) !== 0,
+        },
+        update: {
+          name: name ?? nameAr,
+          nameAr,
+          price: Number(e['price'] ?? 0),
+          isActive: (e['is_active'] ?? e['isActive'] ?? true) !== 0,
+        },
+      });
+      upserted++;
+    }
+    res.json({ success: true, count: upserted });
+  } catch (e: any) {
+    console.error('Bulk-sync extras error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 export default router;

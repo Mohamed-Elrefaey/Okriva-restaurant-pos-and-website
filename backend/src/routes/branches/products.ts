@@ -132,6 +132,58 @@ router.post('/upload', requireAdmin, upload.single('file'), async (req: AuthRequ
   }
 });
 
+// ── Bulk-sync: POS pushes its local product catalog to the server ─────────────
+router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const { branchId } = req.params;
+    const { items } = req.body as { items: Record<string, unknown>[] };
+    if (!Array.isArray(items)) return res.status(400).json({ error: 'items array required' });
+    if (!await guardBranch(req, res, branchId)) return;
+
+    let upserted = 0;
+    for (const p of items) {
+      const id     = (p['id'] as string | undefined)?.trim();
+      const nameAr = ((p['name_ar'] ?? p['nameAr']) as string | undefined)?.trim();
+      const name   = ((p['name'] ?? p['nameAr']) as string | undefined)?.trim();
+      const catId  = (p['category_id'] ?? p['categoryId']) as string | undefined;
+      if (!id || !nameAr || !catId) continue;
+
+      // Ensure the category exists for this branch before linking
+      const catExists = await prisma.category.findFirst({ where: { id: catId, branchId } });
+      if (!catExists) continue;
+
+      await prisma.product.upsert({
+        where: { id },
+        create: {
+          id, branchId,
+          categoryId: catId,
+          name: name ?? nameAr,
+          nameAr,
+          type: ((p['type'] as string) ?? 'FIXED').toUpperCase() as 'FIXED' | 'WEIGHT',
+          isActive: (p['is_active'] ?? p['isActive'] ?? true) !== 0,
+          isAvailable: (p['is_available'] ?? p['isAvailable'] ?? true) !== 0,
+          basePrice: Number(p['base_price'] ?? p['basePrice'] ?? 0),
+          cost: 0,
+          prepTime: Number(p['prep_time'] ?? p['prepTime'] ?? 15),
+        },
+        update: {
+          categoryId: catId,
+          name: name ?? nameAr,
+          nameAr,
+          isActive: (p['is_active'] ?? p['isActive'] ?? true) !== 0,
+          isAvailable: (p['is_available'] ?? p['isAvailable'] ?? true) !== 0,
+          basePrice: Number(p['base_price'] ?? p['basePrice'] ?? 0),
+        },
+      });
+      upserted++;
+    }
+    res.json({ success: true, count: upserted });
+  } catch (e: any) {
+    console.error('Bulk-sync products error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.get('/download-template', async (_req, res) => {
   try {
     const template = [

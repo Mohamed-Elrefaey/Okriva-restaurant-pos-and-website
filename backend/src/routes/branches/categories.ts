@@ -144,6 +144,47 @@ router.post('/upload', requireAdmin, upload.single('file'), async (req: AuthRequ
   }
 });
 
+// ── Bulk-sync: POS pushes its local catalog so web customers can read it ──────
+// No auth guard — uses Authorization: Bearer token from the POS app.
+router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const { branchId } = req.params;
+    const { items } = req.body as { items: Record<string, unknown>[] };
+    if (!Array.isArray(items)) return res.status(400).json({ error: 'items array required' });
+    if (!await guardBranch(req, res, branchId)) return;
+
+    let upserted = 0;
+    for (const cat of items) {
+      const id = (cat['id'] as string | undefined)?.trim();
+      const nameAr = ((cat['name_ar'] ?? cat['nameAr'] ?? cat['name']) as string | undefined)?.trim();
+      const name   = ((cat['name'] ?? cat['nameAr']) as string | undefined)?.trim();
+      if (!id || !nameAr) continue;
+      await prisma.category.upsert({
+        where: { id },
+        create: {
+          id,
+          branchId,
+          name: name ?? nameAr,
+          nameAr,
+          sortOrder: Number(cat['order_index'] ?? cat['orderIndex'] ?? 0),
+          isActive: (cat['is_active'] ?? cat['isActive'] ?? true) !== 0,
+        },
+        update: {
+          name: name ?? nameAr,
+          nameAr,
+          sortOrder: Number(cat['order_index'] ?? cat['orderIndex'] ?? 0),
+          isActive: (cat['is_active'] ?? cat['isActive'] ?? true) !== 0,
+        },
+      });
+      upserted++;
+    }
+    res.json({ success: true, count: upserted });
+  } catch (e: any) {
+    console.error('Bulk-sync categories error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.get('/download-template', async (_req, res) => {
   try {
     const template = [
