@@ -669,20 +669,55 @@ class OfflineDatabaseService {
   }
 
   /// Upsert a single customer into local DB (including any addresses in the map).
+  /// Phone is the unique business key: if a customer with the same phone+restaurantId
+  /// already exists, the ORIGINAL name is kept (phone = permanent identity).
   static Future<void> saveCustomer(Map<String, dynamic> customer, String restaurantId) async {
-    if ((customer['id'] as String?)?.isEmpty ?? true) return;
     final db = await database;
+    final phone = (customer['phone'] as String? ?? '').trim();
+    final incomingId = customer['id'] as String? ?? '';
+
+    // Check if this phone already exists for this restaurant
+    if (phone.isNotEmpty) {
+      final existing = await db.query('customer',
+          where: 'phone = ? AND restaurant_id = ?',
+          whereArgs: [phone, restaurantId],
+          limit: 1);
+      if (existing.isNotEmpty) {
+        final existingId = existing.first['id'] as String;
+        // Update stats + timestamps but KEEP the original name
+        await db.update('customer', {
+          'total_orders': (customer['totalOrders'] as num?)?.toInt() ??
+              (existing.first['total_orders'] as int? ?? 0),
+          'total_spent': (customer['totalSpent'] as num?)?.toDouble() ??
+              (existing.first['total_spent'] as num?)?.toDouble() ?? 0.0,
+          'last_order_at': customer['lastOrderAt'] ?? existing.first['last_order_at'],
+          'last_modified': DateTime.now().millisecondsSinceEpoch,
+        }, where: 'id = ?', whereArgs: [existingId]);
+        // Still save addresses if provided
+        _saveCustomerAddresses(db, customer, existingId);
+        return;
+      }
+    }
+
+    // New customer — insert with the provided or generated ID
+    final id = incomingId.isNotEmpty ? incomingId : DateTime.now().millisecondsSinceEpoch.toString();
     await db.insert('customer', {
-      'id': customer['id'],
+      'id': id,
       'restaurant_id': restaurantId,
       'name': customer['name'],
-      'phone': customer['phone'] ?? '',
+      'phone': phone,
       'total_orders': (customer['totalOrders'] as num?)?.toInt() ?? 0,
       'total_spent': (customer['totalSpent'] as num?)?.toDouble() ?? 0.0,
       'first_order_at': customer['firstOrderAt'],
       'last_order_at': customer['lastOrderAt'],
       'last_modified': DateTime.now().millisecondsSinceEpoch,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+    _saveCustomerAddresses(db, customer, id);
+  }
+
+  /// Helper: save addresses embedded in a customer map.
+  static Future<void> _saveCustomerAddresses(
+      Database db, Map<String, dynamic> customer, String customerId) async {
 
     // Save any addresses included in the customer map (camelCase keys from API/toJson)
     final rawAddrs = customer['addresses'] ?? customer['allAddresses'];
@@ -693,7 +728,7 @@ class OfflineDatabaseService {
       if (addrId == null || addrId.isEmpty) continue;
       await db.insert('customer_address', {
         'id': addrId,
-        'customer_id': customer['id'],
+        'customer_id': customerId,
         'area_id': a['areaId'],
         'address': a['address'] ?? '',
         'building': a['building'],

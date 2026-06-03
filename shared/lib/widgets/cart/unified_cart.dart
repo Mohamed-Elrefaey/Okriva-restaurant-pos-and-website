@@ -410,25 +410,50 @@ class UnifiedCartState extends State<UnifiedCart> {
   }
 
   Widget _buildNameField(CartProvider cart, {required bool required}) {
+    // When phone lookup found an existing customer, lock the name field.
+    // Phone = unique identifier; name is set at first registration and never changes.
+    final isKnownCustomer = cart.customer != null &&
+        cart.customer!.id.isNotEmpty &&
+        cart.customer!.name != null &&
+        cart.customer!.name!.isNotEmpty;
+
     return Row(children: [
-      Icon(Icons.person, size: 16, color: Colors.grey[600]),
+      Icon(
+        isKnownCustomer ? Icons.lock_person : Icons.person,
+        size: 16,
+        color: isKnownCustomer ? Colors.orange[700] : Colors.grey[600],
+      ),
       const SizedBox(width: 8),
       Expanded(
         child: TextField(
           controller: _nameController,
+          readOnly: isKnownCustomer,
           decoration: InputDecoration(
             hintText: required ? 'الاسم (مطلوب)' : 'الاسم',
             isDense: true,
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+            suffixIcon: isKnownCustomer
+                ? Tooltip(
+                    message: 'الاسم مسجل مسبقاً ولا يمكن تغييره',
+                    child: Icon(Icons.lock, size: 14, color: Colors.orange[700]),
+                  )
+                : null,
+            filled: isKnownCustomer,
+            fillColor: isKnownCustomer ? Colors.grey.shade200 : null,
           ),
-          style: const TextStyle(fontSize: 13),
-          onChanged: (v) {
-            _isUserEditing = true;
-            cart.setCustomerName(v);
-            _isUserEditing = false;
-          },
+          style: TextStyle(
+            fontSize: 13,
+            color: isKnownCustomer ? Colors.grey[600] : null,
+          ),
+          onChanged: isKnownCustomer
+              ? null
+              : (v) {
+                  _isUserEditing = true;
+                  cart.setCustomerName(v);
+                  _isUserEditing = false;
+                },
         ),
       ),
     ]);

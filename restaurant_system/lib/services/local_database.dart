@@ -270,6 +270,8 @@ class LocalDatabase {
     await _migrateOrderShiftIds();
     // Remove duplicate drivers (same phone + restaurant_id)
     await _deduplicateDrivers();
+    // Merge duplicate customers (same phone + restaurant_id) — keep oldest name
+    await _deduplicateCustomers();
   }
 
   /// Removes duplicate driver rows that share the same phone+restaurant_id.
@@ -303,6 +305,66 @@ class LocalDatabase {
       }
     } catch (e) {
       debugPrint('LocalDatabase._deduplicateDrivers error: $e');
+    }
+  }
+
+  /// Merges duplicate customer rows (same phone + restaurant_id).
+  /// Keeps the OLDEST record (first registration), merges addresses and order
+  /// references from newer duplicates, then deletes them.
+  static Future<void> _deduplicateCustomers() async {
+    try {
+      final odb = await OfflineDatabaseService.database;
+      final duplicates = await odb.rawQuery('''
+        SELECT phone, restaurant_id, COUNT(*) AS cnt
+        FROM customer
+        WHERE phone IS NOT NULL AND phone != ''
+        GROUP BY phone, restaurant_id
+        HAVING cnt > 1
+      ''');
+      if (duplicates.isEmpty) return;
+
+      for (final dup in duplicates) {
+        final phone = dup['phone'] as String;
+        final rid   = dup['restaurant_id'] as String;
+        final all = await odb.query('customer',
+            where: 'phone = ? AND restaurant_id = ?',
+            whereArgs: [phone, rid],
+            orderBy: 'last_modified ASC');
+        if (all.length <= 1) continue;
+
+        // Keep oldest (first registered)
+        final keepId = all.first['id'] as String;
+        for (int i = 1; i < all.length; i++) {
+          final dupId = all[i]['id'] as String;
+          // Move addresses to kept customer
+          try {
+            await odb.rawUpdate(
+              'UPDATE customer_address SET customer_id = ? WHERE customer_id = ?',
+              [keepId, dupId]);
+          } catch (_) {}
+          // Move order references
+          try {
+            await odb.rawUpdate(
+              'UPDATE "order" SET customer_id = ? WHERE customer_id = ?',
+              [keepId, dupId]);
+          } catch (_) {}
+          // Delete duplicate
+          await odb.delete('customer', where: 'id = ?', whereArgs: [dupId]);
+        }
+        debugPrint('LocalDatabase: dedup customer phone=$phone kept=$keepId removed=${all.length - 1}');
+      }
+
+      // Add unique index to prevent future duplicates
+      try {
+        await odb.execute('''
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_phone_rid
+          ON customer(phone, restaurant_id)
+        ''');
+      } catch (e) {
+        debugPrint('LocalDatabase: unique index on customer(phone, restaurant_id): $e');
+      }
+    } catch (e) {
+      debugPrint('LocalDatabase._deduplicateCustomers error: $e');
     }
   }
 
