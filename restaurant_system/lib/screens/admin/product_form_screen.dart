@@ -5,7 +5,7 @@ import 'package:quickserve_shared/providers/global_extras_provider.dart';
 import 'package:quickserve_shared/models/product_model.dart';
 import 'package:quickserve_shared/models/category_model.dart';
 import 'package:quickserve_shared/models/product_size_model.dart';
-import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/local_data_service.dart';
 
 class ProductFormScreen extends StatefulWidget {
   final Product? product;
@@ -76,6 +76,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   Map<String, dynamic> _buildSizePayload(ProductSize s) {
     return {
+      'id': s.id,
       'name': s.name,
       'nameAr': s.nameAr,
       'price': s.price,
@@ -116,9 +117,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       return;
     }
 
-    final api = context.read<RestaurantApiService>();
     final productsProvider = context.read<ProductsProvider>();
     final data = <String, dynamic>{
+      if (widget.product != null) 'id': widget.product!.id,
       'name': _nameController.text.isNotEmpty
           ? _nameController.text
           : _nameArController.text,
@@ -131,55 +132,22 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       'isActive': _isActive,
       'isAvailable': _isAvailable,
       'basePrice': _sizes.isNotEmpty ? _sizes.first.price : 0,
-      'cost': 0,
-      'prepTime': _sizes.isNotEmpty ? (_sizes.first.prepTime ?? 15) : 15,
       'sizes': _sizes.map(_buildSizePayload).toList(),
       'extraIds': _selectedExtraIds.toList(),
     };
 
-    debugPrint('📤 Calling API — ${widget.product != null ? "update" : "create"}...');
-    debugPrint('📦 Product ID: ${widget.product?.id ?? "new"}');
-    debugPrint('📦 Branch ID: ${widget.branchId}');
-    debugPrint('📦 Category: $_selectedCategoryId');
-    debugPrint('📦 Sizes count: ${_sizes.length}');
-    debugPrint('📦 Extras count: ${_selectedExtraIds.length}');
-
     setState(() => _isLoading = true);
     try {
-      bool success;
-      if (widget.product != null) {
-        success = await api.updateBranchProduct(widget.branchId, widget.product!.id, data);
-        debugPrint('✅ updateBranchProduct returned: $success');
-      } else {
-        success = await api.createBranchProduct(widget.branchId, data);
-        debugPrint('✅ createBranchProduct returned: $success');
-      }
-
-      if (!success) {
-        debugPrint('❌ API returned failure (non-200)');
-        setState(() => _isLoading = false);
-        if (mounted) _showError('فشل حفظ المنتج — استجابة خاطئة من الخادم');
-        return;
-      }
-
-      debugPrint('✅ Refreshing product list...');
-      await productsProvider.loadData(branchId: widget.branchId, forceApi: true);
-      debugPrint('✅ Product list refreshed');
-
+      await LocalDataService.saveProduct(data, branchId: widget.branchId);
+      await productsProvider.loadData(branchId: widget.branchId);
       setState(() => _isLoading = false);
-      if (mounted) {
-        Navigator.pop(context, true);
-      }
+      if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      debugPrint('❌ API error: $e');
       setState(() => _isLoading = false);
       if (mounted) {
         String msg = e.toString();
-        if (msg.contains('Exception: ')) {
-          msg = msg.replaceFirst('Exception: ', '');
-        } else if (msg.length > 100) {
-          msg = 'حدث خطأ في حفظ المنتج';
-        }
+        if (msg.contains('Exception: ')) msg = msg.replaceFirst('Exception: ', '');
+        else if (msg.length > 100) msg = 'حدث خطأ في حفظ المنتج';
         _showError(msg);
       }
     }

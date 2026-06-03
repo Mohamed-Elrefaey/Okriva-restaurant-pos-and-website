@@ -2,34 +2,41 @@ import 'package:flutter/foundation.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:uuid/uuid.dart';
 
-import 'local_auth_service.dart';
+import 'local_database.dart';
 
 /// Single service for all local CRUD operations.
 ///
 /// All reads/writes go to the local SQLite database only.
-/// The server is never contacted here.
+///
+/// KEY CONVENTION:
+///   - Categories / Products:  stored with restaurant_id = branchId
+///     (matches ProductsProvider.loadData(branchId: ...) which queries by branchId)
+///   - Areas / Extras / Customers / Drivers / Users: stored with restaurant_id = restaurantId
+///     (matches BackgroundSyncService and the AllAreas/AllDrivers query helpers)
+///
+/// Call [saveCategory] / [saveProduct] with the branchId from BranchAwareScaffold.
 class LocalDataService {
   static const _uuid = Uuid();
 
-  // ── Branch resolution ─────────────────────────────────────────────────────
+  // ── Restaurant ID resolution ──────────────────────────────────────────────
 
-  static String get _branchId =>
-      LocalAuthService.currentUser?.branchId ?? '';
+  /// Returns the restaurant UUID (used for extras, areas, customers, drivers).
+  static Future<String> _rid() async {
+    final id = await LocalDatabase.resolveRestaurantId();
+    return id ?? '';
+  }
 
   // ── Categories ────────────────────────────────────────────────────────────
 
-  static Future<List<Map<String, dynamic>>> getCategories() =>
-      OfflineDatabaseService.getAllCategories(_branchId);
-
-  static Future<String> saveCategory(Map<String, dynamic> data) async {
+  /// [branchId] must match what ProductsProvider.loadData(branchId:) uses.
+  static Future<String> saveCategory(Map<String, dynamic> data,
+      {required String branchId}) async {
+    final key = branchId.isNotEmpty ? branchId : await _rid();
     final id = (data['id'] as String?)?.isNotEmpty == true
         ? data['id'] as String
         : _uuid.v4();
-    await OfflineDatabaseService.upsertCategory(
-      {...data, 'id': id},
-      _branchId,
-    );
-    debugPrint('LocalDataService: saved category $id');
+    await OfflineDatabaseService.upsertCategory({...data, 'id': id}, key);
+    debugPrint('LocalDataService: saved category $id (key=$key)');
     return id;
   }
 
@@ -38,27 +45,19 @@ class LocalDataService {
 
   // ── Products ──────────────────────────────────────────────────────────────
 
-  static Future<List<Map<String, dynamic>>> getProducts({
-    String? categoryId,
-  }) =>
-      categoryId != null
-          ? OfflineDatabaseService.getProducts(_branchId,
-              categoryId: categoryId)
-          : OfflineDatabaseService.getAllProducts(_branchId);
-
   static Future<List<Map<String, dynamic>>> getProductSizes(
           String productId) =>
       OfflineDatabaseService.getProductSizes(productId);
 
-  static Future<String> saveProduct(Map<String, dynamic> data) async {
+  /// [branchId] must match what ProductsProvider.loadData(branchId:) uses.
+  static Future<String> saveProduct(Map<String, dynamic> data,
+      {required String branchId}) async {
+    final key = branchId.isNotEmpty ? branchId : await _rid();
     final id = (data['id'] as String?)?.isNotEmpty == true
         ? data['id'] as String
         : _uuid.v4();
-    await OfflineDatabaseService.upsertProduct(
-      {...data, 'id': id},
-      _branchId,
-    );
-    debugPrint('LocalDataService: saved product $id');
+    await OfflineDatabaseService.upsertProduct({...data, 'id': id}, key);
+    debugPrint('LocalDataService: saved product $id (key=$key)');
     return id;
   }
 
@@ -67,17 +66,15 @@ class LocalDataService {
 
   // ── Global Extras ─────────────────────────────────────────────────────────
 
-  static Future<List<Map<String, dynamic>>> getExtras() =>
-      OfflineDatabaseService.getAllGlobalExtras(_branchId);
+  static Future<List<Map<String, dynamic>>> getExtras() async =>
+      OfflineDatabaseService.getAllGlobalExtras(await _rid());
 
   static Future<String> saveExtra(Map<String, dynamic> data) async {
+    final rid = await _rid();
     final id = (data['id'] as String?)?.isNotEmpty == true
         ? data['id'] as String
         : _uuid.v4();
-    await OfflineDatabaseService.upsertGlobalExtra(
-      {...data, 'id': id},
-      _branchId,
-    );
+    await OfflineDatabaseService.upsertGlobalExtra({...data, 'id': id}, rid);
     debugPrint('LocalDataService: saved extra $id');
     return id;
   }
@@ -87,17 +84,15 @@ class LocalDataService {
 
   // ── Areas ─────────────────────────────────────────────────────────────────
 
-  static Future<List<Map<String, dynamic>>> getAreas() =>
-      OfflineDatabaseService.getAllAreas(_branchId);
+  static Future<List<Map<String, dynamic>>> getAreas() async =>
+      OfflineDatabaseService.getAllAreas(await _rid());
 
   static Future<String> saveArea(Map<String, dynamic> data) async {
+    final rid = await _rid();
     final id = (data['id'] as String?)?.isNotEmpty == true
         ? data['id'] as String
         : _uuid.v4();
-    await OfflineDatabaseService.upsertArea(
-      {...data, 'id': id},
-      _branchId,
-    );
+    await OfflineDatabaseService.upsertArea({...data, 'id': id}, rid);
     debugPrint('LocalDataService: saved area $id');
     return id;
   }
@@ -109,17 +104,15 @@ class LocalDataService {
 
   static Future<List<Map<String, dynamic>>> getCustomers({
     String? search,
-  }) =>
-      OfflineDatabaseService.searchCustomers(_branchId, query: search);
+  }) async =>
+      OfflineDatabaseService.searchCustomers(await _rid(), query: search);
 
   static Future<String> saveCustomer(Map<String, dynamic> data) async {
+    final rid = await _rid();
     final id = (data['id'] as String?)?.isNotEmpty == true
         ? data['id'] as String
         : _uuid.v4();
-    await OfflineDatabaseService.saveCustomer(
-      {...data, 'id': id},
-      _branchId,
-    );
+    await OfflineDatabaseService.saveCustomer({...data, 'id': id}, rid);
     debugPrint('LocalDataService: saved customer $id');
     return id;
   }
@@ -129,17 +122,15 @@ class LocalDataService {
 
   // ── Drivers ───────────────────────────────────────────────────────────────
 
-  static Future<List<Map<String, dynamic>>> getDrivers() =>
-      OfflineDatabaseService.getAllDrivers(_branchId);
+  static Future<List<Map<String, dynamic>>> getDrivers() async =>
+      OfflineDatabaseService.getAllDrivers(await _rid());
 
   static Future<String> saveDriver(Map<String, dynamic> data) async {
+    final rid = await _rid();
     final id = (data['id'] as String?)?.isNotEmpty == true
         ? data['id'] as String
         : _uuid.v4();
-    await OfflineDatabaseService.saveDriver(
-      {...data, 'id': id},
-      _branchId,
-    );
+    await OfflineDatabaseService.saveDriver({...data, 'id': id}, rid);
     debugPrint('LocalDataService: saved driver $id');
     return id;
   }
@@ -149,17 +140,15 @@ class LocalDataService {
 
   // ── Users ─────────────────────────────────────────────────────────────────
 
-  static Future<List<Map<String, dynamic>>> getUsers() =>
-      OfflineDatabaseService.getUsers(_branchId);
+  static Future<List<Map<String, dynamic>>> getUsers() async =>
+      OfflineDatabaseService.getUsers(await _rid());
 
   static Future<String> saveUser(Map<String, dynamic> data) async {
+    final rid = await _rid();
     final id = (data['id'] as String?)?.isNotEmpty == true
         ? data['id'] as String
         : _uuid.v4();
-    await OfflineDatabaseService.upsertUser(
-      {...data, 'id': id},
-      _branchId,
-    );
+    await OfflineDatabaseService.upsertUser({...data, 'id': id}, rid);
     debugPrint('LocalDataService: saved user $id');
     return id;
   }

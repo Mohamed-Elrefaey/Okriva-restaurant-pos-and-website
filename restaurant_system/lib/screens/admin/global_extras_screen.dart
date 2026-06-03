@@ -1,16 +1,14 @@
-import 'dart:convert';
 import 'dart:io' show File, Directory, Platform;
+import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/providers/global_extras_provider.dart';
 import 'package:quickserve_shared/models/global_extra_model.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
-import 'package:quickserve_shared/utils/url_helper.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
-import '../../services/restaurant_api_service.dart';
+import '../../services/local_data_service.dart';
 
 class GlobalExtrasScreen extends StatefulWidget {
   const GlobalExtrasScreen({super.key});
@@ -372,7 +370,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
                   if (!extra.isActive)
                     IconButton(
                       icon: const Icon(Icons.restore, size: 18, color: AppTheme.successColor),
-                      onPressed: () => _reactivateExtra(extra.id, branchId),
+                      onPressed: () => _reactivateExtra(extra, branchId),
                       tooltip: 'إعادة تفعيل',
                     ),
                   IconButton(
@@ -441,11 +439,11 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
             onPressed: () async {
               if (nameArCtrl.text.isEmpty || priceCtrl.text.isEmpty) return;
               final price = double.tryParse(priceCtrl.text) ?? 0;
-              final api = context.read<RestaurantApiService>();
-              await api.createBranchExtra(branchId, {
+              await LocalDataService.saveExtra({
                 'nameAr': nameArCtrl.text,
                 'name': nameCtrl.text.isNotEmpty ? nameCtrl.text : nameArCtrl.text,
                 'price': price,
+                'isActive': true,
               });
               if (ctx.mounted) {
                 context.read<GlobalExtrasProvider>().loadExtras(branchId);
@@ -495,11 +493,12 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
           ElevatedButton(
             onPressed: () async {
               final price = double.tryParse(priceCtrl.text) ?? extra.price;
-              final api = context.read<RestaurantApiService>();
-              await api.updateBranchExtra(branchId, extra.id, {
+              await LocalDataService.saveExtra({
+                'id': extra.id,
                 'nameAr': nameArCtrl.text,
                 'name': nameCtrl.text,
                 'price': price,
+                'isActive': extra.isActive,
               });
               if (ctx.mounted) {
                 context.read<GlobalExtrasProvider>().loadExtras(branchId);
@@ -533,9 +532,8 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
       ),
     );
     if (confirmed == true) {
-      final api = context.read<RestaurantApiService>();
       try {
-        await api.deleteBranchExtra(branchId, id);
+        await LocalDataService.deleteExtra(id);
       } catch (_) {}
       if (mounted) {
         context.read<GlobalExtrasProvider>().loadExtras(branchId);
@@ -543,10 +541,15 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
     }
   }
 
-  Future<void> _reactivateExtra(String id, String branchId) async {
+  Future<void> _reactivateExtra(GlobalExtra extra, String branchId) async {
     try {
-      final api = context.read<RestaurantApiService>();
-      await api.reactivateBranchExtra(branchId, id);
+      await LocalDataService.saveExtra({
+        'id': extra.id,
+        'nameAr': extra.nameAr,
+        'name': extra.name,
+        'price': extra.price,
+        'isActive': true,
+      });
       if (mounted) {
         context.read<GlobalExtrasProvider>().loadExtras(branchId);
       }
@@ -566,145 +569,58 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
         allowedExtensions: ['xlsx', 'xls'],
         withData: true,
       );
-
       if (result == null) return;
-
-      final file = result.files.first;
-      final bytes = file.bytes;
+      final bytes = result.files.first.bytes;
       if (bytes == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('فشل قراءة الملف'),
-            backgroundColor: AppTheme.errorColor,
-          ),
-        );
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('فشل قراءة الملف'), backgroundColor: AppTheme.errorColor));
         return;
       }
 
-      if (!context.mounted) return;
-      showDialog(
+      int saved = 0;
+      final errors = <String>[];
+      try {
+        final wb = Excel.decodeBytes(bytes);
+        final sheet = wb.sheets.values.first;
+        int rowIdx = 0;
+        for (final row in sheet.rows) {
+          rowIdx++;
+          if (rowIdx == 1) continue;
+          final nameAr = row.isNotEmpty ? row[0]?.value?.toString().trim() : null;
+          final name = row.length > 1 ? row[1]?.value?.toString().trim() : null;
+          final price = row.length > 2 ? double.tryParse(row[2]?.value?.toString() ?? '') : null;
+          if (nameAr == null || nameAr.isEmpty) continue;
+          await LocalDataService.saveExtra({
+            'nameAr': nameAr,
+            'name': (name != null && name.isNotEmpty) ? name : nameAr,
+            'price': price ?? 0.0,
+            'isActive': true,
+          });
+          saved++;
+        }
+      } catch (e) {
+        errors.add('خطأ في قراءة الملف: $e');
+      }
+
+      if (!mounted) return;
+      context.read<GlobalExtrasProvider>().loadExtras(branchId);
+      await showDialog(
         context: context,
-        barrierDismissible: false,
         builder: (ctx) => AlertDialog(
-          title: const Text('جاري الرفع...'),
-          content: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(width: 16),
-              Text('يتم رفع الملف وإضافة الإضافات'),
-            ],
-          ),
+          title: Text('تم إضافة $saved إضافة'),
+          content: errors.isEmpty
+              ? const Text('تمت إضافة جميع الإضافات بنجاح.')
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: errors.map((e) => Text('• $e', style: const TextStyle(fontSize: 13))).toList(),
+                ),
+          actions: [ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
         ),
       );
-
-      final token = context.read<RestaurantApiService>().token;
-      if (token == null) {
-        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('⚠️ Token not available'), backgroundColor: Colors.red));
-        return;
-      }
-      final request = http.MultipartRequest(
-        'POST',
-        Uri.parse('${UrlHelper.getApiUrl()}/branches/$branchId/extras/upload'),
-      );
-      request.headers['Authorization'] = 'Bearer $token';
-      request.files.add(
-        http.MultipartFile.fromBytes('file', bytes, filename: file.name),
-      );
-
-      final streamed = await request.send();
-      final responseBody = await streamed.stream.bytesToString();
-      final data = jsonDecode(responseBody);
-
-      if (context.mounted) {
-        Navigator.pop(context);
-      }
-
-      if (streamed.statusCode == 200 && data['success'] == true) {
-        final provider = context.read<GlobalExtrasProvider>();
-        final bid = context.read<BranchProvider>().currentBranchId;
-        if (bid != null) await provider.loadExtras(bid);
-
-        if (context.mounted) {
-          await showDialog(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: Text('تم إضافة ${data['count']} إضافة'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(data['message'] ?? ''),
-                  if (data['errors'] != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      'الأخطاء:',
-                      style: TextStyle(color: AppTheme.errorColor),
-                    ),
-                    ...((data['errors'] as List).map(
-                      (e) => Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          '• سطر ${e['row']}: ${e['message']}',
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ),
-                    )),
-                  ],
-                ],
-              ),
-              actions: [
-                ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('حسناً'),
-                ),
-              ],
-            ),
-          );
-        }
-      } else {
-        final errors = data['errors'] as List?;
-        if (context.mounted) {
-          showDialog(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: const Text('خطأ في الرفع'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(data['message'] ?? data['error'] ?? 'فشل رفع الملف'),
-                  if (errors != null && errors.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    ...errors.map(
-                      (e) => Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          '• سطر ${e['row']}: ${e['message']}',
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('إغلاق'),
-                ),
-              ],
-            ),
-          );
-        }
-      }
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('خطأ في رفع الملف: $e'),
-            backgroundColor: AppTheme.errorColor,
-          ),
+          SnackBar(content: Text('خطأ في رفع الملف: $e'), backgroundColor: AppTheme.errorColor),
         );
       }
     }
@@ -712,37 +628,29 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
 
   Future<void> _downloadExtrasTemplate() async {
     try {
-      final token = context.read<RestaurantApiService>().token;
-      if (token == null) {
-        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('⚠️ Token not available'), backgroundColor: Colors.red));
-        return;
-      }
-      final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/global-extras/download-template'),
-        headers: {'Authorization': 'Bearer $token'},
-      );
-
-      if (response.statusCode == 200) {
-        final dir = _getDownloadsDir();
-        final file = File('${dir.path}/extras_template.xlsx');
-        await file.writeAsBytes(response.bodyBytes);
-      } else {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('فشل تحميل القالب'),
-              backgroundColor: AppTheme.errorColor,
-            ),
-          );
-        }
+      final wb = Excel.createExcel();
+      final sheet = wb['Sheet1'];
+      sheet.appendRow([
+        TextCellValue('اسم الإضافة (عربي)*'),
+        TextCellValue('اسم الإضافة (إنجليزي)'),
+        TextCellValue('السعر*'),
+      ]);
+      sheet.appendRow([TextCellValue('جبنة إضافية'), TextCellValue('Extra Cheese'), DoubleCellValue(5.0)]);
+      sheet.appendRow([TextCellValue('صوص حار'), TextCellValue('Hot Sauce'), DoubleCellValue(3.0)]);
+      final encoded = wb.encode();
+      if (encoded == null) throw Exception('فشل إنشاء الملف');
+      final dir = _getDownloadsDir();
+      final file = File('${dir.path}/extras_template.xlsx');
+      await file.writeAsBytes(encoded);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تم حفظ القالب: ${file.path}')),
+        );
       }
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('خطأ: $e'),
-            backgroundColor: AppTheme.errorColor,
-          ),
+          SnackBar(content: Text('خطأ: $e'), backgroundColor: AppTheme.errorColor),
         );
       }
     }

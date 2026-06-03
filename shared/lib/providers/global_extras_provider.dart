@@ -42,16 +42,6 @@ class GlobalExtrasProvider extends ChangeNotifier {
     }
     _isLoading = false;
     notifyListeners();
-
-    // Background refresh from server.
-    try {
-      final fresh = await _apiService.getBranchExtras(branchId)
-          .timeout(const Duration(seconds: 5));
-      _extras = fresh;
-    } catch (e) {
-      _error = e.toString();
-    }
-    notifyListeners();
   }
 
   Future<void> addExtra({required String name, required String nameAr, required double price}) async {

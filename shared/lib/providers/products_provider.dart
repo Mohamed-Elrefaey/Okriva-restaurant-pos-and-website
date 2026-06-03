@@ -49,64 +49,65 @@ class ProductsProvider extends ChangeNotifier {
       final rid = restaurantId ?? _authProvider.currentUser?.restaurantId ?? '';
 
       // Local-first: branch categories/products are stored under branchId as the key
-      try {
-        final localCategories = await OfflineDatabaseService.getCategories(branchId);
-        if (localCategories.isNotEmpty) {
-          _categories = localCategories.map((c) => Category.fromJson({
-            'id': c['id'],
-            'name': c['name'],
-            'nameAr': c['name_ar'],
-            'orderIndex': c['order_index'],
-            'isActive': c['is_active'] == 1,
-            'createdAt': DateTime.now().toIso8601String(),
-            'updatedAt': DateTime.now().toIso8601String(),
-          })).toList();
-          final localProducts = await OfflineDatabaseService.getProducts(branchId);
-          _products = [];
-          for (final p in localProducts) {
-            final sizes = await OfflineDatabaseService.getProductSizes(p['id']);
-            final extras = await OfflineDatabaseService.getProductExtras(p['id']);
-            _products.add(Product.fromJson({
-              'id': p['id'],
-              'name': p['name'],
-              'nameAr': p['name_ar'],
-              'description': p['description'],
-              'imageUrl': p['image_url'],
-              'type': p['type'],
-              'categoryId': p['category_id'],
-              'isActive': p['is_active'] == 1,
-              'isAvailable': p['is_available'] == 1,
-              'sizes': sizes.map((s) => {
-                'id': s['id'],
-                'productId': s['product_id'],
-                'name': s['name'],
-                'nameAr': s['name_ar'],
-                'price': s['price'],
-                'sku': s['sku'],
-                'prepTime': s['prep_time'],
-              }).toList(),
-              'extras': extras.map((e) => {
-                'id': e['id'],
-                'name': e['name'],
-                'nameAr': e['name_ar'],
-                'price': e['price'],
-                'isActive': e['is_active'] == 1,
-                'createdAt': DateTime.now().toIso8601String(),
-                'updatedAt': DateTime.now().toIso8601String(),
-              }).toList(),
+      if (!forceApi) {
+        try {
+          final localCategories = await OfflineDatabaseService.getCategories(branchId);
+          if (localCategories.isNotEmpty) {
+            _categories = localCategories.map((c) => Category.fromJson({
+              'id': c['id'],
+              'name': c['name'],
+              'nameAr': c['name_ar'],
+              'orderIndex': c['order_index'],
+              'isActive': c['is_active'] == 1,
               'createdAt': DateTime.now().toIso8601String(),
               'updatedAt': DateTime.now().toIso8601String(),
-            }));
+            })).toList();
+            final localProducts = await OfflineDatabaseService.getProducts(branchId);
+            _products = [];
+            for (final p in localProducts) {
+              final sizes = await OfflineDatabaseService.getProductSizes(p['id']);
+              final extras = await OfflineDatabaseService.getProductExtras(p['id']);
+              _products.add(Product.fromJson({
+                'id': p['id'],
+                'name': p['name'],
+                'nameAr': p['name_ar'],
+                'description': p['description'],
+                'imageUrl': p['image_url'],
+                'type': p['type'],
+                'categoryId': p['category_id'],
+                'isActive': p['is_active'] == 1,
+                'isAvailable': p['is_available'] == 1,
+                'sizes': sizes.map((s) => {
+                  'id': s['id'],
+                  'productId': s['product_id'],
+                  'name': s['name'],
+                  'nameAr': s['name_ar'],
+                  'price': s['price'],
+                  'sku': s['sku'],
+                  'prepTime': s['prep_time'],
+                }).toList(),
+                'extras': extras.map((e) => {
+                  'id': e['id'],
+                  'name': e['name'],
+                  'nameAr': e['name_ar'],
+                  'price': e['price'],
+                  'isActive': e['is_active'] == 1,
+                  'createdAt': DateTime.now().toIso8601String(),
+                  'updatedAt': DateTime.now().toIso8601String(),
+                }).toList(),
+                'createdAt': DateTime.now().toIso8601String(),
+                'updatedAt': DateTime.now().toIso8601String(),
+              }));
+            }
+            debugPrint('Loaded ${_products.length} branch products from local DB');
+            _isLoading = false;
+            notifyListeners();
+            return;
           }
-          debugPrint('Loaded ${_products.length} branch products from local DB');
-          _isLoading = false;
-          notifyListeners();
-          _syncFromServer(rid, branchId: branchId);
-          return;
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
 
-      // Local cache empty — try API directly
+      // forceApi=true OR local cache empty — fetch from server directly
       try {
         await _syncFromServer(rid, branchId: branchId);
       } catch (e) {
@@ -176,7 +177,6 @@ class ProductsProvider extends ChangeNotifier {
           debugPrint('Loaded ${_products.length} products from local DB');
           _isLoading = false;
           notifyListeners();
-          _syncFromServer(rid);
           return;
         }
       }

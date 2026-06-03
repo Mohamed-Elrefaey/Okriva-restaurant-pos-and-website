@@ -1,16 +1,14 @@
-import 'dart:convert';
-import 'dart:io' show File, Directory, Platform;
+import 'dart:io' show Directory, File, Platform;
+import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
-import 'package:quickserve_shared/utils/url_helper.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
-import '../../services/restaurant_api_service.dart';
+import '../../services/local_data_service.dart';
 import 'widgets/categories_table.dart';
 
 class CategoriesScreen extends StatefulWidget {
@@ -46,7 +44,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       if (initialBranchId != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
-            context.read<ProductsProvider>().loadData(branchId: initialBranchId, forceApi: true);
+            context.read<ProductsProvider>().loadData(branchId: initialBranchId);
           }
         });
       }
@@ -57,7 +55,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     final id = _branchProvider?.currentBranchId;
     if (id == null || id == _lastBranchId) return;
     _lastBranchId = id;
-    if (mounted) context.read<ProductsProvider>().loadData(branchId: id, forceApi: true);
+    if (mounted) context.read<ProductsProvider>().loadData(branchId: id);
   }
 
   @override
@@ -163,7 +161,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                       ),
                     )
                   : RefreshIndicator(
-                      onRefresh: () => provider.loadData(branchId: branchId, forceApi: true),
+                      onRefresh: () => provider.loadData(branchId: branchId),
                       child: CategoriesTable(
                         categories: cats,
                         productCounts: counts,
@@ -338,144 +336,62 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         allowedExtensions: ['xlsx', 'xls'],
         withData: true,
       );
-
       if (result == null) return;
-
-      final file = result.files.first;
-      final bytes = file.bytes;
+      final bytes = result.files.first.bytes;
       if (bytes == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('فشل قراءة الملف'),
-            backgroundColor: AppTheme.errorColor,
-          ),
-        );
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('فشل قراءة الملف'), backgroundColor: AppTheme.errorColor));
         return;
       }
 
-      if (!context.mounted) return;
-      showDialog(
+      int saved = 0;
+      final errors = <String>[];
+      try {
+        final wb = Excel.decodeBytes(bytes);
+        final sheet = wb.sheets.values.first;
+        int rowIdx = 0;
+        for (final row in sheet.rows) {
+          rowIdx++;
+          if (rowIdx == 1) continue;
+          final nameAr = row.isNotEmpty ? row[0]?.value?.toString().trim() : null;
+          final name = row.length > 1 ? row[1]?.value?.toString().trim() : null;
+          final order = row.length > 2 ? int.tryParse(row[2]?.value?.toString() ?? '') : null;
+          if (nameAr == null || nameAr.isEmpty) continue;
+          await LocalDataService.saveCategory({
+            'nameAr': nameAr,
+            'name': (name != null && name.isNotEmpty) ? name : nameAr,
+            'orderIndex': order ?? saved,
+            'isActive': true,
+          }, branchId: branchId);
+          saved++;
+        }
+      } catch (e) {
+        errors.add('خطأ في قراءة الملف: $e');
+      }
+
+      if (!mounted) return;
+      context.read<ProductsProvider>().loadData(branchId: branchId);
+      await showDialog(
         context: context,
-        barrierDismissible: false,
         builder: (ctx) => AlertDialog(
-          title: const Text('جاري الرفع...'),
-          content: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(width: 16),
-              Text('يتم رفع الملف وإضافة الأقسام'),
-            ],
-          ),
+          title: Text('تم إضافة $saved أقسام'),
+          content: errors.isEmpty
+              ? Text('تمت إضافة جميع الأقسام بنجاح.')
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('تم إضافة $saved أقسام مع الأخطاء التالية:'),
+                    const SizedBox(height: 8),
+                    ...errors.map((e) => Text('• $e', style: const TextStyle(fontSize: 13))),
+                  ],
+                ),
+          actions: [ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
         ),
       );
-
-      final token = context.read<RestaurantApiService>().token;
-      if (token == null) {
-        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('⚠️ Token not available'), backgroundColor: Colors.red));
-        return;
-      }
-      final request = http.MultipartRequest(
-        'POST',
-        Uri.parse('${UrlHelper.getApiUrl()}/branches/$branchId/categories/upload'),
-      );
-      request.headers['Authorization'] = 'Bearer $token';
-      request.files.add(
-        http.MultipartFile.fromBytes('file', bytes, filename: file.name),
-      );
-
-      final streamed = await request.send();
-      final responseBody = await streamed.stream.bytesToString();
-      final data = jsonDecode(responseBody);
-
-      if (context.mounted) {
-        Navigator.pop(context);
-      }
-
-      if (streamed.statusCode == 200 && data['success'] == true) {
-        final provider = context.read<ProductsProvider>();
-        await provider.loadData(branchId: branchId, forceApi: true);
-
-        if (context.mounted) {
-          await showDialog(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: Text('تم إضافة ${data['count']} أقسام'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(data['message'] ?? ''),
-                  if (data['errors'] != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      'الأخطاء:',
-                      style: TextStyle(color: AppTheme.errorColor),
-                    ),
-                    ...((data['errors'] as List).map(
-                      (e) => Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          '• سطر ${e['row']}: ${e['message']}',
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ),
-                    )),
-                  ],
-                ],
-              ),
-              actions: [
-                ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('حسناً'),
-                ),
-              ],
-            ),
-          );
-        }
-      } else {
-        final errors = data['errors'] as List?;
-        if (context.mounted) {
-          showDialog(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: const Text('خطأ في الرفع'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(data['message'] ?? data['error'] ?? 'فشل رفع الملف'),
-                  if (errors != null && errors.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    ...errors.map(
-                      (e) => Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          '• سطر ${e['row']}: ${e['message']}',
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('إغلاق'),
-                ),
-              ],
-            ),
-          );
-        }
-      }
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('خطأ في رفع الملف: $e'),
-            backgroundColor: AppTheme.errorColor,
-          ),
+          SnackBar(content: Text('خطأ في رفع الملف: $e'), backgroundColor: AppTheme.errorColor),
         );
       }
     }
@@ -483,37 +399,29 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
 
   Future<void> _downloadTemplate() async {
     try {
-      final token = context.read<RestaurantApiService>().token;
-      if (token == null) {
-        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('⚠️ Token not available'), backgroundColor: Colors.red));
-        return;
-      }
-      final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/categories/download-template'),
-        headers: {'Authorization': 'Bearer $token'},
-      );
-
-      if (response.statusCode == 200) {
-        final dir = _getDownloadsDir();
-        final file = File('${dir.path}/categories_template.xlsx');
-        await file.writeAsBytes(response.bodyBytes);
-      } else {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('فشل تحميل القالب'),
-              backgroundColor: AppTheme.errorColor,
-            ),
-          );
-        }
+      final wb = Excel.createExcel();
+      final sheet = wb['Sheet1'];
+      sheet.appendRow([
+        TextCellValue('اسم القسم (عربي)*'),
+        TextCellValue('اسم القسم (إنجليزي)'),
+        TextCellValue('الترتيب'),
+      ]);
+      sheet.appendRow([TextCellValue('مشروبات'), TextCellValue('Drinks'), IntCellValue(1)]);
+      sheet.appendRow([TextCellValue('وجبات رئيسية'), TextCellValue('Main Dishes'), IntCellValue(2)]);
+      final encoded = wb.encode();
+      if (encoded == null) throw Exception('فشل إنشاء الملف');
+      final dir = _getDownloadsDir();
+      final file = File('${dir.path}/categories_template.xlsx');
+      await file.writeAsBytes(encoded);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تم حفظ القالب: ${file.path}')),
+        );
       }
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('خطأ: $e'),
-            backgroundColor: AppTheme.errorColor,
-          ),
+          SnackBar(content: Text('خطأ: $e'), backgroundColor: AppTheme.errorColor),
         );
       }
     }
@@ -610,24 +518,25 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             ElevatedButton(
               onPressed: () async {
                 if (!formKey.currentState!.validate()) return;
-                final api = context.read<RestaurantApiService>();
                 final data = {
+                  if (category != null) 'id': category.id,
                   'name': nameController.text.trim(),
                   'nameAr': nameArController.text.trim(),
-                  'sortOrder': int.tryParse(orderController.text) ?? 0,
+                  'orderIndex': int.tryParse(orderController.text) ?? 0,
                   'isActive': isActive,
-                  'details': detailsController.text.trim().isEmpty ? null : detailsController.text.trim(),
                 };
                 try {
-                  if (category != null) {
-                    await api.updateBranchCategory(branchId, category.id, data);
-                  } else {
-                    await api.createBranchCategory(branchId, data);
+                  await LocalDataService.saveCategory(data, branchId: branchId);
+                  if (ctx.mounted) {
+                    context.read<ProductsProvider>().loadData(branchId: branchId);
+                    Navigator.pop(ctx);
                   }
-                  context.read<ProductsProvider>().loadData(branchId: branchId, forceApi: true);
-                } catch (_) {}
-                if (ctx.mounted) {
-                  Navigator.pop(ctx);
+                } catch (e) {
+                  if (ctx.mounted) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      SnackBar(content: Text('فشل الحفظ: $e'), backgroundColor: AppTheme.errorColor),
+                    );
+                  }
                 }
               },
               child: const Text('حفظ'),
@@ -718,13 +627,18 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             ),
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor),
             onPressed: () async {
-              final api = context.read<RestaurantApiService>();
               try {
-                await api.deleteBranchCategory(branchId, category.id);
-                provider.loadData(branchId: branchId, forceApi: true);
-              } catch (_) {}
-              if (ctx.mounted) {
-                Navigator.pop(ctx);
+                await LocalDataService.deleteCategory(category.id);
+                if (ctx.mounted) {
+                  provider.loadData(branchId: branchId);
+                  Navigator.pop(ctx);
+                }
+              } catch (e) {
+                if (ctx.mounted) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    SnackBar(content: Text('فشل الحذف: $e'), backgroundColor: AppTheme.errorColor),
+                  );
+                }
               }
             },
           ),
