@@ -4,6 +4,9 @@ import 'package:excel/excel.dart' hide Border;
 ///
 /// Rule: sheet name is FLEXIBLE (always use first sheet).
 ///       Column names are FIXED and matched case-insensitively.
+///
+/// excel ^4.0.6: Data.value is CellValue? — use typed subclasses
+/// (DoubleCellValue, IntCellValue, TextCellValue, BoolCellValue).
 
 /// Returns the first available sheet in [wb], regardless of sheet name.
 Sheet? excelFirstSheet(Excel wb) {
@@ -18,7 +21,9 @@ Map<String, int> excelBuildHeaderMap(Sheet sheet) {
   if (sheet.rows.isEmpty) return map;
   final header = sheet.rows[0];
   for (int i = 0; i < header.length; i++) {
-    final key = header[i]?.value?.toString().trim().toLowerCase() ?? '';
+    final raw = header[i]?.value;
+    if (raw == null) continue;
+    final key = _cellValueToString(raw).trim().toLowerCase();
     if (key.isNotEmpty) map[key] = i;
   }
   return map;
@@ -27,17 +32,19 @@ Map<String, int> excelBuildHeaderMap(Sheet sheet) {
 /// Reads a cell as a trimmed string. Returns '' if missing/null.
 String excelCellStr(List<Data?> row, int? colIdx) {
   if (colIdx == null || colIdx >= row.length) return '';
-  return row[colIdx]?.value?.toString().trim() ?? '';
+  final raw = row[colIdx]?.value;
+  if (raw == null) return '';
+  return _cellValueToString(raw).trim();
 }
 
 /// Reads a cell as a double. Returns null if missing/unparseable.
 double? excelCellDouble(List<Data?> row, int? colIdx) {
   if (colIdx == null || colIdx >= row.length) return null;
-  final v = row[colIdx]?.value;
-  if (v == null) return null;
-  if (v is double) return v;
-  if (v is int) return v.toDouble();
-  return double.tryParse(v.toString().trim());
+  final raw = row[colIdx]?.value;
+  if (raw == null) return null;
+  if (raw is DoubleCellValue) return raw.value;
+  if (raw is IntCellValue)    return raw.value.toDouble();
+  return double.tryParse(_cellValueToString(raw).trim());
 }
 
 /// Reads a cell as an int. Returns null if missing/unparseable.
@@ -48,10 +55,20 @@ int? excelCellInt(List<Data?> row, int? colIdx) =>
 /// Truthy: true, 1, yes, نعم. Returns null if missing.
 bool? excelCellBool(List<Data?> row, int? colIdx) {
   if (colIdx == null || colIdx >= row.length) return null;
-  final v = row[colIdx]?.value;
-  if (v == null) return null;
-  if (v is bool) return v;
-  if (v is int) return v == 1;
-  final s = v.toString().toLowerCase().trim();
+  final raw = row[colIdx]?.value;
+  if (raw == null) return null;
+  if (raw is BoolCellValue) return raw.value;
+  if (raw is IntCellValue)  return raw.value == 1;
+  final s = _cellValueToString(raw).toLowerCase().trim();
   return s == 'true' || s == '1' || s == 'yes' || s == 'نعم';
+}
+
+/// Converts any CellValue subtype to a plain string.
+String _cellValueToString(CellValue v) {
+  if (v is TextCellValue)   return v.value;
+  if (v is DoubleCellValue) return v.value.toString();
+  if (v is IntCellValue)    return v.value.toString();
+  if (v is BoolCellValue)   return v.value.toString();
+  // FormulaCellValue, DateCellValue, TimeCellValue, etc.
+  return v.toString();
 }
