@@ -555,84 +555,121 @@ class _ProductsScreenState extends State<ProductsScreen> {
       int skipped = 0;
       final errors = <String>[];
       try {
-        final wb = Excel.decodeBytes(bytes);
-        final sheet = excelFirstSheet(wb);
-        if (sheet == null || sheet.rows.length < 2) throw Exception('الملف فارغ أو لا يحتوي على بيانات');
-        final headers = excelBuildHeaderMap(sheet);
+        Excel wb;
+        try { wb = Excel.decodeBytes(bytes); }
+        catch (e) { throw Exception('تعذّر فتح الملف — تأكد أنه ملف Excel صحيح (.xlsx)'); }
 
-        final nameArCol  = headers['namear'];
-        final nameEnCol  = headers['name'];
+        Sheet? sheet;
+        for (final k in wb.tables.keys) {
+          final s = wb.tables[k]; if (s != null && s.rows.isNotEmpty) { sheet = s; break; }
+        }
+        if (sheet == null || sheet.rows.length < 2) throw Exception('الملف فارغ أو لا يحتوي على بيانات');
+
+        final headers = <String, int>{};
+        final hrow = sheet.rows[0];
+        for (int i = 0; i < hrow.length; i++) {
+          try {
+            final v = hrow[i]?.value; if (v == null) continue;
+            String k; try { k = ((v as dynamic).text as String? ?? '').trim(); } catch (_) { k = v.toString().trim(); }
+            if (k.isNotEmpty) headers[k.toLowerCase()] = i;
+          } catch (_) {}
+        }
+
+        final nameArCol   = headers['namear'];
+        final nameEnCol   = headers['name'];
         final categoryCol = headers['category'];
-        final priceCol   = headers['price'];
-        final descCol    = headers['description'];
-        final activeCol  = headers['isactive'];
+        final priceCol    = headers['price'];
+        final descCol     = headers['description'];
+        final activeCol   = headers['isactive'];
 
         if (nameArCol == null && nameEnCol == null) {
-          throw Exception('لم يتم العثور على عمود الاسم\nالأعمدة المطلوبة: nameAr أو name');
+          throw Exception('عمود الاسم غير موجود\nالموجود: ${headers.keys.join(", ")}\nالمطلوب: nameAr أو name');
+        }
+
+        // Helper: safe text and double readers for this sheet's rows
+        String rt(List<Data?> row, int? idx) {
+          if (idx == null || idx >= row.length) return '';
+          final v = row[idx]?.value; if (v == null) return '';
+          try { return ((v as dynamic).text as String? ?? '').trim(); } catch (_) { return v.toString().trim(); }
+        }
+        double rd(List<Data?> row, int? idx) {
+          if (idx == null || idx >= row.length) return 0.0;
+          final v = row[idx]?.value; if (v == null) return 0.0;
+          try {
+            if (v is DoubleCellValue) return v.value;
+            if (v is IntCellValue)    return v.value.toDouble();
+          } catch (_) {}
+          return double.tryParse(v.toString()) ?? 0.0;
         }
 
         for (int i = 1; i < sheet.rows.length; i++) {
-          final row    = sheet.rows[i];
-          final nameAr = excelCellStr(row, nameArCol);
-          final nameEn = excelCellStr(row, nameEnCol);
-          final display = nameAr.isNotEmpty ? nameAr : nameEn;
-          if (display.isEmpty) { skipped++; continue; }
+          try {
+            final row = sheet.rows[i];
+            if (row.isEmpty) { skipped++; continue; }
 
-          // Category lookup
-          final catSlug = excelCellStr(row, categoryCol);
-          final catId   = catSlug.isNotEmpty
-              ? (catMap[catSlug.toLowerCase()] ??
-                 (provider.categories.isNotEmpty ? provider.categories.first.id : ''))
-              : (provider.categories.isNotEmpty ? provider.categories.first.id : '');
+            final nameAr  = rt(row, nameArCol);
+            final nameEn  = rt(row, nameEnCol);
+            final display = nameAr.isNotEmpty ? nameAr : nameEn;
+            if (display.isEmpty) { skipped++; continue; }
 
-          // Sizes: support size1_name/size1_price … size3_name/size3_price
-          final sizes = <Map<String, dynamic>>[];
-          for (int s = 1; s <= 3; s++) {
-            final sNameCol  = headers['size${s}_name'];
-            final sPriceCol = headers['size${s}_price'];
-            final sName  = excelCellStr(row, sNameCol);
-            final sPrice = excelCellDouble(row, sPriceCol);
-            if (sName.isNotEmpty && sPrice != null && sPrice > 0) {
+            // Category lookup
+            final catSlug = rt(row, categoryCol);
+            final catId   = catSlug.isNotEmpty
+                ? (catMap[catSlug.toLowerCase()] ??
+                   (provider.categories.isNotEmpty ? provider.categories.first.id : ''))
+                : (provider.categories.isNotEmpty ? provider.categories.first.id : '');
+
+            // Sizes: size1_name/price … size3_name/price
+            final sizes = <Map<String, dynamic>>[];
+            for (int s = 1; s <= 3; s++) {
+              final sName  = rt(row, headers['size${s}_name']);
+              final sPrice = rd(row, headers['size${s}_price']);
+              if (sName.isNotEmpty && sPrice > 0) {
+                sizes.add({
+                  'id': '${DateTime.now().microsecondsSinceEpoch}_$s',
+                  'name': sName, 'nameAr': sName,
+                  'price': sPrice, 'sku': '', 'isAvailable': true,
+                });
+              }
+            }
+            // Fallback: single price column → standard size
+            if (sizes.isEmpty) {
+              final price = rd(row, priceCol);
               sizes.add({
-                'id':          '${DateTime.now().microsecondsSinceEpoch}_${s}',
-                'name':        sName,
-                'nameAr':      sName,
-                'price':       sPrice,
-                'sku':         '',
-                'isAvailable': true,
+                'id': '${DateTime.now().microsecondsSinceEpoch}_1',
+                'name': 'standard', 'nameAr': 'قياسي',
+                'price': price, 'sku': '', 'isAvailable': true,
               });
             }
-          }
 
-          // Fallback: single price column → standard size
-          if (sizes.isEmpty) {
-            final price = excelCellDouble(row, priceCol) ?? 0.0;
-            sizes.add({
-              'id':          '${DateTime.now().microsecondsSinceEpoch}_1',
-              'name':        'standard',
-              'nameAr':      'قياسي',
-              'price':       price,
-              'sku':         '',
+            // isActive: accept bool/1/0/true/false/yes/no
+            bool isActive = true;
+            if (activeCol != null) {
+              final av = row.length > activeCol ? row[activeCol]?.value : null;
+              if (av != null) {
+                try { if (av is BoolCellValue) isActive = av.value; }
+                catch (_) {}
+                final as_ = av.toString().toLowerCase().trim();
+                if (as_ == 'false' || as_ == '0' || as_ == 'no' || as_ == 'لا') isActive = false;
+              }
+            }
+
+            final basePrice = (sizes.first['price'] as double?) ?? 0.0;
+            final desc      = rt(row, descCol);
+
+            await LocalDataService.saveProduct({
+              'nameAr':      nameAr.isNotEmpty ? nameAr : display,
+              'name':        nameEn.isNotEmpty ? nameEn : display,
+              'categoryId':  catId,
+              'type':        'FIXED',
+              'isActive':    isActive,
               'isAvailable': true,
-            });
-          }
-
-          final basePrice = (sizes.first['price'] as double?) ?? 0.0;
-          final isActive  = excelCellBool(row, activeCol) ?? true;
-          final desc      = excelCellStr(row, descCol);
-
-          await LocalDataService.saveProduct({
-            'nameAr':     nameAr.isNotEmpty ? nameAr : display,
-            'name':       nameEn.isNotEmpty ? nameEn : display,
-            'categoryId': catId,
-            'type':       'FIXED',
-            'isActive':   isActive,
-            'isAvailable': true,
-            'basePrice':  basePrice,
-            if (desc.isNotEmpty) 'description': desc,
-            'sizes':      sizes,
-          }, branchId: branchId);
-          saved++;
+              'basePrice':   basePrice,
+              if (desc.isNotEmpty) 'description': desc,
+              'sizes':       sizes,
+            }, branchId: branchId);
+            saved++;
+          } catch (_) { skipped++; }
         }
       } catch (e) {
         errors.add('$e');

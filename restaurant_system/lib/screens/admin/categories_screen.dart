@@ -348,31 +348,54 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       int skipped = 0;
       final errors = <String>[];
       try {
-        final wb = Excel.decodeBytes(bytes);
-        final sheet = excelFirstSheet(wb);
-        if (sheet == null || sheet.rows.length < 2) throw Exception('الملف فارغ أو لا يحتوي على بيانات');
-        final headers = excelBuildHeaderMap(sheet);
-        // Accept nameAr or name column (case-insensitive)
-        final nameArCol  = headers['namear'];
-        final nameEnCol  = headers['name'];
-        final orderCol   = headers['orderindex'];
-        if (nameArCol == null && nameEnCol == null) {
-          throw Exception('لم يتم العثور على عمود الاسم\nالأعمدة المطلوبة: nameAr أو name');
+        Excel wb;
+        try { wb = Excel.decodeBytes(bytes); }
+        catch (e) { throw Exception('تعذّر فتح الملف — تأكد أنه ملف Excel صحيح (.xlsx)'); }
+
+        Sheet? sheet;
+        for (final k in wb.tables.keys) {
+          final s = wb.tables[k]; if (s != null && s.rows.isNotEmpty) { sheet = s; break; }
         }
+        if (sheet == null || sheet.rows.length < 2) throw Exception('الملف فارغ أو لا يحتوي على بيانات');
+
+        // Build header map using direct text extraction (no CellValue type dispatch)
+        final headers = <String, int>{};
+        final hrow = sheet.rows[0];
+        for (int i = 0; i < hrow.length; i++) {
+          try {
+            final v = hrow[i]?.value; if (v == null) continue;
+            String k; try { k = ((v as dynamic).text as String? ?? '').trim(); } catch (_) { k = v.toString().trim(); }
+            if (k.isNotEmpty) headers[k.toLowerCase()] = i;
+          } catch (_) {}
+        }
+
+        final nameArCol = headers['namear'];
+        final nameEnCol = headers['name'];
+        final orderCol  = headers['orderindex'];
+        if (nameArCol == null && nameEnCol == null) {
+          throw Exception('عمود الاسم غير موجود\nالموجود: ${headers.keys.join(", ")}\nالمطلوب: nameAr أو name');
+        }
+
         for (int i = 1; i < sheet.rows.length; i++) {
-          final row    = sheet.rows[i];
-          final nameAr = excelCellStr(row, nameArCol);
-          final nameEn = excelCellStr(row, nameEnCol);
-          final display = nameAr.isNotEmpty ? nameAr : nameEn;
-          if (display.isEmpty) { skipped++; continue; }
-          final order = excelCellInt(row, orderCol) ?? saved;
-          await LocalDataService.saveCategory({
-            'nameAr': nameAr.isNotEmpty ? nameAr : display,
-            'name':   nameEn.isNotEmpty ? nameEn : display,
-            'orderIndex': order,
-            'isActive': true,
-          }, branchId: branchId);
-          saved++;
+          try {
+            final row = sheet.rows[i]; if (row.isEmpty) { skipped++; continue; }
+            String rt(int? idx) {
+              if (idx == null || idx >= row.length) return '';
+              final v = row[idx]?.value; if (v == null) return '';
+              try { return ((v as dynamic).text as String? ?? '').trim(); } catch (_) { return v.toString().trim(); }
+            }
+            final nameAr = rt(nameArCol); final nameEn = rt(nameEnCol);
+            final display = nameAr.isNotEmpty ? nameAr : nameEn;
+            if (display.isEmpty) { skipped++; continue; }
+            final orderV = row.length > (orderCol ?? -1) && orderCol != null ? row[orderCol]?.value : null;
+            final order  = orderV != null ? (int.tryParse(orderV.toString()) ?? saved) : saved;
+            await LocalDataService.saveCategory({
+              'nameAr': nameAr.isNotEmpty ? nameAr : display,
+              'name':   nameEn.isNotEmpty ? nameEn : display,
+              'orderIndex': order, 'isActive': true,
+            }, branchId: branchId);
+            saved++;
+          } catch (_) { skipped++; }
         }
       } catch (e) {
         errors.add('$e');

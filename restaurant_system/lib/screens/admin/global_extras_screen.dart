@@ -581,30 +581,97 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
       int skipped = 0;
       final errors = <String>[];
       try {
-        final wb = Excel.decodeBytes(bytes);
-        final sheet = excelFirstSheet(wb);
-        if (sheet == null || sheet.rows.length < 2) throw Exception('الملف فارغ أو لا يحتوي على بيانات');
-        final headers   = excelBuildHeaderMap(sheet);
+        // Decode the workbook — wrap separately so decode errors are distinct
+        Excel wb;
+        try {
+          wb = Excel.decodeBytes(bytes);
+        } catch (e) {
+          throw Exception('تعذّر فتح الملف — تأكد أنه ملف Excel صحيح (.xlsx)');
+        }
+
+        // Get first sheet via wb.tables (stable API across excel versions)
+        Sheet? sheet;
+        for (final key in wb.tables.keys) {
+          final s = wb.tables[key];
+          if (s != null && s.rows.isNotEmpty) { sheet = s; break; }
+        }
+        if (sheet == null || sheet.rows.length < 2) {
+          throw Exception('الملف فارغ أو لا يحتوي على بيانات');
+        }
+
+        // Build header map directly — no type-dispatch, pure toString()
+        final headers = <String, int>{};
+        final headerRow = sheet.rows[0];
+        for (int i = 0; i < headerRow.length; i++) {
+          try {
+            final cell = headerRow[i];
+            if (cell == null) continue;
+            final v = cell.value;
+            if (v == null) continue;
+            // Extract text: try .text on value (TextSpan), else toString()
+            String key;
+            try { key = ((v as dynamic).text as String? ?? '').trim(); }
+            catch (_) { key = v.toString().trim(); }
+            if (key.isNotEmpty) headers[key.toLowerCase()] = i;
+          } catch (_) {}
+        }
+
+        if (!headers.containsKey('namear') && !headers.containsKey('name')) {
+          throw Exception(
+            'عمود الاسم غير موجود\n'
+            'الأعمدة الموجودة: ${headers.keys.join(", ")}\n'
+            'المطلوب: nameAr أو name',
+          );
+        }
+
         final nameArCol = headers['namear'];
         final nameEnCol = headers['name'];
         final priceCol  = headers['price'];
-        if (nameArCol == null && nameEnCol == null) {
-          throw Exception('لم يتم العثور على عمود الاسم\nالأعمدة المطلوبة: nameAr أو name');
-        }
+
         for (int i = 1; i < sheet.rows.length; i++) {
-          final row    = sheet.rows[i];
-          final nameAr = excelCellStr(row, nameArCol);
-          final nameEn = excelCellStr(row, nameEnCol);
-          final display = nameAr.isNotEmpty ? nameAr : nameEn;
-          if (display.isEmpty) { skipped++; continue; }
-          final price = excelCellDouble(row, priceCol) ?? 0.0;
-          await LocalDataService.saveExtra({
-            'nameAr': nameAr.isNotEmpty ? nameAr : display,
-            'name':   nameEn.isNotEmpty ? nameEn : display,
-            'price':  price,
-            'isActive': true,
-          });
-          saved++;
+          try {
+            final row = sheet.rows[i];
+            if (row.isEmpty) { skipped++; continue; }
+
+            // Safe text extraction per cell — no ! anywhere
+            String readText(int? idx) {
+              if (idx == null || idx >= row.length) return '';
+              final cell = row[idx];
+              if (cell == null) return '';
+              final v = cell.value;
+              if (v == null) return '';
+              try { return ((v as dynamic).text as String? ?? '').trim(); }
+              catch (_) { return v.toString().trim(); }
+            }
+
+            double readPrice(int? idx) {
+              if (idx == null || idx >= row.length) return 0.0;
+              final cell = row[idx];
+              if (cell == null) return 0.0;
+              final v = cell.value;
+              if (v == null) return 0.0;
+              try {
+                if (v is DoubleCellValue) return v.value;
+                if (v is IntCellValue)    return v.value.toDouble();
+              } catch (_) {}
+              return double.tryParse(v.toString()) ?? 0.0;
+            }
+
+            final nameAr  = readText(nameArCol);
+            final nameEn  = readText(nameEnCol);
+            final display = nameAr.isNotEmpty ? nameAr : nameEn;
+            if (display.isEmpty) { skipped++; continue; }
+
+            await LocalDataService.saveExtra({
+              'nameAr':   nameAr.isNotEmpty ? nameAr : display,
+              'name':     nameEn.isNotEmpty ? nameEn : display,
+              'price':    readPrice(priceCol),
+              'isActive': true,
+            });
+            saved++;
+          } catch (rowErr) {
+            skipped++;
+          }
         }
       } catch (e) {
         errors.add('$e');
