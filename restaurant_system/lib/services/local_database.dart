@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'package:bcrypt/bcrypt.dart';
 import 'package:flutter/foundation.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:uuid/uuid.dart';
 
 /// Sync-queue layer on top of [OfflineDatabaseService].
 ///
@@ -18,11 +20,36 @@ class LocalDatabase {
     if (_initialized) return;
     await OfflineDatabaseService.init();
     await _migrate();
+    await _deduplicateUsers();
     _initialized = true;
     debugPrint('LocalDatabase initialized');
   }
 
+  /// Removes duplicate users keeping one row per unique (id).
+  /// Prefers rows that have a non-empty pin over empty ones.
+  static Future<void> _deduplicateUsers() async {
+    final db = await _db;
+    try {
+      // For each id, keep the row with the longest pin (bcrypt hashes are long)
+      await db.rawDelete('''
+        DELETE FROM "user"
+        WHERE rowid NOT IN (
+          SELECT MAX(CASE WHEN IFNULL(pin,'') != '' THEN rowid ELSE -rowid END)
+          FROM "user"
+          GROUP BY id
+        )
+      ''');
+      final rows = await db.rawQuery('SELECT COUNT(*) AS cnt FROM "user"');
+      final remaining = rows.first['cnt'] as int? ?? 0;
+      debugPrint('LocalDatabase: users after dedup: $remaining');
+    } catch (e) {
+      debugPrint('LocalDatabase: dedup failed (non-fatal): $e');
+    }
+  }
+
   static Future<Database> get _db async => OfflineDatabaseService.database;
+
+  static Future<Database> get database async => OfflineDatabaseService.database;
 
   static Future<void> _migrate() async {
     final db = await _db;
@@ -113,6 +140,14 @@ class LocalDatabase {
       )
     ''');
 
+    // Per-shift unified counter — resets automatically each new shift.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS shift_order_counter (
+        shift_id TEXT PRIMARY KEY,
+        counter  INTEGER DEFAULT 0
+      )
+    ''');
+
     // Add missing columns to the shared "user" table (safe no-ops if already present)
     try { await db.execute('ALTER TABLE "user" ADD COLUMN branch_id TEXT'); } catch (_) {}
     try { await db.execute('ALTER TABLE "user" ADD COLUMN phone TEXT'); } catch (_) {}
@@ -129,6 +164,151 @@ class LocalDatabase {
         is_active     INTEGER DEFAULT 1
       )
     ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS expenses (
+        id           TEXT PRIMARY KEY,
+        name         TEXT NOT NULL,
+        amount       REAL NOT NULL,
+        category     TEXT NOT NULL,
+        branch_id    TEXT NOT NULL,
+        created_at   INTEGER NOT NULL,
+        updated_at   INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cashier_shifts (
+        id           TEXT PRIMARY KEY,
+        cashier_id   TEXT NOT NULL,
+        cashier_name TEXT NOT NULL,
+        branch_id    TEXT NOT NULL,
+        shift_name   TEXT,
+        started_at   INTEGER NOT NULL,
+        ended_at     INTEGER,
+        end_reason   TEXT
+      )
+    ''');
+    try { await db.execute('ALTER TABLE cashier_shifts ADD COLUMN shift_name TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE "order"   ADD COLUMN shift_id TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE "order"   ADD COLUMN rejected_by_id   TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE "order"   ADD COLUMN rejected_by_name TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE "order"   ADD COLUMN rejection_reason TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE "order"   ADD COLUMN rejected_at      TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE expenses   ADD COLUMN shift_id TEXT'); } catch (_) {}
+
+    // ── Standalone / local-first architecture additions ───────────────────────
+    // Extend restaurant table to store full profile locally (no server needed)
+    try { await db.execute('ALTER TABLE restaurant ADD COLUMN logo_base64 TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE restaurant ADD COLUMN phone_numbers TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE restaurant ADD COLUMN name_en TEXT'); } catch (_) {}
+
+    // Extend branch table for full local branch management
+    try { await db.execute('ALTER TABLE branch ADD COLUMN address TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE branch ADD COLUMN phone TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE branch ADD COLUMN ip_address TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE branch ADD COLUMN web_orders_enabled INTEGER DEFAULT 1'); } catch (_) {}
+
+    // ── Phase 2: Catalog timestamps ───────────────────────────────────────
+    // updated_at on catalog tables (for incremental sync awareness)
+    try { await db.execute('ALTER TABLE category      ADD COLUMN updated_at INTEGER'); } catch (_) {}
+    try { await db.execute('ALTER TABLE product       ADD COLUMN updated_at INTEGER'); } catch (_) {}
+    try { await db.execute('ALTER TABLE product_size  ADD COLUMN updated_at INTEGER'); } catch (_) {}
+    try { await db.execute('ALTER TABLE global_extra  ADD COLUMN updated_at INTEGER'); } catch (_) {}
+    try { await db.execute('ALTER TABLE global_extra  ADD COLUMN description TEXT'); } catch (_) {}
+
+    // synced_at on operational tables (for push-sync tracking)
+    try { await db.execute('ALTER TABLE branch_orders  ADD COLUMN synced_at INTEGER'); } catch (_) {}
+    try { await db.execute('ALTER TABLE cashier_shifts ADD COLUMN synced_at INTEGER'); } catch (_) {}
+    try { await db.execute('ALTER TABLE expenses       ADD COLUMN synced_at INTEGER'); } catch (_) {}
+    try { await db.execute('ALTER TABLE "order"        ADD COLUMN synced_at INTEGER'); } catch (_) {}
+
+    // ── Hybrid auth cache tables ───────────────────────────────────────────
+    // local_users: server-synced user cache (pinHash included for offline verify)
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS local_users (
+        id                    TEXT PRIMARY KEY,
+        name                  TEXT NOT NULL,
+        role                  TEXT NOT NULL,
+        branch_id             TEXT NOT NULL,
+        pin_hash              TEXT NOT NULL,
+        is_active             INTEGER DEFAULT 1,
+        cached_at             INTEGER NOT NULL,
+        server_validated_at   INTEGER
+      )
+    ''');
+
+    // current_session: single-row table (id=1 always)
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS current_session (
+        id              INTEGER PRIMARY KEY DEFAULT 1,
+        user_id         TEXT NOT NULL,
+        user_name       TEXT NOT NULL,
+        user_role       TEXT NOT NULL,
+        branch_id       TEXT NOT NULL,
+        started_at      INTEGER NOT NULL,
+        last_active_at  INTEGER NOT NULL
+      )
+    ''');
+
+    // Backfill shifts that were saved with an empty branch_id (bug: ShiftButton
+    // used BranchProvider which is unseeded for cashier sessions).
+    try {
+      await db.execute('''
+        UPDATE cashier_shifts
+        SET branch_id = (
+          SELECT id FROM branch ORDER BY is_main DESC, rowid ASC LIMIT 1
+        )
+        WHERE (branch_id = '' OR branch_id IS NULL)
+          AND EXISTS (SELECT 1 FROM branch LIMIT 1)
+      ''');
+    } catch (_) {}
+
+    // Backfill shift_name for rows created before the column was added.
+    await migrateShiftNames();
+    // Backfill shift_id for orders created before this column was introduced.
+    await _migrateOrderShiftIds();
+  }
+
+  // ─── Catalog branch-ID migration ──────────────────────────
+
+  /// Migrates catalog tables (category, product, global_extra, area) so all
+  /// rows use [correctBranchId] as their restaurant_id.
+  ///
+  /// Called on POS startup when the user's resolved branchId differs from
+  /// what was stored when the admin saved the catalog (e.g. local UUID vs
+  /// server UUID). Safe to call repeatedly — no-ops when already correct.
+  static Future<void> migrateCatalogToBranchId(String correctBranchId) async {
+    if (correctBranchId.isEmpty) return;
+    final db = await _db;
+
+    const tables = ['category', 'product', 'global_extra', 'area'];
+    int total = 0;
+
+    for (final table in tables) {
+      try {
+        // Count rows that don't match the correct branch ID
+        final result = await db.rawQuery(
+          'SELECT COUNT(*) AS c FROM $table WHERE restaurant_id != ?',
+          [correctBranchId],
+        );
+        final count = (result.first['c'] as int?) ?? 0;
+        if (count > 0) {
+          await db.rawUpdate(
+            'UPDATE $table SET restaurant_id = ? WHERE restaurant_id != ?',
+            [correctBranchId, correctBranchId],
+          );
+          total += count;
+          debugPrint('LocalDatabase.migrateCatalog: updated $count rows in $table → $correctBranchId');
+        }
+      } catch (e) {
+        debugPrint('LocalDatabase.migrateCatalog: error in $table: $e');
+      }
+    }
+
+    if (total > 0) {
+      debugPrint('LocalDatabase.migrateCatalog: total $total rows migrated to $correctBranchId');
+    }
   }
 
   // ─── Restaurant / Branch upserts ──────────────────────────
@@ -238,6 +418,29 @@ class LocalDatabase {
       }
     });
     return 'WEB-$counter';
+  }
+
+  /// Atomically increments the per-shift unified counter and returns the next
+  /// order display number with prefix: '#' for POS orders, '*' for web orders.
+  /// Using shiftId as key means the counter resets automatically each new shift.
+  static Future<String> getNextShiftOrderNumber(
+      String shiftId, {bool isWeb = false}) async {
+    final db = await _db;
+    int next = 1;
+    await db.transaction((txn) async {
+      final rows = await txn.query('shift_order_counter',
+          where: 'shift_id = ?', whereArgs: [shiftId], limit: 1);
+      final current = rows.isEmpty ? 0 : (rows.first['counter'] as int? ?? 0);
+      next = current + 1;
+      if (rows.isEmpty) {
+        await txn.insert('shift_order_counter',
+            {'shift_id': shiftId, 'counter': next});
+      } else {
+        await txn.update('shift_order_counter', {'counter': next},
+            where: 'shift_id = ?', whereArgs: [shiftId]);
+      }
+    });
+    return '${isWeb ? '*' : '#'}$next';
   }
 
   // ─── Sync Queue ────────────────────────────────────────────
@@ -662,15 +865,224 @@ class LocalDatabase {
     return (result.first['cnt'] as int?) ?? 0;
   }
 
+  /// Aggregate read for the admin "الكل" view: returns orders from ALL branches
+  /// as a normalized list that `Order.fromJson` can consume.
+  ///
+  /// Sources merged (deduped by order id):
+  ///   1. The admin's own branch → `order` table (OfflineDatabaseService).
+  ///   2. Other branches pulled via the buffer → `branch_orders` table.
+  static Future<List<Map<String, dynamic>>> getAllBranchesOrdersNormalized({
+    String? ownBranchId,
+  }) async {
+    final db = await _db;
+    final byId = <String, Map<String, dynamic>>{};
+
+    // ── Source 1: admin's own orders (order table) ──────────────────────────
+    if (ownBranchId != null && ownBranchId.isNotEmpty) {
+      try {
+        final own = await OfflineDatabaseService.getAllOrders(ownBranchId);
+        for (final o in own) {
+          final id = o['id']?.toString() ?? '';
+          if (id.isNotEmpty) byId[id] = Map<String, dynamic>.from(o);
+        }
+      } catch (_) {}
+    }
+
+    // ── Source 2: other branches (branch_orders table) ──────────────────────
+    final branchRows = await db.query(
+      'branch_orders',
+      where: '(is_deleted IS NULL OR is_deleted = 0)',
+      orderBy: 'created_at DESC',
+    );
+    for (final row in branchRows) {
+      final id = row['id']?.toString() ?? '';
+      if (id.isEmpty || byId.containsKey(id)) continue;
+
+      // Parse the items JSON string into a list.
+      List<dynamic> items = const [];
+      final rawItems = row['items'];
+      if (rawItems is String && rawItems.isNotEmpty) {
+        try { items = jsonDecode(rawItems) as List<dynamic>; } catch (_) {}
+      } else if (rawItems is List) {
+        items = rawItems;
+      }
+
+      final paymentStatus = (row['payment_status'] as String? ?? '').toLowerCase();
+
+      byId[id] = {
+        'id':               id,
+        'branch_id':        row['source_branch_id'],
+        'order_number':     row['order_number'],
+        'type':             row['order_type'],
+        'status':           row['status'],
+        'customer_name':    row['customer_name'],
+        'customer_phone':   row['customer_phone'],
+        'delivery_address': row['delivery_address'],
+        'delivery_fee':     row['delivery_fee'] ?? 0,
+        'subtotal':         row['subtotal'] ?? 0,
+        'total':            row['total'] ?? 0,
+        'is_paid':          paymentStatus == 'paid' ? 1 : 0,
+        'table_number':     row['table_number'],
+        'cashier_name':     row['cashier_name'],
+        'created_at':       row['created_at'],
+        'updated_at':       row['updated_at'],
+        'completed_at':     row['completed_at'],
+        'source':           (row['is_from_web'] as int? ?? 0) == 1 ? 'WEB' : 'POS',
+        'items':            items,
+      };
+    }
+
+    final merged = byId.values.toList();
+    merged.sort((a, b) {
+      final da = a['created_at']?.toString() ?? '';
+      final dbb = b['created_at']?.toString() ?? '';
+      return dbb.compareTo(da); // newest first
+    });
+    return merged;
+  }
+
   // ─── Restaurant resolver ──────────────────────────────────────────────────
 
-  /// Resolves the active restaurant's UUID from local SQLite preferences.
-  /// Returns null if no restaurant has been synced yet (first offline launch).
+  /// Resolves the active restaurant's UUID from local SQLite.
+  /// First tries the slug preference; falls back to the first restaurant row
+  /// (works for the standalone single-restaurant architecture).
   static Future<String?> resolveRestaurantId() async {
     final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
-    if (slug == null) return null;
-    final restaurant = await OfflineDatabaseService.getRestaurant(slug);
-    return restaurant?['id'] as String?;
+    if (slug != null) {
+      final restaurant = await OfflineDatabaseService.getRestaurant(slug);
+      if (restaurant != null) return restaurant['id'] as String?;
+    }
+    // Fallback: return first restaurant (standalone single-restaurant mode)
+    final db = await _db;
+    final rows = await db.query('restaurant', limit: 1);
+    return rows.isNotEmpty ? rows.first['id'] as String? : null;
+  }
+
+  // ─── Restaurant profile (local-first) ────────────────────────────────────
+
+  /// Returns the local restaurant profile (first row).
+  static Future<Map<String, dynamic>?> getRestaurantProfile() async {
+    final db = await _db;
+    final rows = await db.query('restaurant', limit: 1);
+    return rows.isNotEmpty ? Map<String, dynamic>.from(rows.first) : null;
+  }
+
+  /// Saves/updates the local restaurant profile.
+  /// Creates the row if it doesn't exist.
+  static Future<void> saveRestaurantProfile({
+    required String id,
+    required String nameAr,
+    String? nameEn,
+    String? logoBase64,
+    String? phoneNumbers,
+  }) async {
+    final db = await _db;
+    await db.insert('restaurant', {
+      'id': id,
+      'slug': 'local',
+      'name': nameEn ?? nameAr,
+      'name_ar': nameAr,
+      'name_en': nameEn,
+      'logo_base64': logoBase64,
+      'phone_numbers': phoneNumbers,
+      'is_active': 1,
+      'accepting_web_orders': 0,
+      'current_serial_number': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await OfflineDatabaseService.savePreference('last_restaurant_slug', 'local');
+  }
+
+  /// Updates only the profile fields that are passed (non-null).
+  static Future<void> updateRestaurantProfile({
+    String? nameAr,
+    String? nameEn,
+    String? logoBase64,
+    bool clearLogo = false,
+    String? phoneNumbers,
+  }) async {
+    final db = await _db;
+    final fields = <String, dynamic>{};
+    if (nameAr != null) {
+      fields['name_ar'] = nameAr;
+      fields['name'] = nameEn ?? nameAr;
+    }
+    if (nameEn != null) fields['name_en'] = nameEn;
+    if (logoBase64 != null) fields['logo_base64'] = logoBase64;
+    if (clearLogo) fields['logo_base64'] = null;
+    if (phoneNumbers != null) fields['phone_numbers'] = phoneNumbers;
+    if (fields.isEmpty) return;
+    await db.update('restaurant', fields);
+  }
+
+  // ─── Branch management (local CRUD) ──────────────────────────────────────
+
+  /// Returns all branches, sorted: main first, then by name.
+  static Future<List<Map<String, dynamic>>> getLocalBranches(
+      {String? restaurantId}) async {
+    final db = await _db;
+    if (restaurantId != null) {
+      return db.query('branch',
+          where: 'restaurant_id = ?',
+          whereArgs: [restaurantId],
+          orderBy: 'is_main DESC, name ASC');
+    }
+    return db.query('branch', orderBy: 'is_main DESC, name ASC');
+  }
+
+  /// Creates or updates a branch.
+  static Future<void> saveBranchLocal(Map<String, dynamic> data) async {
+    final db = await _db;
+    await db.insert('branch', data,
+        conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// Deletes a branch by id.
+  static Future<void> deleteBranchLocal(String id) async {
+    final db = await _db;
+    await db.delete('branch', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // ─── User management (local CRUD) ────────────────────────────────────────
+
+  /// Creates a new user in local SQLite with a bcrypt-hashed PIN.
+  static Future<void> createLocalUser({
+    required String id,
+    required String name,
+    required String role,
+    required String pin,
+    String? branchId,
+    String? phone,
+    String restaurantId = '',
+  }) async {
+    final hashedPin = BCrypt.hashpw(pin, BCrypt.gensalt());
+    final db = await _db;
+    await db.insert('"user"', {
+      'id': id,
+      'restaurant_id': restaurantId,
+      'name': name,
+      'username': name.toLowerCase().replaceAll(' ', '_'),
+      'pin': hashedPin,
+      'role': role,
+      'is_active': 1,
+      'branch_id': branchId,
+      'phone': phone ?? '',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// Updates a user's PIN in local SQLite (hashes it with bcrypt).
+  static Future<void> updateLocalUserPin(String userId, String newPin) async {
+    final hashedPin = BCrypt.hashpw(newPin, BCrypt.gensalt());
+    final db = await _db;
+    await db.update('"user"', {'pin': hashedPin},
+        where: 'id = ?', whereArgs: [userId]);
+  }
+
+  /// Updates user fields (name, role, phone, branch_id, is_active).
+  static Future<void> updateLocalUserData(
+      String id, Map<String, dynamic> fields) async {
+    final db = await _db;
+    await db.update('"user"', fields,
+        where: 'id = ?', whereArgs: [id]);
   }
 
   // ─── Users (offline-first) ────────────────────────────────────────────────
@@ -702,10 +1114,349 @@ class LocalDatabase {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  /// Removes a user from local SQLite by [id].
+  /// Soft-deactivates a user (sets is_active = 0).
+  static Future<void> deactivateLocalUser(String id) async {
+    final db = await _db;
+    await db.update('"user"', {'is_active': 0},
+        where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Hard-deletes a user from local SQLite by [id].
   static Future<void> deleteLocalUser(String id) async {
     final db = await _db;
     await db.delete('"user"', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Returns all active users across all restaurants, sorted by role (admins first) then name.
+  static Future<List<Map<String, dynamic>>> getActiveUsers() async {
+    final db = await _db;
+    return db.rawQuery('''
+      SELECT * FROM "user"
+      WHERE is_active = 1
+      ORDER BY
+        CASE WHEN UPPER(role) IN ('ADMIN','MANAGER') THEN 0 ELSE 1 END ASC,
+        name ASC
+    ''');
+  }
+
+  /// Returns count of active admin/manager users.
+  static Future<int> countActiveAdmins() async {
+    final db = await _db;
+    final rows = await db.rawQuery('''
+      SELECT COUNT(*) as cnt FROM "user"
+      WHERE is_active = 1 AND UPPER(role) IN ('ADMIN','MANAGER')
+    ''');
+    return (rows.first['cnt'] as int?) ?? 0;
+  }
+
+  /// Creates default admin (PIN 1234) + cashier (PIN 0000) if user table is empty.
+  /// Returns true if defaults were created.
+  static Future<bool> ensureDefaultUsers() async {
+    final db = await _db;
+    final count = await db.rawQuery('SELECT COUNT(*) as cnt FROM "user"');
+    final existing = (count.first['cnt'] as int?) ?? 0;
+    if (existing > 0) return false;
+
+    // Need a restaurant + branch to link users to
+    String restaurantId = '';
+    String branchId = '';
+
+    final restaurants = await db.query('restaurant', limit: 1);
+    if (restaurants.isNotEmpty) {
+      restaurantId = restaurants.first['id'] as String? ?? '';
+    }
+    final branches = await db.query('branch', limit: 1);
+    if (branches.isNotEmpty) {
+      branchId = branches.first['id'] as String? ?? '';
+    }
+
+    // If no restaurant yet, create a placeholder
+    if (restaurantId.isEmpty) {
+      const uuid = Uuid();
+      restaurantId = uuid.v4();
+      branchId = uuid.v4();
+      await saveRestaurantProfile(id: restaurantId, nameAr: 'مطعمي');
+      await saveBranchLocal({
+        'id': branchId,
+        'restaurant_id': restaurantId,
+        'name': 'الفرع الرئيسي',
+        'name_ar': 'الفرع الرئيسي',
+        'slug': 'main',
+        'is_main': 1,
+        'is_active': 1,
+        'web_orders_enabled': 0,
+      });
+    }
+
+    const uuid = Uuid();
+    await createLocalUser(
+      id: uuid.v4(),
+      name: 'الأدمن',
+      role: 'ADMIN',
+      pin: '1234',
+      branchId: branchId.isNotEmpty ? branchId : null,
+      restaurantId: restaurantId,
+    );
+    await createLocalUser(
+      id: uuid.v4(),
+      name: 'كاشير',
+      role: 'CASHIER',
+      pin: '0000',
+      branchId: branchId.isNotEmpty ? branchId : null,
+      restaurantId: restaurantId,
+    );
+    debugPrint('LocalDatabase: created default admin (1234) + cashier (0000)');
+    return true;
+  }
+
+  // ─── Catalog sync timestamps ─────────────────────────────────────────────
+
+  static const _kCatalogSyncPrefix = 'catalog_last_sync_';
+
+  /// Returns ms-since-epoch of the last successful catalog sync for [branchId].
+  static Future<int?> getLastCatalogSync(String branchId) async {
+    final v = await OfflineDatabaseService.getPreference('$_kCatalogSyncPrefix$branchId');
+    return v != null ? int.tryParse(v) : null;
+  }
+
+  /// Records that a full catalog sync just completed for [branchId].
+  static Future<void> saveLastCatalogSync(String branchId) async {
+    await OfflineDatabaseService.savePreference(
+      '$_kCatalogSyncPrefix$branchId',
+      DateTime.now().millisecondsSinceEpoch.toString(),
+    );
+  }
+
+  /// Returns true if no sync has happened or last sync was > [thresholdHours] ago.
+  static Future<bool> isCatalogOutdated(
+    String branchId, {
+    int thresholdHours = 1,
+  }) async {
+    final last = await getLastCatalogSync(branchId);
+    if (last == null) return true;
+    final ageMs = DateTime.now().millisecondsSinceEpoch - last;
+    return ageMs > thresholdHours * 60 * 60 * 1000;
+  }
+
+  // ─── Buffer sync: collect unsynced + mark synced ─────────────────────────
+
+  /// Returns local orders not yet pushed to the server buffer (synced_at IS NULL),
+  /// excluding soft-deleted rows. Capped at [limit].
+  static Future<List<Map<String, dynamic>>> getUnsyncedOrders({
+    int limit = 200,
+  }) async {
+    final db = await _db;
+    final rows = await db.query(
+      '"order"',
+      where: '(synced_at IS NULL) AND (deleted IS NULL OR deleted = 0)',
+      orderBy: 'created_at ASC',
+      limit: limit,
+    );
+    // Enrich with items so the admin receives full orders.
+    final result = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      final map = Map<String, dynamic>.from(r);
+      final orderId = map['id'] as String? ?? '';
+      if (orderId.isNotEmpty) {
+        final items = await db.query('order_item',
+            where: 'order_id = ?', whereArgs: [orderId]);
+        map['items'] = items.map((e) => Map<String, dynamic>.from(e)).toList();
+      }
+      result.add(map);
+    }
+    return result;
+  }
+
+  /// Returns shifts not yet pushed (synced_at IS NULL).
+  static Future<List<Map<String, dynamic>>> getUnsyncedShifts({
+    int limit = 100,
+  }) async {
+    final db = await _db;
+    final rows = await db.query(
+      'cashier_shifts',
+      where: 'synced_at IS NULL',
+      orderBy: 'started_at ASC',
+      limit: limit,
+    );
+    return rows.map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  /// Returns expenses not yet pushed (synced_at IS NULL).
+  static Future<List<Map<String, dynamic>>> getUnsyncedExpenses({
+    int limit = 200,
+  }) async {
+    final db = await _db;
+    final rows = await db.query(
+      'expenses',
+      where: 'synced_at IS NULL',
+      orderBy: 'created_at ASC',
+      limit: limit,
+    );
+    return rows.map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  /// Marks the given order ids as pushed to the buffer.
+  static Future<void> markOrdersSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final db  = await _db;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final ph  = List.filled(ids.length, '?').join(',');
+    await db.rawUpdate(
+      'UPDATE "order" SET synced_at = ? WHERE id IN ($ph)', [now, ...ids]);
+  }
+
+  static Future<void> markShiftsSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final db  = await _db;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final ph  = List.filled(ids.length, '?').join(',');
+    await db.rawUpdate(
+      'UPDATE cashier_shifts SET synced_at = ? WHERE id IN ($ph)', [now, ...ids]);
+  }
+
+  static Future<void> markExpensesSynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final db  = await _db;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final ph  = List.filled(ids.length, '?').join(',');
+    await db.rawUpdate(
+      'UPDATE expenses SET synced_at = ? WHERE id IN ($ph)', [now, ...ids]);
+  }
+
+  /// Total count of rows awaiting buffer push (orders + shifts + expenses).
+  static Future<int> getUnsyncedCount() async {
+    final db = await _db;
+    final o = await db.rawQuery(
+        'SELECT COUNT(*) c FROM "order" WHERE synced_at IS NULL AND (deleted IS NULL OR deleted = 0)');
+    final s = await db.rawQuery(
+        'SELECT COUNT(*) c FROM cashier_shifts WHERE synced_at IS NULL');
+    final e = await db.rawQuery(
+        'SELECT COUNT(*) c FROM expenses WHERE synced_at IS NULL');
+    return ((o.first['c'] as int?) ?? 0) +
+           ((s.first['c'] as int?) ?? 0) +
+           ((e.first['c'] as int?) ?? 0);
+  }
+
+  /// Saves an order pulled from the admin buffer into branch_orders.
+  static Future<void> saveBranchOrderFromBuffer(
+      Map<String, dynamic> order, String sourceBranchId) async {
+    final db = await _db;
+    await db.insert('branch_orders', {
+      'id':                 order['id'],
+      'order_number':       order['order_number'] ?? order['orderNumber'],
+      'source_branch_id':   sourceBranchId,
+      'customer_name':      order['customer_name'] ?? order['customerName'],
+      'customer_phone':     order['customer_phone'] ?? order['customerPhone'],
+      'items':              order['items'] is String
+                                ? order['items']
+                                : jsonEncode(order['items'] ?? []),
+      'subtotal':           order['subtotal'] ?? 0,
+      'delivery_fee':       order['delivery_fee'] ?? order['deliveryFee'] ?? 0,
+      'total':              order['total'] ?? 0,
+      'order_type':         order['type'] ?? order['order_type'],
+      'status':             order['status'] ?? 'pending',
+      'created_at':         order['created_at'] ?? order['createdAt'],
+      'updated_at':         DateTime.now().toIso8601String(),
+      'synced_at':          DateTime.now().millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  // ─── local_users (server-synced cache) ──────────────────────────────────
+
+  /// Upserts a user into the `local_users` cache from a server response.
+  static Future<void> upsertLocalUser({
+    required String id,
+    required String name,
+    required String role,
+    required String branchId,
+    required String pinHash,
+    int? serverValidatedAt,
+  }) async {
+    final db  = await _db;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.insert('local_users', {
+      'id':                  id,
+      'name':                name,
+      'role':                role,
+      'branch_id':           branchId,
+      'pin_hash':            pinHash,
+      'is_active':           1,
+      'cached_at':           now,
+      'server_validated_at': serverValidatedAt ?? now,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// Returns a cached user row from `local_users` by id.
+  static Future<Map<String, dynamic>?> getLocalUser(String id) async {
+    final db   = await _db;
+    final rows = await db.query('local_users',
+        where: 'id = ? AND is_active = 1', whereArgs: [id], limit: 1);
+    return rows.isNotEmpty ? Map<String, dynamic>.from(rows.first) : null;
+  }
+
+  /// Returns all cached active users for [branchId].
+  static Future<List<Map<String, dynamic>>> getCachedUsersForBranch(
+      String branchId) async {
+    final db = await _db;
+    return db.rawQuery('''
+      SELECT * FROM local_users
+      WHERE branch_id = ? AND is_active = 1
+      ORDER BY
+        CASE WHEN UPPER(role) IN ('ADMIN','MANAGER') THEN 0 ELSE 1 END ASC,
+        name ASC
+    ''', [branchId]);
+  }
+
+  /// Marks a cached user as inactive (server says deleted/inactive).
+  static Future<void> deactivateCachedUser(String id) async {
+    final db = await _db;
+    await db.update('local_users', {'is_active': 0},
+        where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Hard-deletes a user from the local_users cache.
+  static Future<void> deleteCachedUser(String id) async {
+    final db = await _db;
+    await db.delete('local_users', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // ─── current_session (single-row SQLite session) ──────────────────────────
+
+  static Future<void> saveCurrentSession({
+    required String userId,
+    required String userName,
+    required String userRole,
+    required String branchId,
+  }) async {
+    final db  = await _db;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.insert('current_session', {
+      'id':             1,
+      'user_id':        userId,
+      'user_name':      userName,
+      'user_role':      userRole,
+      'branch_id':      branchId,
+      'started_at':     now,
+      'last_active_at': now,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static Future<Map<String, dynamic>?> getCurrentSession() async {
+    final db   = await _db;
+    final rows = await db.query('current_session', where: 'id = 1', limit: 1);
+    return rows.isNotEmpty ? Map<String, dynamic>.from(rows.first) : null;
+  }
+
+  static Future<void> clearCurrentSession() async {
+    final db = await _db;
+    await db.delete('current_session', where: 'id = 1');
+  }
+
+  static Future<void> touchSession() async {
+    final db = await _db;
+    await db.update('current_session',
+        {'last_active_at': DateTime.now().millisecondsSinceEpoch},
+        where: 'id = 1');
   }
 
   // ─── Areas / Customers / Drivers / Extras (offline-first reads) ──────────
@@ -755,14 +1506,19 @@ class LocalDatabase {
   static Future<List<Map<String, dynamic>>> getOrdersByDateRange(
     String restaurantId,
     DateTime startDate,
-    DateTime endDate,
-  ) async {
+    DateTime endDate, {
+    bool allBranches = false,
+  }) async {
     final db = await _db;
     final raw = await db.query(
       '"order"',
-      where: 'restaurant_id = ? AND created_at >= ? AND created_at <= ? '
-          'AND (deleted IS NULL OR deleted = 0)',
-      whereArgs: [restaurantId, _startOf(startDate), _endOf(endDate)],
+      where: allBranches
+          ? 'created_at >= ? AND created_at <= ? AND (deleted IS NULL OR deleted = 0)'
+          : 'restaurant_id = ? AND created_at >= ? AND created_at <= ? '
+              'AND (deleted IS NULL OR deleted = 0)',
+      whereArgs: allBranches
+          ? [_startOf(startDate), _endOf(endDate)]
+          : [restaurantId, _startOf(startDate), _endOf(endDate)],
       orderBy: 'created_at ASC',
     );
     // Deduplicate: same order_number → keep row with highest last_modified.
@@ -779,6 +1535,38 @@ class LocalDatabase {
         if (newTs > existingTs) seen[key] = row;
       }
     }
+
+    // In aggregate mode, also include cross-branch orders from branch_orders.
+    if (allBranches) {
+      final branchRows = await db.rawQuery('''
+        SELECT id, order_number, total, subtotal, delivery_fee, status,
+               payment_status, order_type, created_at
+        FROM   branch_orders
+        WHERE  (is_deleted IS NULL OR is_deleted = 0)
+          AND  created_at >= ?
+          AND  created_at <= ?
+      ''', [_startOf(startDate), _endOf(endDate)]);
+      for (final row in branchRows) {
+        final id = row['id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        final num = (row['order_number'] as String?)?.trim() ?? '';
+        // Skip if this order_number already came from the order table.
+        if (num.isNotEmpty && seen.containsKey('num_$num')) continue;
+        final paid = (row['payment_status'] as String? ?? '').toLowerCase() == 'paid';
+        seen['id_$id'] = {
+          'id':           id,
+          'order_number': row['order_number'],
+          'total':        row['total'] ?? 0,
+          'subtotal':     row['subtotal'] ?? 0,
+          'delivery_fee': row['delivery_fee'] ?? 0,
+          'status':       row['status'],
+          'is_paid':      paid ? 1 : 0,
+          'type':         row['order_type'],
+          'created_at':   row['created_at'],
+        };
+      }
+    }
+
     return seen.values.toList()..sort(
       (a, b) => ((a['created_at'] as String?) ?? '')
           .compareTo((b['created_at'] as String?) ?? ''),
@@ -789,12 +1577,14 @@ class LocalDatabase {
   static Future<Map<String, dynamic>> getReportsDashboard(
     String restaurantId,
     DateTime startDate,
-    DateTime endDate,
-  ) async {
-    final orders = await getOrdersByDateRange(restaurantId, startDate, endDate);
+    DateTime endDate, {
+    bool allBranches = false,
+  }) async {
+    final orders = await getOrdersByDateRange(
+        restaurantId, startDate, endDate, allBranches: allBranches);
 
     int totalOrders = 0;
-    double totalRevenue = 0, totalPaid = 0, totalUnpaid = 0;
+    double totalRevenue = 0, totalPaid = 0, totalUnpaid = 0, totalDeliveryFees = 0;
     final hourlyMap  = <String, double>{};
     final dailyMap   = <String, double>{};
     final typeCount  = <String, int>{};
@@ -805,6 +1595,8 @@ class LocalDatabase {
       final status = (o['status'] as String? ?? 'غير معروف').toUpperCase();
       final isCancelled = status == 'CANCELLED' || status == 'REJECTED';
 
+      final deliveryFee = (o['delivery_fee'] as num?)?.toDouble() ?? 0;
+      totalDeliveryFees += deliveryFee;
       totalOrders++;
 
       // CANCELLED/REJECTED orders don't contribute to revenue or paid/unpaid totals.
@@ -854,11 +1646,12 @@ class LocalDatabase {
 
     return {
       'summary': {
-        'totalOrders':   totalOrders,
-        'totalRevenue':  totalRevenue,
-        'totalPaid':     totalPaid,
-        'totalUnpaid':   totalUnpaid,
-        'avgOrderValue': totalOrders > 0 ? totalRevenue / totalOrders : 0.0,
+        'totalOrders':       totalOrders,
+        'totalRevenue':      totalRevenue,
+        'totalPaid':         totalPaid,
+        'totalUnpaid':       totalUnpaid,
+        'totalDeliveryFees': totalDeliveryFees,
+        'avgOrderValue':     totalOrders > 0 ? totalRevenue / totalOrders : 0.0,
       },
       'hourlySales':    hourlySales,
       'dailySales':     dailySales,
@@ -868,19 +1661,28 @@ class LocalDatabase {
   }
 
   /// Product sales: quantity sold + revenue per product name, sorted by qty.
+  ///
+  /// Merges two sources:
+  /// 1. `order_item JOIN "order"` — POS-created and server-synced orders whose
+  ///    items are stored in the normalised `order_item` table.
+  /// 2. `branch_orders.items` JSON — cross-branch orders that arrived via
+  ///    socket and whose items are stored as a JSON string in `branch_orders`.
   static Future<Map<String, dynamic>> getReportsProducts(
     String restaurantId,
     DateTime startDate,
-    DateTime endDate,
-  ) async {
+    DateTime endDate, {
+    bool allBranches = false,
+  }) async {
     final db = await _db;
-    final rows = await db.rawQuery('''
+
+    // ── Source 1: order_item joined with the normalised order table ──────────
+    final itemRows = await db.rawQuery('''
       SELECT oi.product_name,
              SUM(oi.quantity)    AS total_qty,
              SUM(oi.total_price) AS total_price
       FROM   order_item oi
       JOIN   "order" o ON o.id = oi.order_id
-      WHERE  o.restaurant_id = ?
+      WHERE  ${allBranches ? '1 = 1' : 'o.restaurant_id = ?'}
         AND  o.created_at   >= ?
         AND  o.created_at   <= ?
         AND  (o.deleted IS NULL OR o.deleted = 0)
@@ -898,17 +1700,90 @@ class LocalDatabase {
         )
       GROUP  BY oi.product_name
       ORDER  BY total_qty DESC
-    ''', [restaurantId, _startOf(startDate), _endOf(endDate)]);
+    ''', [
+      if (!allBranches) restaurantId,
+      _startOf(startDate),
+      _endOf(endDate),
+    ]);
 
-    final products = rows
-        .map((r) => {
-              'productName': r['product_name'] as String? ?? '',
+    // Accumulate into a map keyed by product name.
+    final Map<String, _ProductAgg> agg = {};
+
+    for (final r in itemRows) {
+      final name  = (r['product_name'] as String?)?.trim() ?? '';
+      if (name.isEmpty) continue;
+      final qty   = (r['total_qty']   as num?)?.toInt()    ?? 0;
+      final price = (r['total_price'] as num?)?.toDouble() ?? 0.0;
+      agg[name] = _ProductAgg(
+        qty:   (agg[name]?.qty   ?? 0) + qty,
+        price: (agg[name]?.price ?? 0) + price,
+      );
+    }
+
+    // ── Source 2: branch_orders.items JSON (cross-branch socket orders) ──────
+    // branch_orders.created_at is stored as an ISO-8601 string, so we use the
+    // same _startOf / _endOf helpers used for the "order" table query.
+    try {
+      final branchOrders = await db.rawQuery('''
+        SELECT items, status, created_at
+        FROM   branch_orders
+        WHERE  ${allBranches ? '1 = 1' : '(source_branch_id = ? OR source_branch_id IS NULL)'}
+          AND  (is_deleted IS NULL OR is_deleted = 0)
+          AND  UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'REJECTED')
+          AND  created_at >= ?
+          AND  created_at <= ?
+      ''', [
+        if (!allBranches) restaurantId,
+        _startOf(startDate),
+        _endOf(endDate),
+      ]);
+
+      for (final row in branchOrders) {
+        final rawItems = row['items'];
+        if (rawItems == null) continue;
+
+        List<dynamic> items = const [];
+        if (rawItems is String && rawItems.isNotEmpty) {
+          try {
+            final decoded = jsonDecode(rawItems);
+            if (decoded is List) items = decoded;
+          } catch (_) {}
+        } else if (rawItems is List) {
+          items = rawItems;
+        }
+
+        for (final item in items) {
+          if (item is! Map) continue;
+          final name = ((item['productName'] ??
+                         item['product_name'] ??
+                         item['name']) as String?)?.trim() ?? '';
+          if (name.isEmpty) continue;
+          final qty   = ((item['quantity'] ?? item['qty'] ?? 1) as num).toInt();
+          final price = ((item['totalPrice'] ?? item['total_price'] ??
+                          item['total'] ?? 0) as num).toDouble();
+          agg[name] = _ProductAgg(
+            qty:   (agg[name]?.qty   ?? 0) + qty,
+            price: (agg[name]?.price ?? 0) + price,
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('getReportsProducts: branch_orders parse error: $e');
+    }
+
+    // ── Merge and sort ────────────────────────────────────────────────────────
+    final products = agg.entries
+        .map((e) => {
+              'productName': e.key,
               '_sum': {
-                'quantity':   (r['total_qty']   as num?)?.toInt()    ?? 0,
-                'totalPrice': (r['total_price'] as num?)?.toDouble() ?? 0.0,
+                'quantity':   e.value.qty,
+                'totalPrice': e.value.price,
               },
             })
-        .toList();
+        .toList()
+      ..sort((a, b) =>
+          ((b['_sum'] as Map)['quantity'] as int)
+              .compareTo((a['_sum'] as Map)['quantity'] as int));
 
     return {'products': products};
   }
@@ -917,8 +1792,9 @@ class LocalDatabase {
   static Future<Map<String, dynamic>> getReportsCustomers(
     String restaurantId,
     DateTime startDate,
-    DateTime endDate,
-  ) async {
+    DateTime endDate, {
+    bool allBranches = false,
+  }) async {
     final db = await _db;
     final rows = await db.rawQuery('''
       SELECT o.customer_name,
@@ -926,7 +1802,7 @@ class LocalDatabase {
              COUNT(*)      AS total_orders,
              SUM(o.total)  AS total_spent
       FROM   "order" o
-      WHERE  o.restaurant_id = ?
+      WHERE  ${allBranches ? '1 = 1' : 'o.restaurant_id = ?'}
         AND  o.created_at   >= ?
         AND  o.created_at   <= ?
         AND  (o.deleted IS NULL OR o.deleted = 0)
@@ -948,7 +1824,11 @@ class LocalDatabase {
         )
       GROUP  BY o.customer_phone
       ORDER  BY total_spent DESC
-    ''', [restaurantId, _startOf(startDate), _endOf(endDate)]);
+    ''', [
+      if (!allBranches) restaurantId,
+      _startOf(startDate),
+      _endOf(endDate),
+    ]);
 
     final customers = rows
         .map((r) => {
@@ -966,8 +1846,9 @@ class LocalDatabase {
   static Future<Map<String, dynamic>> getReportsAreas(
     String restaurantId,
     DateTime startDate,
-    DateTime endDate,
-  ) async {
+    DateTime endDate, {
+    bool allBranches = false,
+  }) async {
     final db = await _db;
     final rows = await db.rawQuery('''
       SELECT COALESCE(a.name_ar, a.name, 'منطقة غير محددة') AS area_name,
@@ -976,7 +1857,7 @@ class LocalDatabase {
              SUM(o.delivery_fee) AS total_delivery_fees
       FROM   "order" o
       LEFT   JOIN area a ON a.id = o.area_id
-      WHERE  o.restaurant_id = ?
+      WHERE  ${allBranches ? '1 = 1' : 'o.restaurant_id = ?'}
         AND  o.created_at   >= ?
         AND  o.created_at   <= ?
         AND  (o.deleted IS NULL OR o.deleted = 0)
@@ -996,7 +1877,11 @@ class LocalDatabase {
         )
       GROUP  BY o.area_id
       ORDER  BY total_revenue DESC
-    ''', [restaurantId, _startOf(startDate), _endOf(endDate)]);
+    ''', [
+      if (!allBranches) restaurantId,
+      _startOf(startDate),
+      _endOf(endDate),
+    ]);
 
     final areas = rows
         .map((r) => {
@@ -1009,4 +1894,823 @@ class LocalDatabase {
 
     return {'areas': areas};
   }
+
+  // ─── Expenses ─────────────────────────────────────────────────────────────
+
+  static Future<void> addExpense({
+    required String id,
+    required String branchId,
+    required String name,
+    required double amount,
+    required String category,
+    String? shiftId,
+  }) async {
+    final db = await _db;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.insert('expenses', {
+      'id':         id,
+      'name':       name,
+      'amount':     amount,
+      'category':   category,
+      'branch_id':  branchId,
+      'created_at': now,
+      'updated_at': now,
+      if (shiftId != null) 'shift_id': shiftId,
+    });
+  }
+
+  static Future<List<Map<String, dynamic>>> getExpenses({
+    required String branchId,
+    DateTime? startDate,
+    DateTime? endDate,
+    String? category,
+    bool allBranches = false,
+  }) async {
+    final db = await _db;
+    String where = allBranches ? '1 = 1' : 'branch_id = ?';
+    final args = <Object?>[if (!allBranches) branchId];
+
+    if (startDate != null) {
+      where += ' AND created_at >= ?';
+      args.add(DateTime(startDate.year, startDate.month, startDate.day).millisecondsSinceEpoch);
+    }
+    if (endDate != null) {
+      final endMs = DateTime(endDate.year, endDate.month, endDate.day, 23, 59, 59, 999).millisecondsSinceEpoch;
+      where += ' AND created_at <= ?';
+      args.add(endMs);
+    }
+    if (category != null) {
+      where += ' AND category = ?';
+      args.add(category);
+    }
+
+    return db.query('expenses', where: where, whereArgs: args, orderBy: 'created_at DESC');
+  }
+
+  static Future<void> updateExpense({
+    required String id,
+    required String name,
+    required double amount,
+    required String category,
+  }) async {
+    final db = await _db;
+    await db.update(
+      'expenses',
+      {
+        'name':       name,
+        'amount':     amount,
+        'category':   category,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  static Future<void> deleteExpense(String id) async {
+    final db = await _db;
+    await db.delete('expenses', where: 'id = ?', whereArgs: [id]);
+  }
+
+  static Future<double> getTotalExpenses({
+    required String branchId,
+    required DateTime startDate,
+    required DateTime endDate,
+  }) async {
+    final rows = await getExpenses(branchId: branchId, startDate: startDate, endDate: endDate);
+    return rows.fold<double>(0.0, (sum, e) => sum + (e['amount'] as num).toDouble());
+  }
+
+  // ─── Cashier Shifts ───────────────────────────────────────
+
+  static Future<void> startShift({
+    required String id,
+    required String cashierId,
+    required String cashierName,
+    required String branchId,
+    String? shiftName,
+  }) async {
+    final db = await _db;
+    await db.insert('cashier_shifts', {
+      'id':           id,
+      'cashier_id':   cashierId,
+      'cashier_name': cashierName,
+      'branch_id':    branchId,
+      'shift_name':   shiftName,
+      'started_at':   DateTime.now().millisecondsSinceEpoch,
+      'ended_at':     null,
+      'end_reason':   null,
+    });
+  }
+
+  static Future<Map<String, dynamic>?> getActiveShift(String branchId) async {
+    final db = await _db;
+    final rows = await db.query(
+      'cashier_shifts',
+      where: 'branch_id = ? AND ended_at IS NULL',
+      whereArgs: [branchId],
+      orderBy: 'started_at DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  static Future<Map<String, dynamic>?> getLastEndedShift(String branchId) async {
+    final db = await _db;
+    final rows = await db.query(
+      'cashier_shifts',
+      where: 'branch_id = ? AND ended_at IS NOT NULL',
+      whereArgs: [branchId],
+      orderBy: 'ended_at DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  static Future<Map<String, dynamic>?> getShiftById(String id) async {
+    final db = await _db;
+    final rows = await db.query('cashier_shifts', where: 'id = ?', whereArgs: [id], limit: 1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  static Future<void> endShift({
+    required String id,
+    required String reason,
+  }) async {
+    final db = await _db;
+    await db.update(
+      'cashier_shifts',
+      {
+        'ended_at':   DateTime.now().millisecondsSinceEpoch,
+        'end_reason': reason,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Backfills `shift_name` for any existing shifts that were saved before
+  /// the column existed. Safe to call repeatedly — skips already-named rows.
+  static Future<void> migrateShiftNames() async {
+    final db = await _db;
+    final unnamed = await db.query(
+      'cashier_shifts',
+      where: "shift_name IS NULL OR shift_name = ''",
+      orderBy: 'started_at ASC',
+    );
+
+    for (final shift in unnamed) {
+      final startMs  = shift['started_at'] as int;
+      final branchId = shift['branch_id'] as String? ?? '';
+      final startedAt = DateTime.fromMillisecondsSinceEpoch(startMs);
+      final dayStart  = DateTime(startedAt.year, startedAt.month, startedAt.day)
+          .millisecondsSinceEpoch;
+
+      final result = await db.rawQuery('''
+        SELECT COUNT(*) as count
+        FROM cashier_shifts
+        WHERE branch_id = ?
+          AND started_at >= ?
+          AND started_at < ?
+      ''', [branchId, dayStart, startMs]);
+
+      final countBefore = (result.first['count'] as int?) ?? 0;
+      final shiftNumber = countBefore + 1;
+      final d = startedAt.day.toString().padLeft(2, '0');
+      final m = startedAt.month.toString().padLeft(2, '0');
+      final y = startedAt.year.toString();
+      final name = 'شيفت$shiftNumber $d/$m/$y';
+
+      await db.update(
+        'cashier_shifts',
+        {'shift_name': name},
+        where: 'id = ?',
+        whereArgs: [shift['id']],
+      );
+    }
+  }
+
+  /// Atomically deletes a shift, all its orders (with items/extras), and its
+  /// expenses. Safe to call on ended shifts only — active shifts must be ended
+  /// first.
+  static Future<void> deleteShiftWithOrders(String shiftId) async {
+    final db = await _db;
+
+    final shiftRows = await db.query(
+      'cashier_shifts',
+      where: 'id = ?',
+      whereArgs: [shiftId],
+      limit: 1,
+    );
+    if (shiftRows.isEmpty) return;
+
+    final shift    = shiftRows.first;
+    final branchId = shift['branch_id'] as String;
+    final startMs  = shift['started_at'] as int;
+    final endMs    = shift['ended_at'] as int?
+        ?? DateTime.now().millisecondsSinceEpoch;
+    final startIso = DateTime.fromMillisecondsSinceEpoch(startMs).toIso8601String();
+    // Exclusive end (+1 ms) prevents boundary overlap with the next shift
+    final endIso   = DateTime.fromMillisecondsSinceEpoch(endMs + 1).toIso8601String();
+
+    // Collect order IDs before the transaction so we can enqueue DELETE
+    // sync actions afterwards.
+    final affectedIds = <String>[];
+    final orderRows = await db.rawQuery('''
+      SELECT id FROM "order"
+      WHERE restaurant_id = ?
+        AND (
+          shift_id = ?
+          OR (
+            (shift_id IS NULL OR shift_id = '')
+            AND created_at >= ?
+            AND created_at < ?
+          )
+        )
+    ''', [branchId, shiftId, startIso, endIso]);
+    for (final row in orderRows) {
+      affectedIds.add(row['id'] as String);
+    }
+    debugPrint('[DELETE_SHIFT] shift=$shiftId branchId=$branchId startIso=$startIso endIso=$endIso');
+    debugPrint('[DELETE_SHIFT] affectedIds=$affectedIds orderRows=${orderRows.length}');
+
+    await db.transaction((txn) async {
+      if (affectedIds.isNotEmpty) {
+        final ids = affectedIds;
+        final ph  = List.filled(ids.length, '?').join(',');
+
+        // Soft-delete orders so existing saveOrder LWW logic (storedTs > newTs)
+        // and the 'deleted' field preservation prevent resurrection by sync.
+        // last_modified is bumped so the LWW check in saveOrder prefers the
+        // local deletion over stale server data brought in by background sync.
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        await txn.rawUpdate(
+          'UPDATE "order" SET deleted = 1, last_modified = ?, is_synced = 0 WHERE id IN ($ph)',
+          [nowMs, ...ids],
+        );
+
+        // Hard-delete child data (items/extras) — not synced independently.
+        await txn.rawDelete(
+          'DELETE FROM order_item_extra '
+          'WHERE order_item_id IN (SELECT id FROM order_item WHERE order_id IN ($ph))',
+          ids,
+        );
+        await txn.rawDelete(
+          'DELETE FROM order_item WHERE order_id IN ($ph)', ids);
+
+        // Best-effort soft-delete from branch_orders (cross-branch socket orders).
+        // The is_deleted filter in getReportsProducts excludes these from reports.
+        await txn.rawUpdate(
+          'UPDATE branch_orders SET is_deleted = 1 WHERE id IN ($ph)', ids);
+
+        // Remove any pending sync queue entries (INSERT/UPDATE) for these
+        // orders — we will enqueue a fresh DELETE action below.
+        await txn.rawDelete(
+          'DELETE FROM sync_queue WHERE entity = ? AND entity_id IN ($ph)',
+          ['orders', ...ids],
+        );
+      }
+
+      // Delete expenses — by shift_id OR unlinked rows in the time window.
+      await txn.rawDelete('''
+        DELETE FROM expenses
+        WHERE branch_id = ?
+          AND (
+            shift_id = ?
+            OR (
+              (shift_id IS NULL OR shift_id = '')
+              AND created_at >= ?
+              AND created_at <= ?
+            )
+          )
+      ''', [branchId, shiftId, startMs, endMs]);
+
+      // Delete the shift row itself.
+      await txn.delete(
+        'cashier_shifts',
+        where:     'id = ?',
+        whereArgs: [shiftId],
+      );
+    });
+
+    // Catch any remaining non-deleted orders whose shift_id isn't in any
+    // existing shift (orphaned from a previously deleted or migrated shift).
+    // This handles edge cases where orders survived the query above (e.g.
+    // time-range boundary mismatch, restaurant_id mismatch, or orders that
+    // were linked to an already-deleted shift record).
+    //
+    // Only affects active (deleted = 0) orders owned by this branch.
+    await _cleanupOrphanedOrders(db, branchId);
+
+    // Enqueue a DELETE sync action for each affected order so the server
+    // gets told to remove it too (offline-first: works when network is
+    // restored via the normal 10 s push cycle).
+    for (final id in affectedIds) {
+      await enqueue(
+        entity: 'orders',
+        entityId: id,
+        action: 'DELETE',
+        data: {'id': id, 'deleted': true},
+      );
+    }
+
+    debugPrint('LocalDatabase: deleted shift $shiftId with all its data');
+  }
+
+  /// Soft-delete any [restaurantId] orders whose [shift_id] doesn't match any
+  /// existing row in [cashier_shifts].  These are orphaned — their parent shift
+  /// was deleted without properly cascading (pre-fix bug, time-range edge case,
+  /// or cross-branch migration residue).
+  static Future<void> _cleanupOrphanedOrders(Database db, String restaurantId) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final orphaned = await db.rawQuery('''
+      SELECT id FROM "order"
+      WHERE restaurant_id = ?
+        AND (deleted IS NULL OR deleted = 0)
+        AND shift_id IS NOT NULL
+        AND shift_id != ''
+        AND shift_id NOT IN (SELECT id FROM cashier_shifts)
+    ''', [restaurantId]);
+
+    if (orphaned.isEmpty) return;
+
+    final ids = orphaned.map((r) => r['id'] as String).toList();
+    final ph  = List.filled(ids.length, '?').join(',');
+
+    await db.transaction((txn) async {
+      await txn.rawUpdate(
+        'UPDATE "order" SET deleted = 1, last_modified = ?, is_synced = 0 WHERE id IN ($ph)',
+        [nowMs, ...ids],
+      );
+      await txn.rawDelete(
+        'DELETE FROM order_item_extra '
+        'WHERE order_item_id IN (SELECT id FROM order_item WHERE order_id IN ($ph))',
+        ids,
+      );
+      await txn.rawDelete(
+        'DELETE FROM order_item WHERE order_id IN ($ph)', ids);
+      await txn.rawUpdate(
+        'UPDATE branch_orders SET is_deleted = 1 WHERE id IN ($ph)', ids);
+      await txn.rawDelete(
+        'DELETE FROM sync_queue WHERE entity = ? AND entity_id IN ($ph)',
+        ['orders', ...ids],
+      );
+    });
+
+    // Enqueue DELETE sync so the server is told to remove these too.
+    for (final id in ids) {
+      await enqueue(
+        entity: 'orders',
+        entityId: id,
+        action: 'DELETE',
+        data: {'id': id, 'deleted': true},
+      );
+    }
+
+    debugPrint(
+      'LocalDatabase: cleaned up ${ids.length} orphaned order(s) '
+      '(shift_id not in cashier_shifts)',
+    );
+  }
+
+  /// Returns the count of non-deleted orders whose [shift_id] doesn't match
+  /// any existing shift.  Used for diagnostics (Dashboard vs All Orders sync).
+  static Future<int> countOrphanedOrders(String restaurantId) async {
+    final db = await _db;
+    final result = await db.rawQuery('''
+      SELECT COUNT(*) as cnt FROM "order"
+      WHERE restaurant_id = ?
+        AND (deleted IS NULL OR deleted = 0)
+        AND shift_id IS NOT NULL
+        AND shift_id != ''
+        AND shift_id NOT IN (SELECT id FROM cashier_shifts)
+    ''', [restaurantId]);
+    return (result.first['cnt'] as int?) ?? 0;
+  }
+
+  /// Returns orphaned order rows for inspection.
+  static Future<List<Map<String, dynamic>>> getOrphanedOrders(String restaurantId) async {
+    final db = await _db;
+    return db.rawQuery('''
+      SELECT id, order_number, shift_id, status, created_at, total
+      FROM "order"
+      WHERE restaurant_id = ?
+        AND (deleted IS NULL OR deleted = 0)
+        AND shift_id IS NOT NULL
+        AND shift_id != ''
+        AND shift_id NOT IN (SELECT id FROM cashier_shifts)
+      ORDER BY created_at ASC
+    ''', [restaurantId]);
+  }
+
+  /// Manually clean up orphaned orders (safe to call at any time).
+  /// Returns the number of orders cleaned.
+  static Future<int> cleanupOrphanedOrdersNow(String restaurantId) async {
+    final db = await _db;
+    final before = await countOrphanedOrders(restaurantId);
+    if (before == 0) return 0;
+    await _cleanupOrphanedOrders(db, restaurantId);
+    return before;
+  }
+
+  /// Permanently HARD-deletes orphaned orders (rows whose shift_id doesn't
+  /// match any existing shift) from ALL local tables.  Also returns the
+  /// deleted IDs so the caller can delete from the server afterwards.
+  ///
+  /// Tables cleaned:
+  ///   order_item_extra, order_item, "order",
+  ///   branch_orders, sync_queue
+  ///
+  /// Returns a map: { 'count': int, 'ids': List<String> }
+  static Future<Map<String, dynamic>> hardDeleteOrphanedOrders(
+    String restaurantId,
+  ) async {
+    final db = await _db;
+
+    final orphanRows = await db.rawQuery('''
+      SELECT id FROM "order"
+      WHERE restaurant_id = ?
+        AND (deleted IS NULL OR deleted = 0)
+        AND shift_id IS NOT NULL
+        AND shift_id != ''
+        AND shift_id NOT IN (SELECT id FROM cashier_shifts)
+    ''', [restaurantId]);
+
+    if (orphanRows.isEmpty) return {'count': 0, 'ids': <String>[]};
+
+    final ids = orphanRows.map((r) => r['id'] as String).toList();
+    final ph  = List.filled(ids.length, '?').join(',');
+
+    await db.transaction((txn) async {
+      // Cascade: extras → items → order
+      await txn.rawDelete(
+        'DELETE FROM order_item_extra '
+        'WHERE order_item_id IN (SELECT id FROM order_item WHERE order_id IN ($ph))',
+        ids,
+      );
+      await txn.rawDelete(
+        'DELETE FROM order_item WHERE order_id IN ($ph)', ids);
+      await txn.rawDelete(
+        'DELETE FROM "order" WHERE id IN ($ph)', ids);
+
+      // Cross-branch copies
+      await txn.rawDelete(
+        'DELETE FROM branch_orders WHERE id IN ($ph)', ids);
+
+      // Pending sync entries
+      await txn.rawDelete(
+        'DELETE FROM sync_queue WHERE entity = ? AND entity_id IN ($ph)',
+        ['orders', ...ids],
+      );
+    });
+
+    debugPrint(
+      'LocalDatabase: hard-deleted ${ids.length} orphaned order(s) '
+      '(shift_id not in cashier_shifts)',
+    );
+    return {'count': ids.length, 'ids': ids};
+  }
+
+  /// Combines local hard-delete + best-effort server DELETE for orphaned
+  /// orders.  Uses [api] to call DELETE /api/orders/:id for each synced order.
+  /// Returns the local deletion count.
+  static Future<int> deleteOrphanedOrdersFromAllSources({
+    required String restaurantId,
+    required Object api, // RestaurantApiService
+  }) async {
+    final result = await hardDeleteOrphanedOrders(restaurantId);
+    final count = result['count'] as int;
+    final ids   = result['ids'] as List<String>;
+    if (count == 0) return 0;
+
+    // Try server delete for every ID (best-effort — catch errors silently).
+    // Use dynamic invoke to avoid hard import of RestaurantApiService here.
+    final apiObj = api as dynamic;
+    for (final id in ids) {
+      try {
+        await apiObj.deleteOrder(id);
+        debugPrint('LocalDatabase: server DELETE ok for order $id');
+      } catch (_) {
+        // Not synced, network down, or auth error — ignore silently.
+      }
+    }
+    return count;
+  }
+
+  /// Returns orders belonging to a shift.
+  ///
+  /// Primary path: queries by [shiftId] (exact match, immune to time-range
+  /// overlap). Fallback for pre-migration rows that have no shift_id: queries
+  /// by [created_at] with an exclusive upper bound so orders at the exact
+  /// shift-boundary millisecond never appear in two shifts.
+  static Future<List<Map<String, dynamic>>> getOrdersInShiftRange({
+    required String branchId,
+    required int startedAtMs,
+    int? endedAtMs,
+    String? shiftId,
+  }) async {
+    final db = await _db;
+    final end      = endedAtMs ?? DateTime.now().millisecondsSinceEpoch;
+    final startIso = DateTime.fromMillisecondsSinceEpoch(startedAtMs).toIso8601String();
+    // Use exclusive end (+1 ms) so orders at the exact shift-end boundary
+    // are NOT included — prevents the overlap when shift 2 starts = shift 1 end.
+    final endIso   = DateTime.fromMillisecondsSinceEpoch(end + 1).toIso8601String();
+
+    if (shiftId != null && shiftId.isNotEmpty) {
+      final rows = await db.rawQuery('''
+        SELECT * FROM "order"
+        WHERE restaurant_id = ?
+          AND (deleted IS NULL OR deleted = 0)
+          AND (
+            shift_id = ?
+            OR (
+              (shift_id IS NULL OR shift_id = '')
+              AND created_at >= ?
+              AND created_at < ?
+            )
+          )
+        ORDER BY created_at ASC
+      ''', [branchId, shiftId, startIso, endIso]);
+      return rows.map((r) => Map<String, dynamic>.from(r)).toList();
+    }
+
+    // No shiftId supplied — fall back to created_at range only.
+    final rows = await db.query(
+      '"order"',
+      where: 'restaurant_id = ? AND created_at >= ? AND created_at < ? '
+          'AND (deleted IS NULL OR deleted = 0)',
+      whereArgs: [branchId, startIso, endIso],
+      orderBy: 'created_at ASC',
+    );
+    return rows.map((r) => Map<String, dynamic>.from(r)).toList();
+  }
+
+  /// Backfills [shift_id] on existing orders that pre-date the column.
+  /// Uses [created_at] + exclusive-end boundaries so no order is assigned
+  /// to two shifts. Safe to call repeatedly — skips already-assigned rows.
+  static Future<void> _migrateOrderShiftIds() async {
+    final db = await _db;
+
+    final allShifts = await db.rawQuery('''
+      SELECT id, branch_id, started_at, ended_at
+      FROM cashier_shifts
+      ORDER BY branch_id, started_at ASC
+    ''');
+    if (allShifts.isEmpty) return;
+
+    // Group by branch so consecutive-shift boundaries are calculated per branch.
+    final byBranch = <String, List<Map<String, dynamic>>>{};
+    for (final s in allShifts) {
+      final bid = (s['branch_id'] as String?) ?? '';
+      byBranch.putIfAbsent(bid, () => []).add(s);
+    }
+
+    for (final entry in byBranch.entries) {
+      final branchId = entry.key;
+      final shifts   = entry.value; // sorted by started_at ASC within branch
+
+      for (int i = 0; i < shifts.length; i++) {
+        final shift   = shifts[i];
+        final sid     = shift['id'] as String;
+        final startMs = shift['started_at'] as int;
+
+        // Exclusive end: the next shift's start ms, or this shift's ended_at + 1.
+        final int endExclusiveMs;
+        if (i < shifts.length - 1) {
+          endExclusiveMs = shifts[i + 1]['started_at'] as int;
+        } else {
+          endExclusiveMs =
+              ((shift['ended_at'] as int?) ?? DateTime.now().millisecondsSinceEpoch) + 1;
+        }
+
+        final startIso = DateTime.fromMillisecondsSinceEpoch(startMs).toIso8601String();
+        final endIso   = DateTime.fromMillisecondsSinceEpoch(endExclusiveMs).toIso8601String();
+
+        await db.rawUpdate('''
+          UPDATE "order"
+          SET shift_id = ?
+          WHERE restaurant_id = ?
+            AND (shift_id IS NULL OR shift_id = '')
+            AND created_at >= ?
+            AND created_at < ?
+            AND (deleted IS NULL OR deleted = 0)
+        ''', [sid, branchId, startIso, endIso]);
+      }
+    }
+
+    debugPrint('LocalDatabase: order shift_ids backfilled');
+  }
+
+  /// Returns expenses for a shift.
+  ///
+  /// Primary: queries by [shiftId] when provided. Fallback for legacy rows
+  /// without shift_id: queries by the [created_at] time window.
+  static Future<List<Map<String, dynamic>>> getExpensesInShiftRange({
+    required String branchId,
+    required int startedAtMs,
+    int? endedAtMs,
+    String? shiftId,
+  }) async {
+    final db  = await _db;
+    final end = endedAtMs ?? DateTime.now().millisecondsSinceEpoch;
+
+    if (shiftId != null && shiftId.isNotEmpty) {
+      final rows = await db.rawQuery('''
+        SELECT * FROM expenses
+        WHERE branch_id = ?
+          AND (
+            shift_id = ?
+            OR (
+              (shift_id IS NULL OR shift_id = '')
+              AND created_at >= ?
+              AND created_at <= ?
+            )
+          )
+        ORDER BY created_at ASC
+      ''', [branchId, shiftId, startedAtMs, end]);
+      return rows.map((r) => Map<String, dynamic>.from(r)).toList();
+    }
+
+    final rows = await db.query(
+      'expenses',
+      where: 'branch_id = ? AND created_at >= ? AND created_at <= ?',
+      whereArgs: [branchId, startedAtMs, end],
+      orderBy: 'created_at ASC',
+    );
+    return rows.map((r) => Map<String, dynamic>.from(r)).toList();
+  }
+
+  /// Returns all order_item rows for the given order IDs, grouped by order_id.
+  /// Used to enrich order maps with items before parsing into [Order] objects.
+  static Future<Map<String, List<Map<String, dynamic>>>> getItemsByOrderIds(
+      List<String> orderIds) async {
+    if (orderIds.isEmpty) return {};
+    final db = await _db;
+    final placeholders = List.filled(orderIds.length, '?').join(',');
+    final rows = await db.rawQuery(
+      'SELECT * FROM order_item WHERE order_id IN ($placeholders)',
+      orderIds,
+    );
+    final result = <String, List<Map<String, dynamic>>>{};
+    for (final row in rows) {
+      final orderId = row['order_id'] as String? ?? '';
+      if (orderId.isNotEmpty) {
+        result.putIfAbsent(orderId, () => []).add(Map<String, dynamic>.from(row));
+      }
+    }
+    return result;
+  }
+
+  /// Returns order_item rows for a list of order IDs — used for top-products.
+  static Future<List<Map<String, dynamic>>> getItemsForOrders(
+      List<String> orderIds) async {
+    if (orderIds.isEmpty) return [];
+    final db = await _db;
+    final placeholders = List.filled(orderIds.length, '?').join(',');
+    return db.rawQuery(
+      'SELECT product_name, SUM(quantity) AS qty FROM order_item '
+      'WHERE order_id IN ($placeholders) '
+      'GROUP BY product_name '
+      'ORDER BY qty DESC',
+      orderIds,
+    );
+  }
+
+  // ─── Unified delete helpers: local DB + best-effort server API ──────────
+  //
+  // Each method:
+  //   1. Deletes from the local SQLite database (immediate, the record is gone)
+  //   2. Calls the server API (best-effort — catches network/auth errors)
+  //   3. If the API call fails, enqueues a DELETE action so the sync service
+  //      will retry when connectivity is restored.
+  //
+  // Usage from any screen:
+  //   await LocalDatabase.deleteProductWithServer(
+  //     productId, api: context.read<RestaurantApiService>(),
+  //   );
+
+  /// Delete a product locally + server API + queue retry.
+  static Future<bool> deleteProductWithServer(
+    String id, {required Object api}) async {
+    final removed = await OfflineDatabaseService.deleteProduct(id);
+    if (!removed) return false;
+    try {
+      await (api as dynamic).deleteProduct(id);
+    } catch (_) {
+      await enqueue(entity: 'products', entityId: id,
+          action: 'DELETE', data: {'id': id});
+    }
+    return true;
+  }
+
+  /// Delete a category locally + server API + queue retry.
+  static Future<bool> deleteCategoryWithServer(
+    String id, {required Object api}) async {
+    final removed = await OfflineDatabaseService.deleteCategory(id);
+    if (!removed) return false;
+    try {
+      await (api as dynamic).deleteCategory(id);
+    } catch (_) {
+      await enqueue(entity: 'categories', entityId: id,
+          action: 'DELETE', data: {'id': id});
+    }
+    return true;
+  }
+
+  /// Delete a customer (and addresses) locally + server API + queue retry.
+  static Future<bool> deleteCustomerWithServer(
+    String id, {required Object api}) async {
+    final removed = await OfflineDatabaseService.deleteCustomer(id);
+    if (!removed) return false;
+    try {
+      await (api as dynamic).deleteCustomer(id);
+    } catch (_) {
+      await enqueue(entity: 'customers', entityId: id,
+          action: 'DELETE', data: {'id': id});
+    }
+    return true;
+  }
+
+  /// Delete a driver locally + server API + queue retry.
+  static Future<bool> deleteDriverWithServer(
+    String id, {required Object api}) async {
+    final removed = await OfflineDatabaseService.deleteDriver(id);
+    if (!removed) return false;
+    try {
+      await (api as dynamic).deleteDriver(id);
+    } catch (_) {
+      await enqueue(entity: 'drivers', entityId: id,
+          action: 'DELETE', data: {'id': id});
+    }
+    return true;
+  }
+
+  /// Delete an area locally + server API + queue retry.
+  static Future<bool> deleteAreaWithServer(
+    String id, {required Object api}) async {
+    final removed = await OfflineDatabaseService.deleteArea(id);
+    if (!removed) return false;
+    try {
+      await (api as dynamic).deleteArea(id);
+    } catch (_) {
+      await enqueue(entity: 'areas', entityId: id,
+          action: 'DELETE', data: {'id': id});
+    }
+    return true;
+  }
+
+  /// Delete a global extra locally + server API + queue retry.
+  static Future<bool> deleteGlobalExtraWithServer(
+    String id, {required Object api}) async {
+    final removed = await OfflineDatabaseService.deleteGlobalExtra(id);
+    if (!removed) return false;
+    try {
+      await (api as dynamic).deleteGlobalExtra(id);
+    } catch (_) {
+      await enqueue(entity: 'global_extras', entityId: id,
+          action: 'DELETE', data: {'id': id});
+    }
+    return true;
+  }
+
+  /// Delete an order locally (hard-delete from all tables) + server API.
+  ///
+  /// Unlike the soft-delete path (which preserves the row for sync), this
+  /// method permanently removes the order and its children.  Use only when
+  /// the caller wants a true cascade delete (e.g. shift deletion, admin
+  /// cleanup) and does not need the server-insert to be reversible.
+  static Future<bool> hardDeleteOrderWithServer(
+    String id, {required Object api}) async {
+    final db = await _db;
+    final count = await db.transaction<int>((txn) async {
+      await txn.rawDelete(
+        'DELETE FROM order_item_extra '
+        'WHERE order_item_id IN (SELECT id FROM order_item WHERE order_id = ?)',
+        [id],
+      );
+      await txn.rawDelete(
+        'DELETE FROM order_item WHERE order_id = ?', [id]);
+      await txn.rawDelete(
+        'DELETE FROM "order" WHERE id = ?', [id]);
+      await txn.rawDelete(
+        'DELETE FROM branch_orders WHERE id = ?', [id]);
+      await txn.rawDelete(
+        "DELETE FROM sync_queue WHERE entity = 'orders' AND entity_id = ?", [id]);
+      return 1;
+    });
+    if (count == 0) return false;
+    try {
+      await (api as dynamic).deleteOrder(id);
+    } catch (_) {
+      await enqueue(entity: 'orders', entityId: id,
+          action: 'DELETE', data: {'id': id});
+    }
+    return true;
+  }
+}
+
+class _ProductAgg {
+  final int    qty;
+  final double price;
+  const _ProductAgg({required this.qty, required this.price});
 }

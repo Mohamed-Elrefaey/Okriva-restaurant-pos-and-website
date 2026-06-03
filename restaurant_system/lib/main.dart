@@ -682,6 +682,14 @@ class _PosLayoutState extends State<PosLayout> {
       if (bpId != null && bpId.isNotEmpty) branchId = bpId;
     } catch (_) {}
 
+    // Migrate catalog rows if they were saved under a different branchId.
+    // This fixes the case where admin used UUID-A (local branch table) but
+    // the cashier resolves to UUID-B (server-assigned user.branch_id).
+    // Safe no-op when both IDs already match.
+    if (branchId.isNotEmpty) {
+      await LocalDatabase.migrateCatalogToBranchId(branchId);
+    }
+
     // Pass branchId so ProductsProvider uses the correct SQLite key.
     // Categories/products are stored under branchId by admin screens.
     await pos.init(products, orders,

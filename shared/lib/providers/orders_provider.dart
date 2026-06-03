@@ -39,33 +39,13 @@ class OrdersProvider extends ChangeNotifier {
       final rid = restaurantId;
 
       if (rid != null && rid.isNotEmpty) {
-        final ordersData = await OfflineDatabaseService.getAllOrders(
-          rid,
-          status: status,
-        );
-
-        if (ordersData.isNotEmpty) {
-          _orders = ordersData.map((o) => Order.fromJson(o)).toList();
-        } else {
-          // Local DB empty — load from API directly
-          _orders = await _apiService.getOrders(status: status);
-        }
-
-        // Background sync: merge server orders into local DB, purge stale
-        // server rows, then re-read so unsynced offline orders are preserved.
-        try {
-          final serverOrders = await _apiService.getOrders(status: status);
-          for (final order in serverOrders) {
-            await OfflineDatabaseService.saveOrder(order.toJson());
-          }
-          final serverIds = serverOrders.map((o) => o.id).toSet();
-          await OfflineDatabaseService.purgeStaleServerOrders(rid, serverIds);
-          final merged = await OfflineDatabaseService.getAllOrders(rid, status: status);
-          _orders = merged.map((o) => Order.fromJson(o)).toList();
-        } catch (_) {}
-      } else {
-        _orders = await _apiService.getOrders(status: status);
+        // Local-only: SQLite is the source of truth for orders.
+        // No server fetch here — orders are created locally and synced to
+        // server as a background push, never pulled back.
+        await loadLocalOrders(rid, status: status);
+        return; // loadLocalOrders already calls notifyListeners()
       }
+      // No restaurantId — nothing to load
       _orders.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     } catch (e) {
       _error = e.toString();
@@ -86,10 +66,24 @@ class OrdersProvider extends ChangeNotifier {
     // order_number but different IDs.  Keep the row with the highest
     // last_modified so the freshest state wins.  Rows without an order_number
     // use their own ID as key and are always kept individually.
+    //
+    // The key includes the creation DATE so that orders from different
+    // shifts that share the same order_number (e.g. '#1' resets each day
+    // from the server's daily serial counter) are NOT collapsed together.
+    // True duplicates of the same order always have the same creation date.
     final Map<String, Map<String, dynamic>> seen = {};
     for (final row in ordersData) {
       final num = (row['order_number'] as String?)?.trim() ?? '';
-      final key = num.isNotEmpty ? 'num_$num' : 'id_${row['id']}';
+      if (num.isEmpty) {
+        // No order number → always keep as individual row keyed by id.
+        seen['id_${row['id']}'] = row;
+        continue;
+      }
+      // Use the ISO date prefix (YYYY-MM-DD) so orders from different days
+      // are never merged, even when they share the same order number.
+      final createdAt = row['created_at'] as String? ?? '';
+      final datePart  = createdAt.length >= 10 ? createdAt.substring(0, 10) : createdAt;
+      final key = 'num_${num}_$datePart';
       if (!seen.containsKey(key)) {
         seen[key] = row;
       } else {
@@ -113,26 +107,11 @@ class OrdersProvider extends ChangeNotifier {
       final rid = restaurantId;
 
       if (rid != null && rid.isNotEmpty) {
+        // Local-only: BackgroundSyncService._fetchNewWebOrders() already
+        // pulls new web orders from the server into local SQLite.
+        // Reading from local DB here avoids double server calls and works offline.
         final webData = await OfflineDatabaseService.getWebOrders(rid);
-
-        if (webData.isNotEmpty) {
-          _webOrders = webData.map((o) => Order.fromJson(o)).toList();
-        } else {
-          // Local DB empty — load from API directly
-          _webOrders = await _apiService.getOrders(source: 'WEB');
-          return;
-        }
-
-        try {
-          final serverWeb = await _apiService.getOrders(source: 'WEB');
-          for (final order in serverWeb) {
-            await OfflineDatabaseService.saveOrder(order.toJson());
-          }
-          final refreshedData = await OfflineDatabaseService.getWebOrders(rid);
-          _webOrders = refreshedData.map((o) => Order.fromJson(o)).toList();
-        } catch (_) {}
-      } else {
-        _webOrders = await _apiService.getOrders(source: 'WEB');
+        _webOrders = webData.map((o) => Order.fromJson(o)).toList();
       }
       _webOrders.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       notifyListeners();
@@ -252,20 +231,74 @@ class OrdersProvider extends ChangeNotifier {
   }
 
   Future<Order?> updateOrder(String orderId, Map<String, dynamic> data) async {
-    try {
-      final updated = await _apiService.updateOrder(orderId, data);
-      if (updated != null) {
-        final index = _orders.indexWhere((o) => o.id == orderId);
-        if (index != -1) _orders[index] = updated;
-        final webIndex = _webOrders.indexWhere((o) => o.id == orderId);
-        if (webIndex != -1) _webOrders[webIndex] = updated;
-        notifyListeners();
-        return updated;
-      }
-    } catch (e) {
-      _error = 'فشل تحديث الطلب';
+    // Derive totals from items if provided
+    final items       = data['items'] as List?;
+    final deliveryFee = (data['deliveryFee'] as num?)?.toDouble() ?? 0;
+    final discount    = (data['discount']    as num?)?.toDouble() ?? 0;
+    final tax         = (data['tax']         as num?)?.toDouble() ?? 0;
+    double subtotal   = 0;
+    if (items != null) {
+      subtotal = items.fold(0.0,
+          (s, e) => s + (e['unitPrice'] as num) * (e['quantity'] as int));
     }
-    return null;
+    final total = subtotal + deliveryFee + tax - discount;
+
+    // 1 — Write locally first (always works offline / for unsynced orders)
+    try {
+      await OfflineDatabaseService.updateOrderLocally(orderId, {
+        ...data,
+        if (items != null) 'subtotal': subtotal,
+        if (items != null) 'total': total,
+      });
+    } catch (e) {
+      debugPrint('⚠️ updateOrder local write: $e');
+    }
+
+    // 2 — Build an updated Order from in-memory state + applied changes
+    final index    = _orders.indexWhere((o) => o.id == orderId);
+    final webIndex = _webOrders.indexWhere((o) => o.id == orderId);
+    Order? localResult;
+    if (index != -1) {
+      try {
+        final json = Map<String, dynamic>.from(_orders[index].toJson());
+        if (data.containsKey('type'))            json['type']            = data['type'];
+        if (data.containsKey('status'))          json['status']          = data['status'];
+        if (data.containsKey('isPaid'))          json['isPaid']          = data['isPaid'];
+        if (data.containsKey('paymentMethod'))   json['paymentMethod']   = data['paymentMethod'];
+        if (data.containsKey('customerName'))    json['customerName']    = data['customerName'];
+        if (data.containsKey('customerPhone'))   json['customerPhone']   = data['customerPhone'];
+        if (data.containsKey('deliveryAddress')) json['deliveryAddress'] = data['deliveryAddress'];
+        if (data.containsKey('areaId'))          json['areaId']          = data['areaId'];
+        json['deliveryFee'] = deliveryFee;
+        json['discount']    = discount;
+        json['tax']         = tax;
+        if (data.containsKey('notes'))           json['notes']           = data['notes'];
+        if (items != null) {
+          json['items']    = items;
+          json['subtotal'] = subtotal;
+          json['total']    = total;
+        }
+        localResult = Order.fromJson(json);
+        _orders[index] = localResult;
+        if (webIndex != -1) _webOrders[webIndex] = localResult;
+        notifyListeners();
+      } catch (e) {
+        debugPrint('⚠️ updateOrder reconstruct: $e');
+      }
+    }
+
+    // 3 — Try server best-effort; use server result when available
+    try {
+      final apiResult = await _apiService.updateOrder(orderId, data);
+      if (apiResult != null) {
+        if (index    != -1) _orders[index]       = apiResult;
+        if (webIndex != -1) _webOrders[webIndex] = apiResult;
+        notifyListeners();
+        return apiResult;
+      }
+    } catch (_) {}
+
+    return localResult;
   }
 
   Future<bool> deleteOrder(String orderId) async {

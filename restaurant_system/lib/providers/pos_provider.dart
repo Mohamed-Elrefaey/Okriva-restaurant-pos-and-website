@@ -16,6 +16,7 @@ class PosProvider extends ChangeNotifier {
 
   ProductsProvider? _productsProvider;
   OrdersProvider? _ordersProvider;
+  String _restaurantId = ''; // cached for local order reloads
 
   List<Area> _areas = [];
   bool _isLoading = true;
@@ -80,6 +81,7 @@ class PosProvider extends ChangeNotifier {
   }) async {
     _productsProvider = productsProvider;
     _ordersProvider = ordersProvider;
+    if (restaurantId != null && restaurantId.isNotEmpty) _restaurantId = restaurantId;
     await PosLocalStorage.init();
     await loadData(restaurantId: restaurantId, branchId: branchId);
   }
@@ -259,7 +261,7 @@ class PosProvider extends ChangeNotifier {
       _socketConnected = true;
       _isOnline = true;
       _ordersProvider?.loadWebOrders();
-      _ordersProvider?.loadOrders();
+      if (_restaurantId.isNotEmpty) _ordersProvider?.loadLocalOrders(_restaurantId);
       notifyListeners();
     });
     SocketService.onDisconnect(() {
@@ -340,7 +342,7 @@ class PosProvider extends ChangeNotifier {
     if (reachable && wasOffline) {
       loadWebOrdersStatus();
       _ordersProvider?.loadWebOrders();
-      _ordersProvider?.loadOrders();
+      if (_restaurantId.isNotEmpty) _ordersProvider?.loadLocalOrders(_restaurantId);
     }
   }
 
