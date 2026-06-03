@@ -324,6 +324,85 @@ class _OrdersScreenState extends State<OrdersScreen> {
         result.removeWhere((s) => emptyShiftIds.contains(s.shiftId));
       }
 
+      // ── Load orphan orders (no shift_id or outside all shift ranges) ──
+      final assignedOrderIds = <String>{};
+      for (final s in result) {
+        for (final o in s.orders) {
+          assignedOrderIds.add(o.id);
+        }
+      }
+      final orphanRows = await db.query(
+        '"order"',
+        where: 'restaurant_id = ? AND (deleted IS NULL OR deleted = 0)',
+        whereArgs: [branchId],
+        orderBy: 'created_at ASC',
+      );
+      final unassignedRows = orphanRows
+          .where((o) => !assignedOrderIds.contains(o['id'] as String))
+          .toList();
+
+      if (unassignedRows.isNotEmpty) {
+        debugPrint('[ORDERS_LOAD] found ${unassignedRows.length} orphan order(s)');
+        final orphanIds = unassignedRows.map((o) => o['id'] as String).toList();
+        final itemsMap = await LocalDatabase.getItemsByOrderIds(orphanIds);
+
+        final driverIds = <String>{};
+        for (final o in unassignedRows) {
+          final id = o['driver_id'] as String?;
+          if (id != null && id.isNotEmpty) driverIds.add(id);
+        }
+        final driverNames = <String, String>{};
+        if (driverIds.isNotEmpty) {
+          final ph = List.filled(driverIds.length, '?').join(',');
+          final dRows = await db.rawQuery(
+            'SELECT id, name FROM driver WHERE id IN ($ph)', driverIds.toList());
+          for (final r in dRows) {
+            driverNames[r['id'] as String] = r['name'] as String? ?? '';
+          }
+        }
+
+        final orphanOrders = <Order>[];
+        for (final rawOrder in unassignedRows) {
+          final map = Map<String, dynamic>.from(rawOrder);
+          final oid = map['id'] as String;
+          map['items'] = itemsMap[oid] ?? [];
+          final driverId = map['driver_id'] as String?;
+          if (driverId != null && driverId.isNotEmpty) {
+            map['driverDelivery'] = {
+              'driver': {'id': driverId, 'name': driverNames[driverId] ?? '', 'phone': ''},
+            };
+          }
+          try { orphanOrders.add(Order.fromJson(map)); }
+          catch (e) { debugPrint('[ORDERS_LOAD] orphan Order.fromJson error: $e'); }
+        }
+
+        final productQtyMap = <String, int>{};
+        for (final order in orphanOrders) {
+          for (final item in order.items) {
+            final name = item.productName.trim();
+            if (name.isNotEmpty) productQtyMap[name] = (productQtyMap[name] ?? 0) + item.quantity;
+          }
+        }
+        final orphanProducts = productQtyMap.entries
+            .map((e) => _ProductSummary(name: e.key, totalQty: e.value)).toList()
+          ..sort((a, b) => b.totalQty.compareTo(a.totalQty));
+
+        final earliest = orphanOrders
+            .map((o) => o.createdAt)
+            .reduce((a, b) => a.isBefore(b) ? a : b);
+        result.add(_ShiftWithOrders(
+          shiftId: '__orphan__',
+          cashierName: '',
+          shiftName: 'بدون شيفت',
+          startedAt: earliest,
+          endedAt: null,
+          isActive: false,
+          orders: orphanOrders,
+          productsSold: orphanProducts,
+          shiftExpenses: const [],
+        ));
+      }
+
       if (!_isMounted) return;
       debugPrint('[ORDERS_LOAD] final shifts to display=${result.length}');
 
