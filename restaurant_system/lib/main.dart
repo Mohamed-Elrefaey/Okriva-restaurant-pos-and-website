@@ -29,6 +29,7 @@ import 'services/connectivity_service.dart';
 import 'services/local_auth_service.dart';
 import 'services/branch_sync_service.dart';
 import 'services/drivers_shift_service.dart';
+import 'services/shift_service.dart';
 import 'services/local_database.dart';
 // catalog_service intentionally not imported — server catalog pull is disabled
 import 'services/sync/sync_scheduler.dart';
