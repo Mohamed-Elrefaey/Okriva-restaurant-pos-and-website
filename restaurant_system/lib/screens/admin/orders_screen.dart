@@ -627,22 +627,24 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   onPressed: () => _printShiftReport(shift),
                 ),
 
-                // Delete button — disabled for active shift
-                IconButton(
-                  icon: Icon(
-                    Icons.delete_outline,
-                    size: 18,
-                    color: shift.isActive
-                        ? Colors.grey.shade500
-                        : Colors.red.shade400,
+                // Delete button — hidden for synthetic __orphan__ section,
+                // disabled for active shifts
+                if (shift.shiftId != '__orphan__')
+                  IconButton(
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: shift.isActive
+                          ? Colors.grey.shade500
+                          : Colors.red.shade400,
+                    ),
+                    tooltip: shift.isActive ? 'أنهِ الشيفت أولاً لحذفه' : 'حذف الشيفت',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    onPressed: shift.isActive
+                        ? null
+                        : () => _confirmDeleteShift(shift),
                   ),
-                  tooltip: shift.isActive ? 'أنهِ الشيفت أولاً لحذفه' : 'حذف الشيفت',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                  onPressed: shift.isActive
-                      ? null
-                      : () => _confirmDeleteShift(shift),
-                ),
               ],
             ),
           ),
