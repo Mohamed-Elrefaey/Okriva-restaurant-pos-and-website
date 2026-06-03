@@ -270,24 +270,33 @@ class LocalDatabase {
     await _migrateOrderShiftIds();
   }
 
-  // ─── Catalog branch-ID migration ──────────────────────────
+  // ─── Unified branch-ID migration ──────────────────────────
 
-  /// Migrates catalog tables (category, product, global_extra, area) so all
-  /// rows use [correctBranchId] as their restaurant_id.
+  /// Migrates ALL tables so every row uses [correctBranchId] as their branch
+  /// identifier. Handles two column name variants:
+  ///   • restaurant_id  (OfflineDatabaseService shared tables: category,
+  ///                     product, global_extra, area, "order", customer, driver)
+  ///   • branch_id      (LocalDatabase tables: cashier_shifts, expenses)
   ///
-  /// Called on POS startup when the user's resolved branchId differs from
-  /// what was stored when the admin saved the catalog (e.g. local UUID vs
-  /// server UUID). Safe to call repeatedly — no-ops when already correct.
+  /// This fixes the common setup scenario where the admin session used UUID-A
+  /// (local branch table) but the cashier PIN-login resolves to UUID-B
+  /// (server-assigned user.branch_id). After migration everything shares one key.
+  ///
+  /// Safe to call repeatedly — is a no-op when all rows already match.
   static Future<void> migrateCatalogToBranchId(String correctBranchId) async {
     if (correctBranchId.isEmpty) return;
     final db = await _db;
-
-    const tables = ['category', 'product', 'global_extra', 'area'];
     int total = 0;
 
-    for (final table in tables) {
+    // ── Tables that use `restaurant_id` column ─────────────────────────────
+    // (OfflineDatabaseService shared SQLite database)
+    const restaurantIdTables = [
+      'category', 'product', 'global_extra', 'area',
+      '"order"',  // POS-created orders — queried by restaurant_id in getOrdersInShiftRange
+      'customer', 'driver',
+    ];
+    for (final table in restaurantIdTables) {
       try {
-        // Count rows that don't match the correct branch ID
         final result = await db.rawQuery(
           'SELECT COUNT(*) AS c FROM $table WHERE restaurant_id != ?',
           [correctBranchId],
@@ -299,15 +308,43 @@ class LocalDatabase {
             [correctBranchId, correctBranchId],
           );
           total += count;
-          debugPrint('LocalDatabase.migrateCatalog: updated $count rows in $table → $correctBranchId');
+          debugPrint('LocalDatabase.migrate: $count rows in $table restaurant_id → $correctBranchId');
         }
       } catch (e) {
-        debugPrint('LocalDatabase.migrateCatalog: error in $table: $e');
+        debugPrint('LocalDatabase.migrate: error in $table (restaurant_id): $e');
+      }
+    }
+
+    // ── Tables that use `branch_id` column ────────────────────────────────
+    // (LocalDatabase restaurant_system-specific tables)
+    const branchIdTables = [
+      'cashier_shifts', // admin orders screen + all_orders screen read these
+      'expenses',
+    ];
+    for (final table in branchIdTables) {
+      try {
+        final result = await db.rawQuery(
+          'SELECT COUNT(*) AS c FROM $table WHERE branch_id != ?',
+          [correctBranchId],
+        );
+        final count = (result.first['c'] as int?) ?? 0;
+        if (count > 0) {
+          await db.rawUpdate(
+            'UPDATE $table SET branch_id = ? WHERE branch_id != ?',
+            [correctBranchId, correctBranchId],
+          );
+          total += count;
+          debugPrint('LocalDatabase.migrate: $count rows in $table branch_id → $correctBranchId');
+        }
+      } catch (e) {
+        debugPrint('LocalDatabase.migrate: error in $table (branch_id): $e');
       }
     }
 
     if (total > 0) {
-      debugPrint('LocalDatabase.migrateCatalog: total $total rows migrated to $correctBranchId');
+      debugPrint('LocalDatabase.migrate: total $total rows unified to $correctBranchId');
+    } else {
+      debugPrint('LocalDatabase.migrate: all tables already consistent ($correctBranchId)');
     }
   }
 

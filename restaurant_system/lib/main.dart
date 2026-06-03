@@ -296,6 +296,18 @@ class _AdminLayoutState extends State<AdminLayout> {
         debugPrint('Branch load failed (non-critical): $e');
       }
 
+      // Run the unified branch-ID migration now that BranchProvider is seeded.
+      // This ensures admin screens (orders, shifts) see consistent data even
+      // when the branchId stored in some tables differs from the resolved one.
+      try {
+        final resolvedId = context.read<BranchProvider>().currentBranchId ?? '';
+        if (resolvedId.isNotEmpty) {
+          await LocalDatabase.migrateCatalogToBranchId(resolvedId);
+        }
+      } catch (e) {
+        debugPrint('Branch-ID migration (admin): $e');
+      }
+
       if (!mounted) return;
       try {
         final auth = context.read<AuthProvider>();
