@@ -1621,41 +1621,35 @@ class _OrdersScreenState extends State<OrdersScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    // Read the order's shift_id BEFORE deleting.
-    String? shiftId;
-    try {
-      final db = await OfflineDatabaseService.database;
-      final rows = await db.query('"order"',
-        columns: ['shift_id'],
-        where: 'id = ?',
-        whereArgs: [order.id],
-        limit: 1,
-      );
-      if (rows.isNotEmpty) shiftId = rows.first['shift_id'] as String?;
-    } catch (_) {}
-    final capturedShiftId = shiftId;
 
     await provider.deleteOrder(order.id);
     if (!mounted) return;
 
-    // If the order belonged to a shift, check if that shift is now empty.
-    if (capturedShiftId != null && capturedShiftId.isNotEmpty) {
-      try {
-        final db = await OfflineDatabaseService.database;
-        final remaining = await db.rawQuery('''
-          SELECT COUNT(*) as cnt FROM "order"
-          WHERE shift_id = ? AND (deleted IS NULL OR deleted = 0)
-        ''', [capturedShiftId]);
-        final cnt = (remaining.first['cnt'] as int?) ?? 0;
-        debugPrint('[DELETE_ORDER] shift=$capturedShiftId remaining=$cnt');
-        if (cnt == 0) {
-          // Shift is now empty — delete it immediately and ONLY it.
-          await LocalDatabase.deleteShiftWithOrders(capturedShiftId);
-          debugPrint('[DELETE_ORDER] deleted empty shift $capturedShiftId');
+    // After ANY order deletion, check ALL shifts for emptiness — only count
+    // orders with an exact shift_id match (NOT time-range orphans).
+    try {
+      final db = await OfflineDatabaseService.database;
+      final branchId = context.read<BranchProvider>().currentBranchId;
+      if (branchId != null && branchId.isNotEmpty) {
+        final allShifts = await db.query('cashier_shifts',
+            where: 'branch_id = ?',
+            whereArgs: [branchId],
+            columns: ['id']);
+        for (final row in allShifts) {
+          final sid = row['id'] as String;
+          final remaining = await db.rawQuery('''
+            SELECT COUNT(*) as cnt FROM "order"
+            WHERE shift_id = ? AND (deleted IS NULL OR deleted = 0)
+          ''', [sid]);
+          final cnt = (remaining.first['cnt'] as int?) ?? 0;
+          if (cnt == 0) {
+            await LocalDatabase.deleteShiftWithOrders(sid);
+            debugPrint('[DELETE_ORDER] deleted empty shift $sid (after order deletion)');
+          }
         }
-      } catch (e) {
-        debugPrint('[DELETE_ORDER] error checking/deleting shift: $e');
       }
+    } catch (e) {
+      debugPrint('[DELETE_ORDER] error checking shifts after delete: $e');
     }
 
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
