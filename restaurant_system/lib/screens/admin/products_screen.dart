@@ -1,5 +1,5 @@
 import 'dart:io' show File, Directory, Platform;
-import 'package:excel/excel.dart';
+import 'package:excel/excel.dart' hide Border;
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
@@ -513,7 +513,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         'type': product.type == ProductType.weight ? 'WEIGHT' : 'FIXED',
         'isActive': true,
         'isAvailable': product.isAvailable,
-        'basePrice': product.basePrice,
+        'basePrice': product.displayPrice,
       }, branchId: branchId);
       if (!context.mounted) return;
       await context.read<ProductsProvider>().loadData(branchId: branchId);
