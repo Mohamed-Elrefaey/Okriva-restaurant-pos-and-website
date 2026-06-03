@@ -129,12 +129,52 @@ class QuickServeApp extends StatefulWidget {
   State<QuickServeApp> createState() => _QuickServeAppState();
 }
 
-class _QuickServeAppState extends State<QuickServeApp> {
+class _QuickServeAppState extends State<QuickServeApp> with WindowListener {
   final _apiService = _sharedApiService;
 
   static bool _isAdminRole(AuthProvider auth) {
     final role = auth.currentUser?.role.toUpperCase() ?? '';
     return role == 'ADMIN' || role == 'MANAGER';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    windowManager.addListener(this);
+    windowManager.setPreventClose(true);
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    super.dispose();
+  }
+
+  /// Called when user clicks X or presses Alt+F4.
+  /// Ends the active shift before allowing the window to close.
+  @override
+  void onWindowClose() async {
+    try {
+      // Find active shift for any branch
+      final db = await LocalDatabase.database;
+      final activeShifts = await db.query('cashier_shifts',
+          where: 'ended_at IS NULL', limit: 1);
+      if (activeShifts.isNotEmpty) {
+        final shiftId = activeShifts.first['id'] as String;
+        debugPrint('App closing — ending active shift $shiftId');
+        await ShiftService.endShift(id: shiftId, reason: 'app_close');
+        debugPrint('Shift ended on app close');
+      }
+    } catch (e) {
+      debugPrint('Error ending shift on close: $e');
+    }
+    // Stop sync services
+    try { SyncService.stop(); } catch (_) {}
+    try { BackgroundSyncService.stop(); } catch (_) {}
+    try { SyncScheduler.stop(); } catch (_) {}
+    // Actually close the window
+    await windowManager.setPreventClose(false);
+    await windowManager.close();
   }
 
   @override
