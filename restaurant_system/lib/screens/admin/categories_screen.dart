@@ -1,5 +1,6 @@
 import 'dart:io' show Directory, File, Platform;
 import 'package:excel/excel.dart' hide Border;
+import '../../services/excel_import_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
@@ -344,28 +345,37 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       }
 
       int saved = 0;
+      int skipped = 0;
       final errors = <String>[];
       try {
         final wb = Excel.decodeBytes(bytes);
-        final sheet = wb.sheets.values.first;
-        int rowIdx = 0;
-        for (final row in sheet.rows) {
-          rowIdx++;
-          if (rowIdx == 1) continue;
-          final nameAr = row.isNotEmpty ? row[0]?.value?.toString().trim() : null;
-          final name = row.length > 1 ? row[1]?.value?.toString().trim() : null;
-          final order = row.length > 2 ? int.tryParse(row[2]?.value?.toString() ?? '') : null;
-          if (nameAr == null || nameAr.isEmpty) continue;
+        final sheet = excelFirstSheet(wb);
+        if (sheet == null || sheet.rows.length < 2) throw Exception('الملف فارغ أو لا يحتوي على بيانات');
+        final headers = excelBuildHeaderMap(sheet);
+        // Accept nameAr or name column (case-insensitive)
+        final nameArCol  = headers['namear'];
+        final nameEnCol  = headers['name'];
+        final orderCol   = headers['orderindex'];
+        if (nameArCol == null && nameEnCol == null) {
+          throw Exception('لم يتم العثور على عمود الاسم\nالأعمدة المطلوبة: nameAr أو name');
+        }
+        for (int i = 1; i < sheet.rows.length; i++) {
+          final row    = sheet.rows[i];
+          final nameAr = excelCellStr(row, nameArCol);
+          final nameEn = excelCellStr(row, nameEnCol);
+          final display = nameAr.isNotEmpty ? nameAr : nameEn;
+          if (display.isEmpty) { skipped++; continue; }
+          final order = excelCellInt(row, orderCol) ?? saved;
           await LocalDataService.saveCategory({
-            'nameAr': nameAr,
-            'name': (name != null && name.isNotEmpty) ? name : nameAr,
-            'orderIndex': order ?? saved,
+            'nameAr': nameAr.isNotEmpty ? nameAr : display,
+            'name':   nameEn.isNotEmpty ? nameEn : display,
+            'orderIndex': order,
             'isActive': true,
           }, branchId: branchId);
           saved++;
         }
       } catch (e) {
-        errors.add('خطأ في قراءة الملف: $e');
+        errors.add('$e');
       }
 
       if (!mounted) return;
@@ -375,12 +385,13 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         builder: (ctx) => AlertDialog(
           title: Text('تم إضافة $saved أقسام'),
           content: errors.isEmpty
-              ? Text('تمت إضافة جميع الأقسام بنجاح.')
+              ? Text('تمت إضافة $saved أقسام بنجاح.'
+                  '${skipped > 0 ? "\n(تم تخطي $skipped سطر فارغ)" : ""}')
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('تم إضافة $saved أقسام مع الأخطاء التالية:'),
+                    if (saved > 0) Text('تم إضافة $saved أقسام.'),
                     const SizedBox(height: 8),
                     ...errors.map((e) => Text('• $e', style: const TextStyle(fontSize: 13))),
                   ],
@@ -401,13 +412,15 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     try {
       final wb = Excel.createExcel();
       final sheet = wb['Sheet1'];
+      // Fixed column names — import reads these exact headers (case-insensitive)
       sheet.appendRow([
-        TextCellValue('اسم القسم (عربي)*'),
-        TextCellValue('اسم القسم (إنجليزي)'),
-        TextCellValue('الترتيب'),
+        TextCellValue('nameAr'),
+        TextCellValue('name'),
+        TextCellValue('orderIndex'),
       ]);
-      sheet.appendRow([TextCellValue('مشروبات'), TextCellValue('Drinks'), IntCellValue(1)]);
+      sheet.appendRow([TextCellValue('مشروبات'),      TextCellValue('Drinks'),      IntCellValue(1)]);
       sheet.appendRow([TextCellValue('وجبات رئيسية'), TextCellValue('Main Dishes'), IntCellValue(2)]);
+      sheet.appendRow([TextCellValue('مقبلات'),        TextCellValue('Appetizers'),  IntCellValue(3)]);
       final encoded = wb.encode();
       if (encoded == null) throw Exception('فشل إنشاء الملف');
       final dir = _getDownloadsDir();

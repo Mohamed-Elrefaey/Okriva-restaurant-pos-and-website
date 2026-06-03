@@ -1,5 +1,6 @@
 import 'dart:io' show File, Directory, Platform;
 import 'package:excel/excel.dart' hide Border;
+import '../../services/excel_import_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
@@ -543,45 +544,98 @@ class _ProductsScreenState extends State<ProductsScreen> {
         return;
       }
 
-      // Build category name→id map for lookup
+      // Build category lookup map: lowercase name/nameAr → id
       final catMap = <String, String>{};
       for (final c in provider.categories) {
         catMap[c.nameAr.toLowerCase()] = c.id;
-        catMap[c.name.toLowerCase()] = c.id;
+        if (c.name.isNotEmpty) catMap[c.name.toLowerCase()] = c.id;
       }
 
       int saved = 0;
+      int skipped = 0;
       final errors = <String>[];
       try {
         final wb = Excel.decodeBytes(bytes);
-        final sheet = wb.sheets.values.first;
-        int rowIdx = 0;
-        for (final row in sheet.rows) {
-          rowIdx++;
-          if (rowIdx == 1) continue;
-          final nameAr = row.isNotEmpty ? row[0]?.value?.toString().trim() : null;
-          final name = row.length > 1 ? row[1]?.value?.toString().trim() : null;
-          final priceStr = row.length > 2 ? row[2]?.value?.toString().trim() : null;
-          final catName = row.length > 3 ? row[3]?.value?.toString().trim() : null;
-          if (nameAr == null || nameAr.isEmpty) continue;
-          final price = double.tryParse(priceStr ?? '') ?? 0.0;
-          final catId = catName != null ? catMap[catName.toLowerCase()] : null;
+        final sheet = excelFirstSheet(wb);
+        if (sheet == null || sheet.rows.length < 2) throw Exception('الملف فارغ أو لا يحتوي على بيانات');
+        final headers = excelBuildHeaderMap(sheet);
+
+        final nameArCol  = headers['namear'];
+        final nameEnCol  = headers['name'];
+        final categoryCol = headers['category'];
+        final priceCol   = headers['price'];
+        final descCol    = headers['description'];
+        final activeCol  = headers['isactive'];
+
+        if (nameArCol == null && nameEnCol == null) {
+          throw Exception('لم يتم العثور على عمود الاسم\nالأعمدة المطلوبة: nameAr أو name');
+        }
+
+        for (int i = 1; i < sheet.rows.length; i++) {
+          final row    = sheet.rows[i];
+          final nameAr = excelCellStr(row, nameArCol);
+          final nameEn = excelCellStr(row, nameEnCol);
+          final display = nameAr.isNotEmpty ? nameAr : nameEn;
+          if (display.isEmpty) { skipped++; continue; }
+
+          // Category lookup
+          final catSlug = excelCellStr(row, categoryCol);
+          final catId   = catSlug.isNotEmpty
+              ? (catMap[catSlug.toLowerCase()] ??
+                 (provider.categories.isNotEmpty ? provider.categories.first.id : ''))
+              : (provider.categories.isNotEmpty ? provider.categories.first.id : '');
+
+          // Sizes: support size1_name/size1_price … size3_name/size3_price
+          final sizes = <Map<String, dynamic>>[];
+          for (int s = 1; s <= 3; s++) {
+            final sNameCol  = headers['size${s}_name'];
+            final sPriceCol = headers['size${s}_price'];
+            final sName  = excelCellStr(row, sNameCol);
+            final sPrice = excelCellDouble(row, sPriceCol);
+            if (sName.isNotEmpty && sPrice != null && sPrice > 0) {
+              sizes.add({
+                'id':          '${DateTime.now().microsecondsSinceEpoch}_${s}',
+                'name':        sName,
+                'nameAr':      sName,
+                'price':       sPrice,
+                'sku':         '',
+                'isAvailable': true,
+              });
+            }
+          }
+
+          // Fallback: single price column → standard size
+          if (sizes.isEmpty) {
+            final price = excelCellDouble(row, priceCol) ?? 0.0;
+            sizes.add({
+              'id':          '${DateTime.now().microsecondsSinceEpoch}_1',
+              'name':        'standard',
+              'nameAr':      'قياسي',
+              'price':       price,
+              'sku':         '',
+              'isAvailable': true,
+            });
+          }
+
+          final basePrice = (sizes.first['price'] as double?) ?? 0.0;
+          final isActive  = excelCellBool(row, activeCol) ?? true;
+          final desc      = excelCellStr(row, descCol);
+
           await LocalDataService.saveProduct({
-            'nameAr': nameAr,
-            'name': (name != null && name.isNotEmpty) ? name : nameAr,
-            'categoryId': catId ?? (provider.categories.isNotEmpty ? provider.categories.first.id : ''),
-            'type': 'FIXED',
-            'isActive': true,
+            'nameAr':     nameAr.isNotEmpty ? nameAr : display,
+            'name':       nameEn.isNotEmpty ? nameEn : display,
+            'categoryId': catId,
+            'type':       'FIXED',
+            'isActive':   isActive,
             'isAvailable': true,
-            'basePrice': price,
-            'sizes': [
-              {'id': DateTime.now().microsecondsSinceEpoch.toString(), 'name': 'standard', 'nameAr': 'قياسي', 'price': price, 'sku': '', 'isAvailable': true},
-            ],
+            'basePrice':  basePrice,
+            if (desc.isNotEmpty) 'description': desc,
+            'sizes':      sizes,
           }, branchId: branchId);
           saved++;
         }
       } catch (e) {
-        errors.add('خطأ في قراءة الملف: $e');
+        errors.add('$e');
       }
 
       if (!mounted) return;
@@ -591,11 +645,16 @@ class _ProductsScreenState extends State<ProductsScreen> {
         builder: (ctx) => AlertDialog(
           title: Text('تم إضافة $saved منتج'),
           content: errors.isEmpty
-              ? const Text('تمت إضافة جميع المنتجات بنجاح.')
+              ? Text('تمت إضافة $saved منتج بنجاح.'
+                  '${skipped > 0 ? "\n(تم تخطي $skipped سطر فارغ)" : ""}')
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: errors.map((e) => Text('• $e', style: const TextStyle(fontSize: 13))).toList(),
+                  children: [
+                    if (saved > 0) Text('تم إضافة $saved منتج.'),
+                    const SizedBox(height: 8),
+                    ...errors.map((e) => Text('• $e', style: const TextStyle(fontSize: 13))),
+                  ],
                 ),
           actions: [ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
         ),
@@ -613,14 +672,38 @@ class _ProductsScreenState extends State<ProductsScreen> {
     try {
       final wb = Excel.createExcel();
       final sheet = wb['Sheet1'];
+      // Fixed column names — import reads these exact headers (case-insensitive)
       sheet.appendRow([
-        TextCellValue('اسم المنتج (عربي)*'),
-        TextCellValue('اسم المنتج (إنجليزي)'),
-        TextCellValue('السعر*'),
-        TextCellValue('القسم (اسم القسم)'),
+        TextCellValue('nameAr'),
+        TextCellValue('name'),
+        TextCellValue('category'),
+        TextCellValue('price'),
+        TextCellValue('size1_name'),
+        TextCellValue('size1_price'),
+        TextCellValue('size2_name'),
+        TextCellValue('size2_price'),
+        TextCellValue('size3_name'),
+        TextCellValue('size3_price'),
+        TextCellValue('isActive'),
+        TextCellValue('description'),
       ]);
-      sheet.appendRow([TextCellValue('بيتزا مرغريتا'), TextCellValue('Margherita Pizza'), DoubleCellValue(65.0), TextCellValue('بيتزا')]);
-      sheet.appendRow([TextCellValue('برجر كلاسيك'), TextCellValue('Classic Burger'), DoubleCellValue(75.0), TextCellValue('برجر')]);
+      // Example: product with single price (no sizes)
+      sheet.appendRow([
+        TextCellValue('برجر كلاسيك'), TextCellValue('Classic Burger'),
+        TextCellValue('برجر'), DoubleCellValue(75.0),
+        TextCellValue(''), DoubleCellValue(0), TextCellValue(''), DoubleCellValue(0),
+        TextCellValue(''), DoubleCellValue(0),
+        TextCellValue('true'), TextCellValue(''),
+      ]);
+      // Example: product with 3 sizes
+      sheet.appendRow([
+        TextCellValue('بيتزا مرغريتا'), TextCellValue('Margherita Pizza'),
+        TextCellValue('بيتزا'), DoubleCellValue(0),
+        TextCellValue('صغير'), DoubleCellValue(65.0),
+        TextCellValue('وسط'),  DoubleCellValue(85.0),
+        TextCellValue('كبير'), DoubleCellValue(100.0),
+        TextCellValue('true'), TextCellValue('بيتزا بالجبنة الطازجة'),
+      ]);
       final encoded = wb.encode();
       if (encoded == null) throw Exception('فشل إنشاء الملف');
       final dir = _getDownloadsDir();

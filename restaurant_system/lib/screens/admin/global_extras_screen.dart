@@ -1,5 +1,6 @@
 import 'dart:io' show File, Directory, Platform;
 import 'package:excel/excel.dart' hide Border;
+import '../../services/excel_import_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
@@ -577,28 +578,36 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
       }
 
       int saved = 0;
+      int skipped = 0;
       final errors = <String>[];
       try {
         final wb = Excel.decodeBytes(bytes);
-        final sheet = wb.sheets.values.first;
-        int rowIdx = 0;
-        for (final row in sheet.rows) {
-          rowIdx++;
-          if (rowIdx == 1) continue;
-          final nameAr = row.isNotEmpty ? row[0]?.value?.toString().trim() : null;
-          final name = row.length > 1 ? row[1]?.value?.toString().trim() : null;
-          final price = row.length > 2 ? double.tryParse(row[2]?.value?.toString() ?? '') : null;
-          if (nameAr == null || nameAr.isEmpty) continue;
+        final sheet = excelFirstSheet(wb);
+        if (sheet == null || sheet.rows.length < 2) throw Exception('الملف فارغ أو لا يحتوي على بيانات');
+        final headers   = excelBuildHeaderMap(sheet);
+        final nameArCol = headers['namear'];
+        final nameEnCol = headers['name'];
+        final priceCol  = headers['price'];
+        if (nameArCol == null && nameEnCol == null) {
+          throw Exception('لم يتم العثور على عمود الاسم\nالأعمدة المطلوبة: nameAr أو name');
+        }
+        for (int i = 1; i < sheet.rows.length; i++) {
+          final row    = sheet.rows[i];
+          final nameAr = excelCellStr(row, nameArCol);
+          final nameEn = excelCellStr(row, nameEnCol);
+          final display = nameAr.isNotEmpty ? nameAr : nameEn;
+          if (display.isEmpty) { skipped++; continue; }
+          final price = excelCellDouble(row, priceCol) ?? 0.0;
           await LocalDataService.saveExtra({
-            'nameAr': nameAr,
-            'name': (name != null && name.isNotEmpty) ? name : nameAr,
-            'price': price ?? 0.0,
+            'nameAr': nameAr.isNotEmpty ? nameAr : display,
+            'name':   nameEn.isNotEmpty ? nameEn : display,
+            'price':  price,
             'isActive': true,
           });
           saved++;
         }
       } catch (e) {
-        errors.add('خطأ في قراءة الملف: $e');
+        errors.add('$e');
       }
 
       if (!mounted) return;
@@ -608,11 +617,16 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
         builder: (ctx) => AlertDialog(
           title: Text('تم إضافة $saved إضافة'),
           content: errors.isEmpty
-              ? const Text('تمت إضافة جميع الإضافات بنجاح.')
+              ? Text('تمت إضافة $saved إضافة بنجاح.'
+                  '${skipped > 0 ? "\n(تم تخطي $skipped سطر فارغ)" : ""}')
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: errors.map((e) => Text('• $e', style: const TextStyle(fontSize: 13))).toList(),
+                  children: [
+                    if (saved > 0) Text('تم إضافة $saved إضافة.'),
+                    const SizedBox(height: 8),
+                    ...errors.map((e) => Text('• $e', style: const TextStyle(fontSize: 13))),
+                  ],
                 ),
           actions: [ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
         ),
@@ -630,13 +644,15 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
     try {
       final wb = Excel.createExcel();
       final sheet = wb['Sheet1'];
+      // Fixed column names — import reads these exact headers (case-insensitive)
       sheet.appendRow([
-        TextCellValue('اسم الإضافة (عربي)*'),
-        TextCellValue('اسم الإضافة (إنجليزي)'),
-        TextCellValue('السعر*'),
+        TextCellValue('nameAr'),
+        TextCellValue('name'),
+        TextCellValue('price'),
       ]);
-      sheet.appendRow([TextCellValue('جبنة إضافية'), TextCellValue('Extra Cheese'), DoubleCellValue(5.0)]);
-      sheet.appendRow([TextCellValue('صوص حار'), TextCellValue('Hot Sauce'), DoubleCellValue(3.0)]);
+      sheet.appendRow([TextCellValue('جبنة إضافية'),  TextCellValue('Extra Cheese'), DoubleCellValue(5.0)]);
+      sheet.appendRow([TextCellValue('صوص حار'),       TextCellValue('Hot Sauce'),    DoubleCellValue(3.0)]);
+      sheet.appendRow([TextCellValue('بصل مقلي'),      TextCellValue('Fried Onion'),  DoubleCellValue(2.0)]);
       final encoded = wb.encode();
       if (encoded == null) throw Exception('فشل إنشاء الملف');
       final dir = _getDownloadsDir();
