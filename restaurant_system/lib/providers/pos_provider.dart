@@ -76,46 +76,59 @@ class PosProvider extends ChangeNotifier {
     ProductsProvider productsProvider,
     OrdersProvider ordersProvider, {
     String? restaurantId,
+    String? branchId,
   }) async {
     _productsProvider = productsProvider;
     _ordersProvider = ordersProvider;
     await PosLocalStorage.init();
-    await loadData(restaurantId: restaurantId);
+    await loadData(restaurantId: restaurantId, branchId: branchId);
   }
 
-  Future<void> loadData({String? restaurantId}) async {
+  Future<void> loadData({String? restaurantId, String? branchId}) async {
     _isLoading = true;
     _error = null;
     notifyListeners();
     try {
       if (_productsProvider != null) {
-        await _productsProvider!.loadData(restaurantId: restaurantId);
+        // Categories/products are stored under branchId as the key
+        // (set by LocalDataService.saveCategory/saveProduct in admin screens).
+        // Always use branchId for the products provider so the POS menu
+        // shows the same data that the admin saved.
+        final productKey = (branchId != null && branchId.isNotEmpty)
+            ? branchId
+            : restaurantId;
+        if (productKey != null && productKey.isNotEmpty) {
+          await _productsProvider!.loadData(branchId: productKey);
+        } else {
+          await _productsProvider!.loadData();
+        }
       }
 
-      // Load areas from local DB first (offline-first)
-      if (restaurantId != null && restaurantId.isNotEmpty) {
-        final localAreas = await OfflineDatabaseService.getAreas(restaurantId);
-        _areas = localAreas
-            .map(
-              (a) => Area.fromJson({
-                'id': a['id'],
-                'name': a['name'],
-                'nameAr': a['name_ar'],
-                'deliveryFee': a['delivery_fee'],
-                'minOrder': a['min_order'],
-                'estimatedTime': a['estimated_time'],
-                'isActive': a['is_active'] == 1,
-                'createdAt': DateTime.now().toIso8601String(),
-                'updatedAt': DateTime.now().toIso8601String(),
-              }),
-            )
-            .toList();
+      // Load areas from local SQLite — no server call needed
+      final areaKey = restaurantId ?? branchId ?? '';
+      if (areaKey.isNotEmpty) {
+        final localAreas = await OfflineDatabaseService.getAreas(areaKey);
+        if (localAreas.isNotEmpty) {
+          _areas = localAreas.map((a) => Area.fromJson({
+            'id': a['id'],
+            'name': a['name'],
+            'nameAr': a['name_ar'],
+            'deliveryFee': a['delivery_fee'],
+            'minOrder': a['min_order'],
+            'estimatedTime': a['estimated_time'],
+            'isActive': a['is_active'] == 1,
+            'createdAt': DateTime.now().toIso8601String(),
+            'updatedAt': DateTime.now().toIso8601String(),
+          })).toList();
+        } else {
+          _areas = await PosLocalStorage.getAreas();
+        }
       } else {
         _areas = await PosLocalStorage.getAreas();
       }
 
-      // Always try to refresh areas from server for latest data
-      await syncFromServer();
+      // Refresh areas from server in background only — never blocks the UI.
+      syncFromServer().catchError((_) {});
     } catch (e) {
       _error = e.toString();
     }

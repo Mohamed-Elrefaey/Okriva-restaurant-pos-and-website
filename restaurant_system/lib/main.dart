@@ -658,9 +658,36 @@ class _PosLayoutState extends State<PosLayout> {
     final orders = context.read<OrdersProvider>();
     final auth = context.read<AuthProvider>();
     final rid = auth.currentUser?.restaurantId ?? LocalAuthService.currentRestaurantId ?? '';
-    await pos.init(products, orders, restaurantId: rid.isNotEmpty ? rid : null);
+
+    // Determine the correct branchId — must match the key admin screens used
+    // when saving categories/products (LocalDataService uses BranchProvider.currentBranchId).
+    // Seed BranchProvider from local SQLite first; then fall back to JWT branchId.
+    String branchId = auth.currentUser?.branchId ?? '';
+    try {
+      final bp = context.read<BranchProvider>();
+      if (bp.branches.isEmpty) {
+        final localBranches = await LocalDatabase.getLocalBranches();
+        if (localBranches.isNotEmpty) {
+          bp.setFromLocalBranches(localBranches);
+        } else if (branchId.isNotEmpty) {
+          bp.setFromLogin(
+            branchId: branchId,
+            branchSlug: 'local',
+            restaurantId: rid.isNotEmpty ? rid : branchId,
+          );
+        }
+      }
+      // Use BranchProvider's resolved ID — it matches what admin screens used
+      final bpId = bp.currentBranchId;
+      if (bpId != null && bpId.isNotEmpty) branchId = bpId;
+    } catch (_) {}
+
+    // Pass branchId so ProductsProvider uses the correct SQLite key.
+    // Categories/products are stored under branchId by admin screens.
+    await pos.init(products, orders,
+        restaurantId: rid.isNotEmpty ? rid : null,
+        branchId: branchId.isNotEmpty ? branchId : null);
     await pos.loadWebOrdersStatus();
-    final branchId = auth.currentUser?.branchId ?? '';
     await pos.checkActiveShift(branchId);
     _startConnectivityWatcher();
     if (rid.isNotEmpty) pos.connectSocket(rid);
