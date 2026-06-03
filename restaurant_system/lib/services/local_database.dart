@@ -348,6 +348,12 @@ class LocalDatabase {
               'UPDATE "order" SET customer_id = ? WHERE customer_id = ?',
               [keepId, dupId]);
           } catch (_) {}
+          // Move branch_orders references (cross-branch orders table)
+          try {
+            await odb.rawUpdate(
+              'UPDATE branch_orders SET customer_id = ? WHERE customer_id = ?',
+              [keepId, dupId]);
+          } catch (_) {}
           // Delete duplicate
           await odb.delete('customer', where: 'id = ?', whereArgs: [dupId]);
         }
@@ -366,6 +372,61 @@ class LocalDatabase {
     } catch (e) {
       debugPrint('LocalDatabase._deduplicateCustomers error: $e');
     }
+  }
+
+  /// Save a customer with phone as the unique key.
+  /// If a customer with this phone + branchId already exists, the ORIGINAL name
+  /// is kept (phone = permanent identity). The cashier-typed name is ignored.
+  /// Only timestamps are updated for existing customers.
+  static Future<String> saveCustomer({
+    required String phone,
+    required String name,
+    required String branchId,
+  }) async {
+    if (phone.trim().isEmpty) return '';
+
+    final db  = await _db;
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    final existing = await db.query(
+      'customer',
+      where:     'phone = ? AND restaurant_id = ?',
+      whereArgs: [phone.trim(), branchId],
+      limit:     1,
+    );
+
+    if (existing.isNotEmpty) {
+      final existingId   = existing.first['id'] as String;
+      final existingName = existing.first['name'] as String;
+
+      debugPrint(
+        'LocalDatabase.saveCustomer: phone=$phone '
+        'savedName=$existingName '
+        'ignoredName=$name'
+      );
+
+      await db.update(
+        'customer',
+        {'updated_at': now},
+        where:     'id = ?',
+        whereArgs: [existingId],
+      );
+
+      return existingId;
+    }
+
+    final newId = const Uuid().v4();
+    await db.insert('customer', {
+      'id':         newId,
+      'restaurant_id': branchId,
+      'name':       name.trim(),
+      'phone':      phone.trim(),
+      'created_at': now,
+      'updated_at': now,
+    });
+
+    debugPrint('LocalDatabase.saveCustomer: new $name ($phone) → $newId');
+    return newId;
   }
 
   // ─── Unified branch-ID migration ──────────────────────────

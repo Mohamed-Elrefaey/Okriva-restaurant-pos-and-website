@@ -217,6 +217,21 @@ class _CartPanelState extends State<CartPanel> {
       final customerName = cart.customerName;
       final hasCustomer = cart.customer != null;
 
+      // Phone = unique key: resolve the SAVED name from local DB.
+      // If the phone is already registered locally, use the saved name
+      // and ignore whatever the cashier typed.
+      final String resolvedCustomerName;
+      if (customerPhone.isNotEmpty && restaurantId.isNotEmpty) {
+        final saved = await _getSavedCustomerName(customerPhone, restaurantId);
+        resolvedCustomerName = saved ?? customerName;
+        if (saved != null && saved != customerName) {
+          debugPrint('CartPanel: ignored typed name "$customerName", '
+              'using saved name "$saved" for phone $customerPhone');
+        }
+      } else {
+        resolvedCustomerName = customerName;
+      }
+
       final posProvider = context.read<PosProvider>();
 
       final orderType = (payload['type'] as String? ?? '').toUpperCase();
@@ -249,6 +264,10 @@ class _CartPanelState extends State<CartPanel> {
         if (restaurantId.isNotEmpty) 'branchId': restaurantId,
         if (activeShiftId != null) 'shiftId': activeShiftId,
       };
+
+      // Override customerName with the resolved saved name so the order
+      // always stores the original name, not what the cashier typed.
+      orderData['customerName'] = resolvedCustomerName;
 
       // ── الخطوة 1: حفظ محلي فوري (أقل من 100ms) ───────────────
       final localId = await LocalDatabase.saveOrderAndEnqueue({
@@ -300,7 +319,7 @@ class _CartPanelState extends State<CartPanel> {
           localId: localId,
           localSimpleOrderNumber: localOrderNumber,
           customerPhone: customerPhone,
-          customerName: customerName,
+          customerName: resolvedCustomerName,
           hasCustomer: hasCustomer,
           restaurantId: restaurantId,
         );
@@ -308,14 +327,23 @@ class _CartPanelState extends State<CartPanel> {
         // Trigger an immediate sync cycle so the order reaches the server quickly.
         SyncService.trySync().catchError((_) => false);
         // Save new customer record for offline lookup (best-effort).
+        // Phone = unique key: only pass name for genuinely new customers.
         if (customerPhone.isNotEmpty && !hasCustomer && restaurantId.isNotEmpty) {
-          api.findOrCreateCustomer(
-            customerPhone,
-            name: customerName.isNotEmpty ? customerName : null,
-          ).then((customer) {
-            OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
-                .catchError((_) {});
-          }).catchError((_) {});
+          final savedName = await _getSavedCustomerName(customerPhone, restaurantId);
+          final nameToSend = savedName ?? (customerName.isNotEmpty ? customerName : null);
+          if (nameToSend != null) {
+            api.findOrCreateCustomer(customerPhone, name: nameToSend)
+                .then((customer) {
+              OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
+                  .catchError((_) {});
+            }).catchError((_) {});
+          } else {
+            api.findOrCreateCustomer(customerPhone)
+                .then((customer) {
+              OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
+                  .catchError((_) {});
+            }).catchError((_) {});
+          }
         }
       }
     } catch (e) {
@@ -384,6 +412,20 @@ class _CartPanelState extends State<CartPanel> {
     await printService.printKitchenReceiptFromOrder(syntheticOrder);
   }
 
+  /// Looks up an existing customer by phone in the local DB and returns the
+  /// saved name. Returns null if the phone is not registered yet.
+  /// Phone = unique key — name is set at first registration and never changes.
+  Future<String?> _getSavedCustomerName(String phone, String restaurantId) async {
+    if (phone.isEmpty || restaurantId.isEmpty) return null;
+    try {
+      final row = await OfflineDatabaseService.getCustomer(restaurantId, phone);
+      if (row != null) {
+        return row['name'] as String?;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// إرسال الطلب للسيرفر في الخلفية بدون إيقاف الواجهة.
   Future<void> _syncOrderToServer({
     required RestaurantApiService api,
@@ -406,14 +448,23 @@ class _CartPanelState extends State<CartPanel> {
         await LocalDatabase.markSyncedByEntityId('orders', localId, serverId: order.id);
 
         // حفظ بيانات العميل إن لم يكن موجوداً + تخزين محلي للبحث offline
+        // Phone = unique key: use saved name from DB, ignore typed name.
         if (customerPhone.isNotEmpty && !hasCustomer && restaurantId.isNotEmpty) {
-          api.findOrCreateCustomer(
-            customerPhone,
-            name: customerName.isNotEmpty ? customerName : null,
-          ).then((customer) {
-            OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
-                .catchError((_) {});
-          }).catchError((_) {});
+          final savedName = await _getSavedCustomerName(customerPhone, restaurantId);
+          final nameToSend = savedName ?? (customerName.isNotEmpty ? customerName : null);
+          if (nameToSend != null) {
+            api.findOrCreateCustomer(customerPhone, name: nameToSend)
+                .then((customer) {
+              OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
+                  .catchError((_) {});
+            }).catchError((_) {});
+          } else {
+            api.findOrCreateCustomer(customerPhone)
+                .then((customer) {
+              OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
+                  .catchError((_) {});
+            }).catchError((_) {});
+          }
         }
 
         // المطبخ طُبع مسبقاً محلياً بالرقم المحلي — نستخدم نفس الرقم في إيصال العميل
