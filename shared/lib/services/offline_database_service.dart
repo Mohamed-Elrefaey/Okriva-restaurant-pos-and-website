@@ -1126,12 +1126,36 @@ class OfflineDatabaseService {
     return count > 0;
   }
 
-  /// Permanently deletes a category row from the local database.
+  /// Permanently deletes a category AND all its products (+ sizes/extras)
+  /// from the local database in a single transaction.
   static Future<bool> deleteCategory(String categoryId) async {
     final db = await database;
-    final count = await db.delete('category',
-        where: 'id = ?', whereArgs: [categoryId]);
-    return count > 0;
+    int categoryCount = 0;
+    await db.transaction((txn) async {
+      // 1. Find all products in this category
+      final products = await txn.query('product',
+          columns: ['id'],
+          where: 'category_id = ?',
+          whereArgs: [categoryId]);
+
+      // 2. For each product, delete child rows
+      for (final p in products) {
+        final pid = p['id'] as String;
+        await txn.delete('product_size',
+            where: 'product_id = ?', whereArgs: [pid]);
+        await txn.delete('product_extra_relation',
+            where: 'product_id = ?', whereArgs: [pid]);
+      }
+
+      // 3. Delete all products in this category
+      await txn.delete('product',
+          where: 'category_id = ?', whereArgs: [categoryId]);
+
+      // 4. Delete the category itself
+      categoryCount = await txn.delete('category',
+          where: 'id = ?', whereArgs: [categoryId]);
+    });
+    return categoryCount > 0;
   }
 
   /// Permanently deletes a customer and their addresses from the local DB.

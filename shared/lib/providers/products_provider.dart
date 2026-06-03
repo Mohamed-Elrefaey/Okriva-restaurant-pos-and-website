@@ -107,90 +107,80 @@ class ProductsProvider extends ChangeNotifier {
         } catch (_) {}
       }
 
-      // forceApi=true OR local cache empty — fetch from server directly
-      try {
-        await _syncFromServer(rid, branchId: branchId);
-      } catch (e) {
-        _error = e.toString();
-      }
+      // Local cache empty (or forceApi): show empty state.
+      // Never fetch from server automatically — local SQLite is the source of truth.
+      // Deleted categories/products must stay deleted.
+      _categories = [];
+      _products = [];
+      debugPrint('ProductsProvider: local cache empty for branch $branchId');
       _isLoading = false;
       notifyListeners();
       return;
     }
 
-    // Global fallback: used at startup before a branch is selected
+    // Global fallback: no branchId — read from local DB using restaurantId key.
     try {
       final rid = restaurantId ?? _authProvider.currentUser?.restaurantId ?? '';
+      final localCategories = rid.isNotEmpty
+          ? await OfflineDatabaseService.getCategories(rid)
+          : <Map<String, dynamic>>[];
 
-      if (!forceApi && rid.isNotEmpty) {
-        final localCategories = await OfflineDatabaseService.getCategories(rid);
+      _categories = localCategories.map((c) => Category.fromJson({
+        'id': c['id'],
+        'name': c['name'],
+        'nameAr': c['name_ar'],
+        'orderIndex': c['order_index'],
+        'isActive': c['is_active'] == 1,
+        'createdAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toIso8601String(),
+      })).toList();
 
-        if (localCategories.isNotEmpty) {
-          _categories = localCategories.map((c) => Category.fromJson({
-            'id': c['id'],
-            'name': c['name'],
-            'nameAr': c['name_ar'],
-            'orderIndex': c['order_index'],
-            'isActive': c['is_active'] == 1,
+      final localProducts = rid.isNotEmpty
+          ? await OfflineDatabaseService.getProducts(rid)
+          : <Map<String, dynamic>>[];
+      _products = [];
+      for (final p in localProducts) {
+        final sizes = await OfflineDatabaseService.getProductSizes(p['id']);
+        final extras = await OfflineDatabaseService.getProductExtras(p['id']);
+        _products.add(Product.fromJson({
+          'id': p['id'],
+          'name': p['name'],
+          'nameAr': p['name_ar'],
+          'description': p['description'],
+          'imageUrl': p['image_url'],
+          'type': p['type'],
+          'categoryId': p['category_id'],
+          'isActive': p['is_active'] == 1,
+          'isAvailable': p['is_available'] == 1,
+          'sizes': sizes.map((s) => {
+            'id': s['id'],
+            'productId': s['product_id'],
+            'name': s['name'],
+            'nameAr': s['name_ar'],
+            'price': s['price'],
+            'sku': s['sku'],
+            'prepTime': s['prep_time'],
+          }).toList(),
+          'extras': extras.map((e) => {
+            'id': e['id'],
+            'name': e['name'],
+            'nameAr': e['name_ar'],
+            'price': e['price'],
+            'isActive': e['is_active'] == 1,
             'createdAt': DateTime.now().toIso8601String(),
             'updatedAt': DateTime.now().toIso8601String(),
-          })).toList();
-
-          final localProducts = await OfflineDatabaseService.getProducts(rid);
-          _products = [];
-          for (final p in localProducts) {
-            final sizes = await OfflineDatabaseService.getProductSizes(p['id']);
-            final extras = await OfflineDatabaseService.getProductExtras(p['id']);
-            _products.add(Product.fromJson({
-              'id': p['id'],
-              'name': p['name'],
-              'nameAr': p['name_ar'],
-              'description': p['description'],
-              'imageUrl': p['image_url'],
-              'type': p['type'],
-              'categoryId': p['category_id'],
-              'isActive': p['is_active'] == 1,
-              'isAvailable': p['is_available'] == 1,
-              'sizes': sizes.map((s) => {
-                'id': s['id'],
-                'productId': s['product_id'],
-                'name': s['name'],
-                'nameAr': s['name_ar'],
-                'price': s['price'],
-                'sku': s['sku'],
-                'prepTime': s['prep_time'],
-              }).toList(),
-              'extras': extras.map((e) => {
-                'id': e['id'],
-                'name': e['name'],
-                'nameAr': e['name_ar'],
-                'price': e['price'],
-                'isActive': e['is_active'] == 1,
-                'createdAt': DateTime.now().toIso8601String(),
-                'updatedAt': DateTime.now().toIso8601String(),
-              }).toList(),
-              'createdAt': DateTime.now().toIso8601String(),
-              'updatedAt': DateTime.now().toIso8601String(),
-            }));
-          }
-
-          debugPrint('Loaded ${_products.length} products from local DB');
-          _isLoading = false;
-          notifyListeners();
-          return;
-        }
+          }).toList(),
+          'createdAt': DateTime.now().toIso8601String(),
+          'updatedAt': DateTime.now().toIso8601String(),
+        }));
       }
-
-      debugPrint('Loading products from API (global)...');
-      await _syncFromServer(rid);
+      debugPrint('ProductsProvider: loaded ${_products.length} products from local DB (global)');
     } catch (e) {
       _error = e.toString();
     }
 
-    if (_isLoading) {
-      _isLoading = false;
-      notifyListeners();
-    }
+    _isLoading = false;
+    notifyListeners();
   }
 
   Future<void> _syncFromServer(String restaurantId, {String? branchId}) async {

@@ -2,11 +2,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:quickserve_shared/providers/auth_provider.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/providers/orders_provider.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
@@ -15,9 +15,7 @@ import 'package:quickserve_shared/providers/customers_provider.dart';
 import 'package:quickserve_shared/providers/settings_provider.dart';
 import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/providers/global_extras_provider.dart';
-import 'config/app_config.dart';
-import 'screens/setup/restaurant_selection_screen.dart';
-import 'screens/setup/pin_login_screen.dart';
+import 'screens/setup/local_login_screen.dart';
 
 import 'providers/pos_provider.dart';
 import 'providers/branch_provider.dart';
@@ -30,11 +28,12 @@ import 'services/socket_service.dart';
 import 'services/connectivity_service.dart';
 import 'services/local_auth_service.dart';
 import 'services/branch_sync_service.dart';
+import 'services/drivers_shift_service.dart';
 import 'services/local_database.dart';
+// catalog_service intentionally not imported — server catalog pull is disabled
+import 'services/sync/sync_scheduler.dart';
 import 'services/sync_service.dart';
 import 'services/background_sync_service.dart';
-import 'services/initial_sync_service.dart';
-import 'package:quickserve_shared/utils/url_helper.dart';
 import 'screens/admin/dashboard_screen.dart';
 import 'screens/admin/orders_screen.dart';
 import 'screens/admin/products_screen.dart';
@@ -46,17 +45,44 @@ import 'screens/admin/customers_screen.dart';
 import 'screens/admin/areas_screen.dart';
 import 'screens/admin/drivers_screen.dart';
 import 'screens/admin/global_extras_screen.dart';
+import 'screens/admin/expenses_screen.dart';
 import 'screens/pos/all_orders_screen.dart';
 import 'screens/pos/unpaid_orders_screen.dart';
 import 'screens/pos/web_orders_panel.dart';
 import 'screens/pos/printer_settings_dialog.dart';
 import 'widgets/pos/cart_panel.dart';
 import 'widgets/pos/menu_panel.dart';
+import 'widgets/pos/shift_button.dart';
 import 'themes/admin_theme.dart';
 import 'themes/pos_theme.dart';
 
 // مثيل API مشترك بين الخدمات الخلفية والواجهة — يحمل التوكن الصحيح.
 final RestaurantApiService _sharedApiService = RestaurantApiService();
+
+/// Reads time/date settings from the local SQLite preferences table.
+Future<Map<String, dynamic>?> _loadLocalTimeSettingsFromSqlite() async {
+  try {
+    final mode      = await OfflineDatabaseService.getPreference('time_mode');
+    final offsetStr = await OfflineDatabaseService.getPreference('time_offset_minutes');
+    final tz        = await OfflineDatabaseService.getPreference('timezone');
+    final fmt       = await OfflineDatabaseService.getPreference('time_format');
+    final dateFmt   = await OfflineDatabaseService.getPreference('date_format');
+    final baseTime  = await OfflineDatabaseService.getPreference('manual_base_time');
+    final baseSetAt = await OfflineDatabaseService.getPreference('manual_base_set_at');
+    if (mode == null) return null;
+    return {
+      'timeMode': mode,
+      'timeOffsetMinutes': int.tryParse(offsetStr ?? '0') ?? 0,
+      'timezone': tz ?? 'Africa/Cairo',
+      'timeFormat': fmt ?? '24h',
+      'dateFormat': dateFmt ?? 'dd/MM/yyyy',
+      if (baseTime != null && baseTime.isNotEmpty) 'manualBaseTime': baseTime,
+      if (baseSetAt != null && baseSetAt.isNotEmpty) 'manualBaseSetAt': baseSetAt,
+    };
+  } catch (_) {
+    return null;
+  }
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -71,44 +97,33 @@ void main() async {
   await initializeDateFormatting('ar', null);
 
   await LocalDatabase.init();
+
+  // Create default users if DB is empty (first launch)
+  final createdDefaults = await LocalDatabase.ensureDefaultUsers();
+
   await LocalAuthService.tryAutoLogin();
 
-  // ضبط خدمات المزامنة بالـ API المشترك (يحمل التوكن عند تسجيل الدخول)
+  // Restore the saved JWT so sync + API calls work immediately without
+  // requiring the user to go through server bootstrap again.
+  final savedToken = await LocalAuthService.getDeviceToken();
+  if (savedToken != null && savedToken.isNotEmpty) {
+    _sharedApiService.setToken(savedToken);
+    debugPrint('main: JWT token restored from storage');
+  }
+
+  // Web-orders server sync (optional)
   BranchSyncService.start();
   SyncService.configure(apiService: _sharedApiService);
 
-  final prefs = await SharedPreferences.getInstance();
-  final syncSlug =
-      LocalAuthService.currentRestaurantSlug ??
-      prefs.getString('last_restaurant_slug') ??
-      '';
+  // Buffer-sync: configure push so triggers work before the scheduler starts.
+  SyncScheduler.configure(_sharedApiService);
 
-  BackgroundSyncService.configure(_sharedApiService, restaurantSlug: syncSlug.isNotEmpty ? syncSlug : null);
-
-  // Resolve first-launch vs returning-user routing before runApp so _buildHome
-  // can be synchronous (no FutureBuilder required on the hot path).
-  final setupDone      = prefs.getBool(StorageKeys.setupComplete) ?? false;
-  final restaurantName = setupDone ? (prefs.getString(StorageKeys.restaurantName) ?? '') : '';
-  final branchName     = setupDone ? (prefs.getString(StorageKeys.branchName) ?? '') : '';
-
-  runApp(QuickServeApp(
-    setupDone:      setupDone,
-    restaurantName: restaurantName,
-    branchName:     branchName,
-  ));
+  runApp(QuickServeApp(showDefaultPinWarning: createdDefaults));
 }
 
 class QuickServeApp extends StatefulWidget {
-  final bool   setupDone;
-  final String restaurantName;
-  final String branchName;
-
-  const QuickServeApp({
-    super.key,
-    required this.setupDone,
-    required this.restaurantName,
-    required this.branchName,
-  });
+  final bool showDefaultPinWarning;
+  const QuickServeApp({super.key, this.showDefaultPinWarning = false});
 
   @override
   State<QuickServeApp> createState() => _QuickServeAppState();
@@ -133,7 +148,7 @@ class _QuickServeAppState extends State<QuickServeApp> {
         ChangeNotifierProvider(create: (_) => BranchProvider()),
         ChangeNotifierProxyProvider<AuthProvider, ProductsProvider>(
           create: (_) =>
-              ProductsProvider(_apiService, AuthProvider(_apiService)),
+              ProductsProvider(_apiService, AuthProvider()),
           update: (_, auth, prev) =>
               prev ?? ProductsProvider(_apiService, auth),
         ),
@@ -171,37 +186,22 @@ darkTheme: _isAdminRole(auth) ? AdminTheme.getDarkTheme() : PosTheme.getDarkThem
   }
 
   Widget _buildHome(AuthProvider auth) {
-    // ── Already authenticated (token or local session restored on startup) ──
-    if (auth.currentUser != null) {
-      final role    = auth.currentUser!.role.toUpperCase();
+    // ── Session restored on startup (AuthProvider or LocalAuthService) ─────
+    final user = auth.currentUser ?? LocalAuthService.currentUser;
+    if (user != null) {
+      final role    = user.role.toUpperCase();
       final isAdmin = role == 'ADMIN' || role == 'MANAGER';
-      final branchId = auth.currentUser!.branchId ?? auth.currentUser!.restaurantId ?? '';
+      final branchId = user.branchId ?? user.restaurantId ?? '';
       BranchSyncService.configure(isMainBranch: isAdmin, branchId: branchId);
       return isAdmin ? const AdminLayout() : const PosLayout();
     }
-    if (LocalAuthService.isLoggedIn) return const PosLayout();
 
-    // ── First launch: run Phase 1 → 2 → 3 setup ──────────────────────────
-    if (!widget.setupDone) return const RestaurantSelectionScreen();
-
-    // ── Returning user: go straight to Phase 3 (PIN) ─────────────────────
-    return PinLoginScreen(
-      restaurantName:    widget.restaurantName,
-      branchName:        widget.branchName,
-      onLoginSuccess:    _onLoginSuccess,
-      adminDestination:  const AdminLayout(),
-      cashierDestination: const PosLayout(),
+    // ── No session → show login screen ───────────────────────────────────
+    return LocalLoginScreen(
+      adminDestination:       const AdminLayout(),
+      cashierDestination:     const PosLayout(),
+      showDefaultPinWarning:  widget.showDefaultPinWarning,
     );
-  }
-
-  void _onLoginSuccess() {
-    // Seed restaurant + full catalog to local SQLite so offline auth and
-    // BackgroundSyncService work on the next app launch without a server.
-    final slug  = UrlHelper.getRestaurantSlug();
-    final token = _apiService.token ?? '';
-    if (slug.isNotEmpty && token.isNotEmpty) {
-      unawaited(InitialSyncService.syncAllData(slug, token));
-    }
   }
 }
 
@@ -216,29 +216,33 @@ class AdminLayout extends StatefulWidget {
 
 class _AdminLayoutState extends State<AdminLayout> {
   int _selectedIndex = 0;
-  Timer? _timeSettingsTimer;
+  Timer? _branchStatusTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadDataInBackground());
+    // Poll per-branch online status every 30s to drive the tab status dots.
+    _refreshBranchStatuses();
+    _branchStatusTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _refreshBranchStatuses(),
+    );
   }
 
   @override
   void dispose() {
-    _timeSettingsTimer?.cancel();
+    _branchStatusTimer?.cancel();
     super.dispose();
   }
 
-  /// Fetches the latest time settings from the server and applies them locally.
-  Future<void> _reloadTimeSettings() async {
+  Future<void> _refreshBranchStatuses() async {
     if (!mounted) return;
     try {
       final api = context.read<RestaurantApiService>();
-      final timeData = await api.getTimeSettings();
-      if (timeData != null && mounted) {
-        await context.read<TimeSettingsProvider>().applyFromJson(timeData);
-        await TimeHelper.reload();
+      final statuses = await api.getBranchSyncStatus();
+      if (statuses.isNotEmpty && mounted) {
+        context.read<BranchProvider>().updateOnlineStatuses(statuses);
       }
     } catch (_) {}
   }
@@ -248,44 +252,44 @@ class _AdminLayoutState extends State<AdminLayout> {
     Future.microtask(() async {
       if (!mounted) return;
 
-      // ── Load branches first so BranchTabWrapper can show tabs ──────────────
+      // ── Load branches from local SQLite ────────────────────────────────────
       try {
         final auth           = context.read<AuthProvider>();
         final branchProvider = context.read<BranchProvider>();
-        final api            = context.read<RestaurantApiService>();
 
         if (branchProvider.branches.isEmpty) {
-          final prefs           = await SharedPreferences.getInstance();
-          final restaurantSlug  = prefs.getString('last_restaurant_slug') ?? '';
-          // branchId may be null in older sessions where the login response only
-          // had restaurantId (which stored the branch.id for backward compat).
           final branchId = auth.currentUser?.branchId
               ?? auth.currentUser?.restaurantId
               ?? '';
 
-          if (restaurantSlug.isNotEmpty) {
-            // Seed BranchProvider so loadBranches() knows which restaurant to query.
-            if (branchProvider.restaurantId == null && branchId.isNotEmpty) {
-              branchProvider.setFromLogin(
-                branchId: branchId,
-                branchSlug: restaurantSlug,
-                restaurantId: branchId,
-              );
-            }
-            await branchProvider.loadBranches(api);
+          // Seed BranchProvider from local SQLite branch table
+          final localBranches = await LocalDatabase.getLocalBranches();
+          if (localBranches.isNotEmpty) {
+            branchProvider.setFromLocalBranches(localBranches);
+          }
 
-            // Select the correct branch immediately so the upcoming loadOrders()
-            // call carries the right X-Branch-ID header.
-            if (branchProvider.branches.isNotEmpty) {
-              final target = branchProvider.branches.firstWhere(
-                (b) => b.isMain,
-                orElse: () => branchProvider.branches.first,
-              );
-              if (branchProvider.currentBranchId != target.id) {
-                branchProvider.selectBranch(target);
-                api.setActiveBranchId(target.id);
-              }
-            }
+          // Override with server-validated branch ID so API calls use
+          // the UUID the server recognises (local DB may have a different UUID).
+          final serverBranchId = await LocalAuthService.getDeviceBranchId();
+          if (serverBranchId != null && serverBranchId.isNotEmpty) {
+            branchProvider.setFromLogin(
+              branchId: serverBranchId,
+              branchSlug: branchProvider.currentBranch?.slug ?? 'main',
+              restaurantId: auth.currentUser?.restaurantId ?? serverBranchId,
+            );
+            debugPrint('AdminLayout: branch set to server UUID $serverBranchId');
+          } else if (localBranches.isNotEmpty) {
+            final main = localBranches.firstWhere(
+              (b) => (b['is_main'] as int? ?? 0) == 1,
+              orElse: () => localBranches.first,
+            );
+            branchProvider.selectBranchById(main['id'] as String? ?? '');
+          } else if (branchId.isNotEmpty) {
+            branchProvider.setFromLogin(
+              branchId: branchId,
+              branchSlug: 'local',
+              restaurantId: auth.currentUser?.restaurantId ?? branchId,
+            );
           }
         }
       } catch (e) {
@@ -318,46 +322,58 @@ class _AdminLayoutState extends State<AdminLayout> {
         debugPrint('Admin orders load failed (non-critical): $e');
       }
 
-      // Load logo + restaurant info into SettingsProvider
+      // Load logo + restaurant info into SettingsProvider from local SQLite
       if (!mounted) return;
       try {
-        final api = context.read<RestaurantApiService>();
-        final info = await api.getRestaurantSettings();
+        final profile = await LocalDatabase.getRestaurantProfile();
         if (!mounted) return;
-        final sp = context.read<SettingsProvider>();
-        if (info.logoUrl != null) {
-          sp.updateSettings(logoUrl: info.logoUrl);
-        } else {
-          sp.clearLogo();
-        }
-        if (info.nameAr != null) {
-          sp.updateSettings(nameAr: info.nameAr, nameEn: info.nameEn, phoneNumbers: info.phoneNumbers);
+        if (profile != null) {
+          final sp = context.read<SettingsProvider>();
+          final logo = profile['logo_base64'] as String?;
+          if (logo != null && logo.isNotEmpty) {
+            sp.updateSettings(logoUrl: logo);
+          } else {
+            sp.clearLogo();
+          }
+          final nameAr = profile['name_ar'] as String?;
+          final nameEn = profile['name_en'] as String?;
+          final phones = profile['phone_numbers'] as String?;
+          if (nameAr != null) {
+            sp.updateSettings(nameAr: nameAr, nameEn: nameEn, phoneNumbers: phones);
+          }
         }
       } catch (e) {
-        debugPrint('Settings load failed (non-critical): $e');
+        debugPrint('Local settings load failed (non-critical): $e');
       }
 
-      // Load time/date settings
+      // Load time/date settings from local SQLite preferences
       if (!mounted) return;
       try {
-        final api = context.read<RestaurantApiService>();
-        final timeData = await api.getTimeSettings();
+        final timeJson = await _loadLocalTimeSettingsFromSqlite();
         if (!mounted) return;
-        if (timeData != null) {
-          await context.read<TimeSettingsProvider>().applyFromJson(timeData);
+        if (timeJson != null) {
+          await context.read<TimeSettingsProvider>().applyFromJson(timeJson);
           await TimeHelper.reload();
         }
       } catch (e) {
-        debugPrint('Time settings load failed (non-critical): $e');
+        debugPrint('Local time settings load failed (non-critical): $e');
       }
 
-      // Periodic fallback — refresh time settings every 5 minutes so that
-      // changes made by an admin on a separate machine are picked up.
+      // Start the 30s buffer-sync loop. As admin, this also pulls buffered
+      // data from all branches and clears it from the server.
       if (!mounted) return;
-      _timeSettingsTimer = Timer.periodic(
-        const Duration(minutes: 5),
-        (_) => _reloadTimeSettings(),
-      );
+      try {
+        final auth     = context.read<AuthProvider>();
+        final branchId = auth.currentUser?.branchId
+            ?? auth.currentUser?.restaurantId ?? '';
+        SyncScheduler.configure(
+          context.read<RestaurantApiService>(),
+          branchId: branchId,
+        );
+        SyncScheduler.start();
+      } catch (e) {
+        debugPrint('SyncScheduler start failed (non-critical): $e');
+      }
     });
   }
 
@@ -372,6 +388,7 @@ class _AdminLayoutState extends State<AdminLayout> {
     _NavItem(Icons.map, 'المناطق'),
     _NavItem(Icons.delivery_dining, 'السائقين'),
     _NavItem(Icons.add_box, 'إضافات عامة'),
+    _NavItem(Icons.money_off, 'المصروفات'),
     _NavItem(Icons.settings, 'الإعدادات'),
   ];
 
@@ -386,6 +403,7 @@ class _AdminLayoutState extends State<AdminLayout> {
     AreasScreen(),
     DriversScreen(),
     GlobalExtrasScreen(),
+    ExpensesScreen(),
     SettingsScreen(),
   ];
 
@@ -413,6 +431,10 @@ class _AdminLayoutState extends State<AdminLayout> {
           },
         ),
         actions: [
+          // ── Last-sync indicator + manual sync ───────────────
+          _SyncStatusButton(
+            onSynced: () => setState(() {}),
+          ),
           Consumer<AdminThemeProvider>(
             builder: (context, themeProvider, _) {
               return IconButton(
@@ -430,20 +452,14 @@ class _AdminLayoutState extends State<AdminLayout> {
             onPressed: () async {
               final navigator = Navigator.of(context);
               final authProvider = context.read<AuthProvider>();
-              SyncService.stop();
-              BackgroundSyncService.stop();
+              SyncScheduler.stop();
               await LocalAuthService.logout();
               await authProvider.logout();
-              final prefs = await SharedPreferences.getInstance();
-              final restaurantName = prefs.getString(StorageKeys.restaurantName) ?? '';
-              final branchName     = prefs.getString(StorageKeys.branchName)     ?? '';
               navigator.pushAndRemoveUntil(
                 MaterialPageRoute(
-                  builder: (_) => PinLoginScreen(
-                    restaurantName:    restaurantName,
-                    branchName:        branchName,
-                    adminDestination:  const AdminLayout(),
-                    cashierDestination: const PosLayout(),
+                  builder: (_) => const LocalLoginScreen(
+                    adminDestination:   AdminLayout(),
+                    cashierDestination: PosLayout(),
                   ),
                 ),
                 (_) => false,
@@ -489,6 +505,112 @@ class _AdminLayoutState extends State<AdminLayout> {
   }
 }
 
+// ─── Sync status button ───────────────────────────────────────────────────────
+
+class _SyncStatusButton extends StatefulWidget {
+  final VoidCallback onSynced;
+  const _SyncStatusButton({required this.onSynced});
+
+  @override
+  State<_SyncStatusButton> createState() => _SyncStatusButtonState();
+}
+
+class _SyncStatusButtonState extends State<_SyncStatusButton> {
+  DateTime? _lastSync;
+  bool _isSyncing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLastSync();
+  }
+
+  Future<void> _loadLastSync() async {
+    final dt = await LocalDatabase.getLastSync('products');
+    if (mounted) setState(() => _lastSync = dt);
+  }
+
+  Future<void> _triggerSync() async {
+    if (_isSyncing) return;
+    setState(() => _isSyncing = true);
+    try {
+      await BackgroundSyncService.trySync();
+      await _loadLastSync();
+      widget.onSynced();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تمت المزامنة'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('فشلت المزامنة: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
+    }
+  }
+
+  String _fmtSync(DateTime dt) {
+    final d = '${dt.day.toString().padLeft(2,'0')}/${dt.month.toString().padLeft(2,'0')}';
+    final t = '${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}';
+    return '$d $t';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: _lastSync != null
+          ? 'آخر مزامنة: ${_fmtSync(_lastSync!)}\nاضغط للمزامنة الآن'
+          : 'لم تتم المزامنة بعد — اضغط للمزامنة',
+      child: InkWell(
+        onTap: _triggerSync,
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _isSyncing
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      Icons.sync,
+                      size: 16,
+                      color: _lastSync != null
+                          ? Colors.green.shade400
+                          : Colors.orange,
+                    ),
+              const SizedBox(width: 4),
+              Text(
+                _lastSync != null
+                    ? _fmtSync(_lastSync!)
+                    : 'غير محدّث',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: _lastSync != null
+                      ? Colors.grey.shade400
+                      : Colors.orange,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Nav item ─────────────────────────────────────────────────────────────────
+
 class _NavItem {
   final IconData icon;
   final String label;
@@ -509,6 +631,9 @@ class _PosLayoutState extends State<PosLayout> {
   bool _printerChecked = false;
   Timer? _timeSettingsTimer;
   Timer? _connectivityTimer;
+  int _unpaidDeliveryCount = 0;
+  int _lastOrdersVersion = -1;
+  VoidCallback? _posListener;
 
   @override
   void initState() {
@@ -520,6 +645,9 @@ class _PosLayoutState extends State<PosLayout> {
   void dispose() {
     _timeSettingsTimer?.cancel();
     _connectivityTimer?.cancel();
+    if (_posListener != null) {
+      try { context.read<PosProvider>().removeListener(_posListener!); } catch (_) {}
+    }
     super.dispose();
   }
 
@@ -532,30 +660,38 @@ class _PosLayoutState extends State<PosLayout> {
     final rid = auth.currentUser?.restaurantId ?? LocalAuthService.currentRestaurantId ?? '';
     await pos.init(products, orders, restaurantId: rid.isNotEmpty ? rid : null);
     await pos.loadWebOrdersStatus();
+    final branchId = auth.currentUser?.branchId ?? '';
+    await pos.checkActiveShift(branchId);
     _startConnectivityWatcher();
     if (rid.isNotEmpty) pos.connectSocket(rid);
     _checkPrinterStatus();
     _schedulePrinterCheck();
     _loadLogoIntoSettings();
+    _loadUnpaidDeliveryCount();
+    _setupDeliveryBadgeListener();
 
-    // Reload time settings when admin saves them on another machine.
+    // Reload time settings when admin broadcasts a change (web orders server only)
     SocketService.on('settings:time_updated', (_) => _reloadTimeSettings());
 
-    // Periodic fallback — refresh time settings every 5 minutes.
-    _timeSettingsTimer = Timer.periodic(
-      const Duration(minutes: 5),
-      (_) => _reloadTimeSettings(),
+    // NOTE: catalog sync from server is intentionally disabled.
+    // Local SQLite is the source of truth — pulling from server would restore
+    // deleted categories/products and overwrite local edits.
+
+    // Start the 30s buffer-sync loop (pushes orders/shifts to server buffer).
+    SyncScheduler.configure(
+      context.read<RestaurantApiService>(),
+      branchId: branchId,
     );
+    SyncScheduler.start();
   }
 
-  /// Fetches the latest time settings from the server and applies them locally.
+  /// Loads time settings from local SQLite and applies them.
   Future<void> _reloadTimeSettings() async {
     if (!mounted) return;
     try {
-      final api = context.read<RestaurantApiService>();
-      final timeData = await api.getTimeSettings();
-      if (timeData != null && mounted) {
-        await context.read<TimeSettingsProvider>().applyFromJson(timeData);
+      final timeJson = await _loadLocalTimeSettingsFromSqlite();
+      if (timeJson != null && mounted) {
+        await context.read<TimeSettingsProvider>().applyFromJson(timeJson);
         await TimeHelper.reload();
       }
     } catch (_) {}
@@ -564,14 +700,20 @@ class _PosLayoutState extends State<PosLayout> {
   Future<void> _loadLogoIntoSettings() async {
     if (!mounted) return;
     try {
-      final api = context.read<RestaurantApiService>();
-      final settings = await api.getRestaurantSettings();
+      final profile = await LocalDatabase.getRestaurantProfile();
       if (!mounted) return;
       final sp = context.read<SettingsProvider>();
-      if (settings.logoUrl != null) {
-        sp.updateSettings(logoUrl: settings.logoUrl);
+      final logo = profile?['logo_base64'] as String?;
+      if (logo != null && logo.isNotEmpty) {
+        sp.updateSettings(logoUrl: logo);
       } else {
         sp.clearLogo();
+      }
+      final nameAr = profile?['name_ar'] as String?;
+      final nameEn = profile?['name_en'] as String?;
+      final phones = profile?['phone_numbers'] as String?;
+      if (nameAr != null) {
+        sp.updateSettings(nameAr: nameAr, nameEn: nameEn, phoneNumbers: phones);
       }
     } catch (_) {}
   }
@@ -589,6 +731,237 @@ class _PosLayoutState extends State<PosLayout> {
     if (!mounted) return;
     context.read<PosProvider>().updateServerReachable(online);
   }
+
+  Future<void> _loadUnpaidDeliveryCount() async {
+    if (!mounted) return;
+    final auth = context.read<AuthProvider>();
+    final branchId = auth.currentUser?.branchId ?? '';
+    if (branchId.isEmpty) return;
+    final count = await DriversShiftService.getUnpaidDeliveryCount(branchId);
+    if (mounted) setState(() => _unpaidDeliveryCount = count);
+  }
+
+  void _setupDeliveryBadgeListener() {
+    if (!mounted) return;
+    final pos = context.read<PosProvider>();
+    _posListener = () {
+      if (pos.localOrdersVersion != _lastOrdersVersion && mounted) {
+        _lastOrdersVersion = pos.localOrdersVersion;
+        _loadUnpaidDeliveryCount();
+      }
+    };
+    pos.addListener(_posListener!);
+  }
+
+  Future<void> _showDriversDialog() async {
+    if (!mounted) return;
+    final auth = context.read<AuthProvider>();
+    final branchId = auth.currentUser?.branchId ?? '';
+    final drivers = await DriversShiftService.getDriversInShift(branchId);
+    if (!mounted) return;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480, maxHeight: 600),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade700,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                ),
+                child: Row(
+                  children: [
+                    const SizedBox(width: 4),
+                    const Icon(Icons.delivery_dining, color: Colors.white),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'السائقين — الشيفت الحالي',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        textAlign: TextAlign.right,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              // Content
+              if (drivers.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Text(
+                    'لا يوجد طلبات توصيل في هذا الشيفت',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.all(8),
+                    itemCount: drivers.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, i) => _DriverTile(
+                      driver: drivers[i],
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _showDriverOrders(drivers[i]);
+                      },
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showDriverOrders(DriverShiftSummary driver) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480, maxHeight: 600),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade700,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back, color: Colors.white),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _showDriversDialog();
+                      },
+                    ),
+                    Expanded(
+                      child: Text(
+                        driver.driverName,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        textAlign: TextAlign.right,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ),
+              ),
+              // Summary bar
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                color: Colors.grey.shade100,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _SummaryChip(
+                      label: 'الإجمالي',
+                      value: '${driver.totalOrders} طلب',
+                      color: Colors.blue,
+                    ),
+                    _SummaryChip(
+                      label: 'محصّل',
+                      value: '${driver.paidRevenue.toInt()} ج.م',
+                      color: Colors.green,
+                    ),
+                    _SummaryChip(
+                      label: 'غير محصّل',
+                      value: '${driver.unpaidRevenue.toInt()} ج.م',
+                      color: Colors.red,
+                    ),
+                  ],
+                ),
+              ),
+              // Orders list
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.all(8),
+                  itemCount: driver.orders.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, i) {
+                    final order = driver.orders[i];
+                    return ListTile(
+                      dense: true,
+                      title: Text(
+                        '${order.orderNumber}  —  ${order.customerName}',
+                        textAlign: TextAlign.right,
+                      ),
+                      subtitle: Text(
+                        _fmtTime(order.createdAt),
+                        textAlign: TextAlign.right,
+                      ),
+                      trailing: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: order.isPaid
+                              ? Colors.green.shade100
+                              : Colors.red.shade100,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '${order.total.toInt()} ج.م\n'
+                          '${order.isPaid ? "محصّل" : "غير محصّل"}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: order.isPaid
+                                ? Colors.green.shade800
+                                : Colors.red.shade800,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _fmtTime(DateTime dt) {
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  Widget _verticalDivider() => Container(
+    width: 1,
+    height: 20,
+    margin: const EdgeInsets.symmetric(horizontal: 6),
+    color: Colors.white24,
+  );
 
   Future<void> _checkPrinterStatus() async {
     try {
@@ -629,19 +1002,43 @@ class _PosLayoutState extends State<PosLayout> {
         final showWeb = pos.showWebOrdersPanel;
         return Scaffold(
           appBar: _buildAppBar(context, pos, conn),
-          body: Row(
+          body: Column(
             children: [
-              if (showWeb)
-                const Expanded(flex: 3, child: WebOrdersPanel()),
+              if (!pos.hasActiveShift)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                  color: Colors.orange.shade100,
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.warning_amber, color: Colors.orange),
+                      SizedBox(width: 8),
+                      Text(
+                        'لا يوجد شيفت نشط — ابدأ الشيفت لإنشاء طلبات',
+                        style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
               Expanded(
-                flex: showWeb ? 4 : 7,
-                child: MenuPanel(
-                  categories: products.categories,
-                  products: products.products,
-                  isLoading: products.isLoading,
+                child: Row(
+                  children: [
+                    if (showWeb)
+                      const Expanded(flex: 3, child: WebOrdersPanel()),
+                    Expanded(
+                      flex: showWeb ? 4 : 7,
+                      child: MenuPanel(
+                        categories: products.categories,
+                        products: products.products,
+                        isLoading: products.isLoading,
+                      ),
+                    ),
+                    const Expanded(flex: 3, child: CartPanel()),
+                  ],
                 ),
               ),
-              const Expanded(flex: 3, child: CartPanel()),
             ],
           ),
         );
@@ -687,18 +1084,44 @@ class _PosLayoutState extends State<PosLayout> {
               Text(cashierName,
                   style: const TextStyle(
                       fontSize: 13, fontWeight: FontWeight.bold)),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(
-                  color: Colors.orange.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Text('كاشير',
-                    style:
-                        TextStyle(fontSize: 10, color: Colors.orange)),
-              ),
             ],
+          ),
+          const SizedBox(width: 4),
+          const ShiftButton(),
+          const SizedBox(width: 4),
+
+          // Web orders toggle — compact, next to shift button
+          Tooltip(
+            message: !pos.hasActiveShift
+                ? 'ابدأ الشيفت أولاً لتفعيل استقبال الويب'
+                : !pos.isServerReachable
+                    ? 'السيرفر غير متصل'
+                    : (pos.isAcceptingWebOrders
+                        ? 'طلبات الويب: مفعلة'
+                        : 'طلبات الويب: متوقفة'),
+            child: Transform.scale(
+              scale: 0.75,
+              child: Switch(
+                value: pos.isServerReachable && pos.isAcceptingWebOrders && pos.hasActiveShift,
+                onChanged: (pos.isToggling || !pos.isServerReachable || !pos.hasActiveShift)
+                    ? null
+                    : (v) => pos.toggleWebOrders(v),
+                activeColor: Colors.green,
+                inactiveThumbColor: Colors.red,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+
+          // Connection status — compact, next to web toggle
+          Tooltip(
+            message: conn.isConnected ? 'متصل بالسيرفر' : 'غير متصل بالسيرفر',
+            child: Icon(
+              Icons.sensors,
+              size: 22,
+              color: conn.isConnected ? Colors.green : Colors.red,
+            ),
           ),
 
           // ── Center: logo or restaurant name ────────────────
@@ -709,64 +1132,16 @@ class _PosLayoutState extends State<PosLayout> {
           ),
 
           // ── Right: actions ──────────────────────────────────
-          // Connection status
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                conn.isConnected ? Icons.wifi : Icons.wifi_off,
-                size: 16,
-                color: conn.isConnected ? Colors.green : Colors.red,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                conn.isConnected ? 'متصل' : 'غير متصل',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: conn.isConnected ? Colors.green : Colors.red,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(width: 8),
 
-          // Web orders toggle
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                !pos.isServerReachable
-                    ? 'السيرفر غير متصل'
-                    : (pos.isAcceptingWebOrders ? 'مفعلة' : 'متوقفة'),
-                style: TextStyle(
-                  fontSize: 11,
-                  color: !pos.isServerReachable
-                      ? Colors.grey
-                      : (pos.isAcceptingWebOrders ? Colors.green : Colors.red),
-                ),
-              ),
-              Switch(
-                value: pos.isServerReachable && pos.isAcceptingWebOrders,
-                onChanged: (pos.isToggling || !pos.isServerReachable)
-                    ? null
-                    : (v) => pos.toggleWebOrders(v),
-                activeColor: Colors.green,
-                inactiveThumbColor: Colors.red,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-            ],
-          ),
-          const SizedBox(width: 4),
-
-          // All orders
+          // Action icons
           Stack(
             clipBehavior: Clip.none,
             children: [
               IconButton(
                 icon: const Icon(Icons.receipt_long),
+                iconSize: 20,
                 tooltip: 'كل الطلبات',
-                onPressed: () =>
-                    _openDialog(const AllOrdersScreen()),
+                onPressed: () => _openDialog(const AllOrdersScreen()),
               ),
               if (pos.webOrdersBadge > 0)
                 Positioned(
@@ -776,16 +1151,14 @@ class _PosLayoutState extends State<PosLayout> {
                 ),
             ],
           ),
-
-          // Unpaid orders
           Stack(
             clipBehavior: Clip.none,
             children: [
               IconButton(
                 icon: const Icon(Icons.payments_outlined),
+                iconSize: 20,
                 tooltip: 'غير مدفوع',
-                onPressed: () =>
-                    _openDialog(const UnpaidOrdersScreen()),
+                onPressed: () => _openDialog(const UnpaidOrdersScreen()),
               ),
               if (pos.unpaidOrdersBadge > 0)
                 Positioned(
@@ -795,66 +1168,75 @@ class _PosLayoutState extends State<PosLayout> {
                 ),
             ],
           ),
-
-          // Printer health indicator
-          if (_printerChecked)
-            Padding(
-              padding: const EdgeInsets.only(left: 2),
-              child: Tooltip(
-                message: _printerOk ? 'الطابعة جاهزة' : 'الطابعة غير متصلة',
-                child: Icon(
-                  _printerOk ? Icons.print : Icons.print_disabled,
-                  size: 16,
-                  color: _printerOk ? Colors.green : Colors.red,
-                ),
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.delivery_dining),
+                iconSize: 20,
+                tooltip: 'السائقين',
+                onPressed: () => _showDriversDialog(),
               ),
-            )
-          else
-            const SizedBox(
-              width: 16, height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          const SizedBox(width: 4),
-
-          // Printer settings
-          IconButton(
-            icon: const Icon(Icons.print_outlined),
-            tooltip: 'إعدادات الطابعة',
-            onPressed: () => showDialog(
-              context: context,
-              builder: (_) => const PrinterSettingsDialog(),
+              if (_unpaidDeliveryCount > 0)
+                Positioned(
+                  right: 4,
+                  top: 4,
+                  child: _Badge(_unpaidDeliveryCount),
+                ),
+            ],
+          ),
+          Tooltip(
+            message: !_printerChecked
+                ? 'جاري فحص الطابعة...'
+                : (_printerOk ? 'الطابعة جاهزة — اضغط للإعدادات' : 'الطابعة غير متصلة — اضغط للإعدادات'),
+            child: IconButton(
+              iconSize: 20,
+              onPressed: () => showDialog(
+                context: context,
+                builder: (_) => const PrinterSettingsDialog(),
+              ),
+              icon: !_printerChecked
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      _printerOk ? Icons.print : Icons.print_disabled,
+                      size: 20,
+                      color: _printerOk ? Colors.green : Colors.red,
+                    ),
             ),
           ),
+          _verticalDivider(),
 
           // Theme toggle
           IconButton(
-            icon: Icon(
-                theme.isDarkMode ? Icons.light_mode : Icons.dark_mode),
+            icon: Icon(theme.isDarkMode ? Icons.light_mode : Icons.dark_mode),
+            iconSize: 20,
             tooltip: 'تبديل الثيم',
             onPressed: () => theme.toggleTheme(),
           ),
+          _verticalDivider(),
 
           // Logout
           IconButton(
             icon: const Icon(Icons.logout),
+            iconSize: 20,
             tooltip: 'تسجيل الخروج',
             onPressed: () async {
               final navigator = Navigator.of(context);
               final authProvider = context.read<AuthProvider>();
               SyncService.stop();
               BackgroundSyncService.stop();
+              SyncScheduler.stop();
               await LocalAuthService.logout();
               await authProvider.logout();
-              final prefs = await SharedPreferences.getInstance();
-              final restaurantName = prefs.getString(StorageKeys.restaurantName) ?? '';
-              final branchName     = prefs.getString(StorageKeys.branchName)     ?? '';
               navigator.pushAndRemoveUntil(
                 MaterialPageRoute(
-                  builder: (_) => PinLoginScreen(
-                    restaurantName:    restaurantName,
-                    branchName:        branchName,
-                    adminDestination:  const AdminLayout(),
-                    cashierDestination: const PosLayout(),
+                  builder: (_) => const LocalLoginScreen(
+                    adminDestination:   AdminLayout(),
+                    cashierDestination: PosLayout(),
                   ),
                 ),
                 (_) => false,
@@ -912,6 +1294,92 @@ class _Badge extends StatelessWidget {
         style:
             const TextStyle(color: Colors.white, fontSize: 9),
       ),
+    );
+  }
+}
+
+class _DriverTile extends StatelessWidget {
+  final DriverShiftSummary driver;
+  final VoidCallback onTap;
+
+  const _DriverTile({required this.driver, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      onTap: onTap,
+      leading: CircleAvatar(
+        backgroundColor: driver.unpaidCount > 0
+            ? Colors.red.shade100
+            : Colors.green.shade100,
+        child: Text(
+          driver.driverName.isNotEmpty ? driver.driverName[0] : '?',
+          style: TextStyle(
+            color: driver.unpaidCount > 0 ? Colors.red : Colors.green,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      title: Text(
+        driver.driverName,
+        textAlign: TextAlign.right,
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+      subtitle: Text(
+        '${driver.totalOrders} طلب  •  '
+        '${driver.paidCount} محصّل  •  '
+        '${driver.unpaidCount} غير محصّل',
+        textAlign: TextAlign.right,
+        style: const TextStyle(fontSize: 12),
+      ),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            '${driver.totalRevenue.toInt()} ج.م',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          if (driver.unpaidCount > 0)
+            Text(
+              '${driver.unpaidRevenue.toInt()} غير محصّل',
+              style: const TextStyle(fontSize: 11, color: Colors.red),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SummaryChip extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+
+  const _SummaryChip({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: color,
+            fontSize: 14,
+          ),
+        ),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11, color: Colors.grey),
+        ),
+      ],
     );
   }
 }
