@@ -189,10 +189,10 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
     // The query excludes deleted, COMPLETED, CANCELLED, and REJECTED orders, so
     // marking-paid locally removes the order from view on the very next poll.
     try {
-      // BranchProvider is the primary source; fall back to the JWT restaurantId
-      // (which equals branchId for cashiers) in case BranchProvider hasn't been
-      // initialized yet on this particular session startup.
+      // BranchProvider is the primary source (matches migrated restaurant_id).
+      // Fall back through auth fields for the initial startup window.
       final branchId = context.read<BranchProvider>().currentBranchId
+          ?? context.read<AuthProvider>().currentUser?.branchId
           ?? context.read<AuthProvider>().currentUser?.restaurantId
           ?? LocalAuthService.currentUser?.restaurantId
           ?? '';

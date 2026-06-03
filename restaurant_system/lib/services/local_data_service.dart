@@ -125,14 +125,41 @@ class LocalDataService {
   static Future<List<Map<String, dynamic>>> getDrivers() async =>
       OfflineDatabaseService.getAllDrivers(await _rid());
 
+  /// Saves or updates a driver. When the data has no `id`, checks for an
+  /// existing driver with the same phone number to prevent duplicates.
   static Future<String> saveDriver(Map<String, dynamic> data) async {
     final rid = await _rid();
-    final id = (data['id'] as String?)?.isNotEmpty == true
-        ? data['id'] as String
-        : _uuid.v4();
+    final phone = (data['phone'] as String?)?.trim() ?? '';
+
+    // If no explicit ID, try to find existing driver by phone to reuse
+    String id;
+    if ((data['id'] as String?)?.isNotEmpty == true) {
+      id = data['id'] as String;
+    } else if (phone.isNotEmpty) {
+      final existing = await _findDriverByPhone(rid, phone);
+      id = existing ?? _uuid.v4();
+    } else {
+      id = _uuid.v4();
+    }
+
     await OfflineDatabaseService.saveDriver({...data, 'id': id}, rid);
-    debugPrint('LocalDataService: saved driver $id');
+    debugPrint('LocalDataService: saved driver $id (phone=$phone)');
     return id;
+  }
+
+  /// Finds an existing active driver by phone number. Returns the driver id
+  /// or null if not found.
+  static Future<String?> _findDriverByPhone(String restaurantId, String phone) async {
+    if (phone.isEmpty) return null;
+    try {
+      final db = await OfflineDatabaseService.database;
+      final rows = await db.query('driver',
+          where: 'restaurant_id = ? AND phone = ?',
+          whereArgs: [restaurantId, phone],
+          limit: 1);
+      if (rows.isNotEmpty) return rows.first['id'] as String?;
+    } catch (_) {}
+    return null;
   }
 
   static Future<void> deleteDriver(String id) =>

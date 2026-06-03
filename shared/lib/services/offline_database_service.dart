@@ -976,7 +976,7 @@ class OfflineDatabaseService {
     final db = await database;
     final result = await db.query(
       '"order"',
-      columns: ['customer_id', 'customer_name', 'customer_phone'],
+      columns: ['customer_id', 'customer_name', 'customer_phone', 'delivery_address'],
       where: 'customer_phone = ? AND customer_name IS NOT NULL',
       whereArgs: [phone],
       orderBy: 'created_at DESC',

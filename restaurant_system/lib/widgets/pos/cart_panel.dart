@@ -10,6 +10,7 @@ import 'package:restaurant_system/providers/pos_provider.dart';
 import 'package:restaurant_system/services/branch_sync_service.dart';
 import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/print_service.dart';
+import 'package:restaurant_system/services/shift_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/local_auth_service.dart';
 import 'package:restaurant_system/services/sync_service.dart';
@@ -84,12 +85,13 @@ class _CartPanelState extends State<CartPanel> {
     }
 
     // 2. Fallback: extract customer info from locally-cached order history
-    //    Only runs when the customer isn't in the customer table at all.
-    if (localCustomer == null) {
-      try {
-        final orderRow =
-            await OfflineDatabaseService.getCustomerFromOrders(restaurantId, phone);
-        if (orderRow != null &&
+    //    Runs when customer isn't in the customer table, OR when found but
+    //    has no addresses (creates a synthetic address from delivery_address).
+    try {
+      final orderRow =
+          await OfflineDatabaseService.getCustomerFromOrders(restaurantId, phone);
+      if (orderRow != null) {
+        if (localCustomer == null &&
             (orderRow['customer_name'] as String?)?.isNotEmpty == true) {
           final customerId = orderRow['customer_id'] as String? ?? '';
           final addresses = await loadLocalAddresses(customerId);
@@ -102,8 +104,30 @@ class _CartPanelState extends State<CartPanel> {
           if (addresses.isNotEmpty) return base;
           localCustomer = base;
         }
-      } catch (_) {}
-    }
+        // If we have a local customer but no addresses, try to synthesize one
+        // from the most recent delivery order's delivery_address field.
+        if (localCustomer != null && localCustomer!.allAddresses.isEmpty) {
+          final deliveryAddr = orderRow['delivery_address'] as String? ?? '';
+          if (deliveryAddr.isNotEmpty) {
+            localCustomer = Customer(
+              id: localCustomer!.id,
+              phone: localCustomer!.phone,
+              name: localCustomer!.name,
+              totalOrders: localCustomer!.totalOrders,
+              totalSpent: localCustomer!.totalSpent,
+              addresses: [
+                CustomerAddress(
+                  id: 'synth_${localCustomer!.id}',
+                  customerId: localCustomer!.id,
+                  address: deliveryAddr,
+                  isDefault: true,
+                ),
+              ],
+            );
+          }
+        }
+      }
+    } catch (_) {}
 
     // 3. API (online) — fetches full customer with addresses and caches them.
     //    Runs both when no local record exists AND when a local record was found
@@ -140,7 +164,33 @@ class _CartPanelState extends State<CartPanel> {
     }
   }
 
+  void _showNoShiftWarning() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('لا يوجد شيفت نشط', textAlign: TextAlign.right),
+          content: const Text(
+            'يجب بدء الشيفت أولاً قبل إنشاء أي طلب.\nاضغط على "شيفت" في الأعلى.',
+            textAlign: TextAlign.right,
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('حسناً'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _confirmOrder(Map<String, dynamic> payload) async {
+    if (!context.read<PosProvider>().hasActiveShift) {
+      _showNoShiftWarning();
+      return;
+    }
     if (_isSubmitting) return;
     setState(() => _isSubmitting = true);
 
@@ -169,8 +219,11 @@ class _CartPanelState extends State<CartPanel> {
       final String localStatus = localIsPaid ? 'COMPLETED' : 'ACCEPTED';
 
       // ── رقم الطلب المحلي: يُنشأ فوراً حتى بدون اتصال ────────
+      final activeShift = await ShiftService.getActiveShift(
+          restaurantId.isNotEmpty ? restaurantId : 'default');
+      final activeShiftId = activeShift?['id'] as String?;
       final localOrderNumber =
-          await LocalDatabase.getNextLocalOrderNumber(restaurantId.isNotEmpty ? restaurantId : 'default');
+          await ShiftService.getNextOrderNumber(restaurantId.isNotEmpty ? restaurantId : 'default');
 
       // Stable UUID used as both the local DB primary key and as offlineId sent
       // to the server. SyncService._mergeOrders matches by offlineId first, so
@@ -187,6 +240,7 @@ class _CartPanelState extends State<CartPanel> {
         'simpleOrderNumber': localOrderNumber,
         if (restaurantId.isNotEmpty) 'restaurantId': restaurantId,
         if (restaurantId.isNotEmpty) 'branchId': restaurantId,
+        if (activeShiftId != null) 'shiftId': activeShiftId,
       };
 
       // ── الخطوة 1: حفظ محلي فوري (أقل من 100ms) ───────────────

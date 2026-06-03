@@ -268,6 +268,42 @@ class LocalDatabase {
     await migrateShiftNames();
     // Backfill shift_id for orders created before this column was introduced.
     await _migrateOrderShiftIds();
+    // Remove duplicate drivers (same phone + restaurant_id)
+    await _deduplicateDrivers();
+  }
+
+  /// Removes duplicate driver rows that share the same phone+restaurant_id.
+  /// Keeps the oldest row (lowest rowid) and deletes newer duplicates.
+  static Future<void> _deduplicateDrivers() async {
+    try {
+      final odb = await OfflineDatabaseService.database;
+      final duplicates = await odb.rawQuery('''
+        SELECT phone, restaurant_id, COUNT(*) AS cnt
+        FROM driver
+        WHERE phone IS NOT NULL AND phone != ''
+        GROUP BY phone, restaurant_id
+        HAVING cnt > 1
+      ''');
+      if (duplicates.isEmpty) return;
+
+      for (final dup in duplicates) {
+        final phone = dup['phone'] as String;
+        final rid   = dup['restaurant_id'] as String;
+        final all = await odb.query('driver',
+            where: 'phone = ? AND restaurant_id = ?',
+            whereArgs: [phone, rid],
+            orderBy: 'rowid ASC');
+        if (all.length <= 1) continue;
+        final keepId = all.first['id'] as String;
+        for (int i = 1; i < all.length; i++) {
+          final deleteId = all[i]['id'] as String;
+          await odb.delete('driver', where: 'id = ?', whereArgs: [deleteId]);
+        }
+        debugPrint('LocalDatabase: dedup driver phone=$phone kept=$keepId removed=${all.length - 1}');
+      }
+    } catch (e) {
+      debugPrint('LocalDatabase._deduplicateDrivers error: $e');
+    }
   }
 
   // ─── Unified branch-ID migration ──────────────────────────
