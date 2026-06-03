@@ -106,7 +106,7 @@ class _CartPanelState extends State<CartPanel> {
         }
         // If we have a local customer but no addresses, try to synthesize one
         // from the most recent delivery order's delivery_address field.
-        if (localCustomer != null && localCustomer!.allAddresses.isEmpty) {
+        if (localCustomer != null && localCustomer!.addresses.isEmpty) {
           final deliveryAddr = orderRow['delivery_address'] as String? ?? '';
           if (deliveryAddr.isNotEmpty) {
             localCustomer = Customer(
