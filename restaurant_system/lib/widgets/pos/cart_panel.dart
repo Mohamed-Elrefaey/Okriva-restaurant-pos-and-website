@@ -7,6 +7,7 @@ import 'package:quickserve_shared/providers/cart_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/widgets/cart/unified_cart.dart';
 import 'package:restaurant_system/providers/pos_provider.dart';
+import 'package:restaurant_system/providers/branch_provider.dart';
 import 'package:restaurant_system/services/branch_sync_service.dart';
 import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/print_service.dart';
@@ -202,8 +203,14 @@ class _CartPanelState extends State<CartPanel> {
       // Fall back to LocalAuthService when offline (AuthProvider.currentUser is null)
       final offlineUser   = LocalAuthService.currentUser;
       final userId        = auth.currentUser?.id         ?? offlineUser?.id         ?? '';
-      final restaurantId  = auth.currentUser?.restaurantId ?? offlineUser?.restaurantId ?? '';
       final cashierName   = auth.currentUser?.name       ?? offlineUser?.name;
+      // Use BranchProvider as the canonical branchId source — matches what the
+      // all_orders_screen and admin orders screen query by. Falls back to auth
+      // user fields only if BranchProvider isn't seeded yet.
+      final restaurantId  = context.read<BranchProvider>().currentBranchId
+          ?? auth.currentUser?.branchId
+          ?? auth.currentUser?.restaurantId
+          ?? offlineUser?.restaurantId ?? '';
 
       // التقاط بيانات العميل قبل مسح السلة
       final customerPhone = cart.customerPhone;
@@ -423,28 +430,15 @@ class _CartPanelState extends State<CartPanel> {
           });
         }
       } else {
-        // السيرفر رفض الطلب — سيعيد المحاولة SyncService
-        debugPrint('⚠️ السيرفر رفض الطلب — محفوظ محلياً للمزامنة لاحقاً');
-        _showOfflineSnackbar();
+        // السيرفر رفض الطلب — الطلب محفوظ محلياً بالفعل
+        debugPrint('⚠️ السيرفر رفض الطلب — محفوظ محلياً');
       }
     } catch (_) {
-      // خطأ شبكة — الطلب محفوظ محلياً وسيتم مزامنته تلقائياً
+      // خطأ شبكة — الطلب محفوظ محلياً بالفعل
       debugPrint('⚠️ لا اتصال — الطلب محفوظ محلياً');
-      _showOfflineSnackbar();
       // تشغيل دورة مزامنة فورية عند عودة الاتصال
       SyncService.trySync().catchError((_) => false);
     }
-  }
-
-  void _showOfflineSnackbar() {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('تم حفظ الطلب محلياً — سيتم المزامنة عند عودة الاتصال'),
-        backgroundColor: Colors.orange,
-        duration: Duration(seconds: 3),
-      ),
-    );
   }
 
 
