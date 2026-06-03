@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'catalog/catalog_server_sync.dart';
 
 /// خدمة المزامنة الخلفية — تجلب الطلبات الويب وتحديثات الكتالوج كل 5 دقائق.
 /// إرسال التغييرات المحلية للسيرفر يتولاه [SyncService] (كل 10 ثوانٍ).
@@ -62,8 +63,11 @@ class BackgroundSyncService {
 
     _isSyncing = true;
     try {
+      // Web orders: server → POS relay (allowed).
       await _fetchNewWebOrders();
-      await _syncCatalogUpdates();
+      // Catalog: push local → server (for web customer).
+      // Never pull from server — local SQLite is the source of truth.
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
       return true;
     } catch (e) {
       debugPrint('BackgroundSyncService: خطأ $e');
