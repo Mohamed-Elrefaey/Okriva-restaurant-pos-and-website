@@ -104,7 +104,10 @@ class SyncService {
     try {
       await _processSyncQueue();
       await _retryPaidOrders(); // markOrderPaid for locally-paid orders whose push already succeeded
-      await _pullServerChanges();
+      // NOTE: _pullServerChanges is intentionally disabled.
+      // Local SQLite is the source of truth for all catalog data.
+      // Pulling from server would overwrite locally-edited/deleted data.
+      // CatalogServerSync handles the reverse direction (local→server push).
       _consecutiveFailures = 0;
       return true;
     } catch (e) {
