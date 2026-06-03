@@ -16,30 +16,41 @@ class GlobalExtrasProvider extends ChangeNotifier {
   String? get error => _error;
 
   Future<void> loadExtras(String branchId) async {
-    // Load from local SQLite first so the list appears immediately, even offline.
+    // Resolve restaurant ID: slug-based first, then first-row fallback.
+    // Both paths must match what LocalDataService._rid() returns so that
+    // newly-saved extras are always visible immediately after add/import.
     List<Map<String, dynamic>> rows = [];
     try {
+      String? restaurantId;
+
       final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
-      if (slug != null) {
+      if (slug != null && slug.isNotEmpty) {
         final restaurant = await OfflineDatabaseService.getRestaurant(slug);
-        final restaurantId = restaurant?['id'] as String?;
-        if (restaurantId != null) {
-          rows = await OfflineDatabaseService.getAllGlobalExtras(restaurantId);
-        }
+        restaurantId = restaurant?['id'] as String?;
+      }
+
+      // Fallback: use first restaurant row (matches LocalDatabase.resolveRestaurantId)
+      if (restaurantId == null || restaurantId.isEmpty) {
+        final db = await OfflineDatabaseService.database;
+        final first = await db.query('restaurant', limit: 1);
+        if (first.isNotEmpty) restaurantId = first.first['id'] as String?;
+      }
+
+      if (restaurantId != null && restaurantId.isNotEmpty) {
+        rows = await OfflineDatabaseService.getAllGlobalExtras(restaurantId);
       }
     } catch (_) {}
 
-    if (rows.isNotEmpty) {
-      _extras = rows.map((r) => GlobalExtra(
-        id: r['id'] as String? ?? '',
-        name: r['name'] as String? ?? '',
-        nameAr: r['name_ar'] as String? ?? r['name'] as String? ?? '',
-        price: (r['price'] as num?)?.toDouble() ?? 0,
-        isActive: (r['is_active'] as int?) == 1,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      )).toList();
-    }
+    // Always update _extras (even when empty) so stale data is never shown.
+    _extras = rows.map((r) => GlobalExtra(
+      id:        r['id']     as String? ?? '',
+      name:      r['name']   as String? ?? '',
+      nameAr:    r['name_ar'] as String? ?? r['name'] as String? ?? '',
+      price:     (r['price'] as num?)?.toDouble() ?? 0,
+      isActive:  (r['is_active'] as int?) == 1,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    )).toList();
     _isLoading = false;
     notifyListeners();
   }

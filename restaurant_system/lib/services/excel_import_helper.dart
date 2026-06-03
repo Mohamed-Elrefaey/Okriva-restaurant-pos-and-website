@@ -65,14 +65,23 @@ bool? excelCellBool(List<Data?> row, int? colIdx) {
 
 /// Converts any CellValue subtype to a plain string.
 ///
-/// In excel ^4.0.6, TextCellValue.value is an excel-internal TextSpan
-/// (rich-text wrapper), not a plain Dart String. Calling .toString() on it
-/// returns the plain-text content, which is what we need for import.
+/// In excel ^4.0.6, TextCellValue.value is an excel-internal TextSpan whose
+/// default toString() returns "Instance of 'TextSpan'", not the actual text.
+/// We extract the text via dynamic dispatch on the TextSpan's `.text` field.
 String _cellValueToString(CellValue v) {
   if (v is DoubleCellValue) return v.value.toString();
   if (v is IntCellValue)    return v.value.toString();
   if (v is BoolCellValue)   return v.value.toString();
-  if (v is TextCellValue)   return v.value.toString(); // TextSpan → plain text
+  if (v is TextCellValue) {
+    // TextSpan (excel's internal class) has a `.text` String? field.
+    // Use dynamic dispatch to avoid compile-time type dependency.
+    try {
+      final text = (v.value as dynamic).text?.toString() ?? '';
+      if (text.isNotEmpty) return text;
+    } catch (_) {}
+    // Fallback: CellValue-level toString (may be overridden in some versions)
+    return v.toString();
+  }
   // FormulaCellValue, DateCellValue, TimeCellValue, etc.
   return v.toString();
 }
