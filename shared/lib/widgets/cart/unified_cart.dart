@@ -883,8 +883,19 @@ class UnifiedCartState extends State<UnifiedCart> {
     if (widget.areas == null || widget.areas!.isEmpty) {
       return const SizedBox.shrink();
     }
+    // When a saved address with a linked area is selected, the area is locked
+    // (cannot be changed) because the address is bound to exactly one area.
+    final selectedAddr = cart.selectedAddress;
+    final areaLocked = selectedAddr != null &&
+        selectedAddr.areaId != null &&
+        selectedAddr.areaId!.isNotEmpty;
+
     return Row(children: [
-      Icon(Icons.map, size: 16, color: Colors.grey[600]),
+      Icon(
+        areaLocked ? Icons.lock : Icons.map,
+        size: 16,
+        color: areaLocked ? Colors.orange[700] : Colors.grey[600],
+      ),
       const SizedBox(width: 8),
       Expanded(
         child: DropdownButtonFormField<String>(
@@ -895,6 +906,12 @@ class UnifiedCartState extends State<UnifiedCart> {
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+            suffixIcon: areaLocked
+                ? Tooltip(
+                    message: 'المنطقة مربوطة بالعنوان المحدد',
+                    child: Icon(Icons.link, size: 14, color: Colors.orange[700]),
+                  )
+                : null,
           ),
           style: const TextStyle(fontSize: 12),
           items: widget.areas!
@@ -903,12 +920,15 @@ class UnifiedCartState extends State<UnifiedCart> {
                   child: Text(
                       '${a.nameAr} (${a.deliveryFee.toStringAsFixed(0)} ج.م)')))
               .toList(),
-          onChanged: (id) {
-            if (id != null) {
-              final area = widget.areas!.firstWhere((a) => a.id == id);
-              cart.setAreaId(id, deliveryFee: area.deliveryFee);
-            }
-          },
+          // Disable when area is locked to a saved address
+          onChanged: areaLocked
+              ? null
+              : (id) {
+                  if (id != null) {
+                    final area = widget.areas!.firstWhere((a) => a.id == id);
+                    cart.setAreaId(id, deliveryFee: area.deliveryFee);
+                  }
+                },
         ),
       ),
     ]);
