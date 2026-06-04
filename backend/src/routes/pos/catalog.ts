@@ -146,14 +146,18 @@ router.post('/products/bulk', requireAuth, async (req: AuthRequest, res) => {
     const { items } = req.body;
     if (!items?.length) return res.json({ count: 0 });
 
-    // Resolve branch IDs to prevent FK errors from stale local branch IDs
-    const validBranches = await prisma.branch.findMany({
-      where: { isActive: true },
+    // Get valid branch IDs for this restaurant
+    const branches = await prisma.branch.findMany({
+      where: { restaurantId: req.restaurantId, isActive: true },
       select: { id: true },
     });
-    const validBranchIds = new Set(validBranches.map(b => b.id));
-    const defaultBranchId = req.branchId!;
+    const validBranchIds = new Set(branches.map(b => b.id));
+    const defaultBranchId = req.branchId || branches[0]?.id;
+    if (!defaultBranchId) {
+      return res.status(400).json({ error: 'No branch found' });
+    }
 
+    const bool = (v: any) => v == true || v == 1;
     const results = await prisma.$transaction(
       items.map((item: any) => {
         const catId = item.category_id || item.categoryId;
@@ -170,7 +174,7 @@ router.post('/products/bulk', requireAuth, async (req: AuthRequest, res) => {
             imageUrl: item.image_url || item.imageUrl || null,
             description: item.description || null,
             sortOrder: item.sort_order ?? item.sortOrder ?? 0,
-            isActive: item.is_active ?? item.isActive ?? true,
+            isActive: bool(item.is_active ?? item.isActive ?? true),
           },
           update: {
             name: item.name || item.name_ar || 'منتج',
@@ -178,7 +182,7 @@ router.post('/products/bulk', requireAuth, async (req: AuthRequest, res) => {
             imageUrl: item.image_url || item.imageUrl || null,
             description: item.description || null,
             sortOrder: item.sort_order ?? item.sortOrder ?? 0,
-            isActive: item.is_active ?? item.isActive ?? true,
+            isActive: bool(item.is_active ?? item.isActive ?? true),
           },
         });
       })
@@ -233,6 +237,7 @@ router.post('/extras/bulk', requireAuth, async (req: AuthRequest, res) => {
     const { items, restaurantId } = req.body;
     if (!items?.length) return res.json({ count: 0 });
     const rid = restaurantId || req.restaurantId!;
+    const bool = (v: any) => v == true || v == 1;
     const results = await prisma.$transaction(
       items.map((item: any) => {
         const sid = item.restaurant_id || item.restaurantId;
@@ -243,12 +248,12 @@ router.post('/extras/bulk', requireAuth, async (req: AuthRequest, res) => {
             restaurantId: sid || rid,
             name: item.name || item.name_ar || 'إضافي',
             price: item.price ?? 0,
-            isActive: item.is_active ?? item.isActive ?? true,
+            isActive: bool(item.is_active ?? item.isActive ?? true),
           },
           update: {
             name: item.name || item.name_ar || 'إضافي',
             price: item.price ?? 0,
-            isActive: item.is_active ?? item.isActive ?? true,
+            isActive: bool(item.is_active ?? item.isActive ?? true),
           },
         });
       })

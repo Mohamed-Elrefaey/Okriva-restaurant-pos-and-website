@@ -56,6 +56,7 @@ router.post('/bulk', requireAuth, async (req: AuthRequest, res) => {
   try {
     const { items } = req.body;
     if (!items?.length) return res.json({ count: 0 });
+    const bool = (v: any) => v == true || v == 1;
     const results = await prisma.$transaction(
       items.map((item: any) => {
         const bId = item.branch_id || item.branchId || req.branchId!;
@@ -66,12 +67,12 @@ router.post('/bulk', requireAuth, async (req: AuthRequest, res) => {
             branchId: bId,
             name: item.name || item.name_ar || 'سائق',
             phone: item.phone || null,
-            isActive: item.is_active ?? item.isActive ?? true,
+            isActive: bool(item.is_active ?? item.isActive ?? true),
           },
           update: {
             name: item.name || item.name_ar || 'سائق',
             phone: item.phone || null,
-            isActive: item.is_active ?? item.isActive ?? true,
+            isActive: bool(item.is_active ?? item.isActive ?? true),
           },
         });
       })

@@ -218,6 +218,13 @@ router.get('/areas/all', async (_req: Request, res: Response) => {
       branchName: a.branch?.name ?? '',
       isMainBranch: a.branch?.isMain ?? false,
       branchAcceptingWebOrders: a.branch?.acceptingWebOrders ?? false,
+      branch: a.branch ? {
+        id: a.branch.id,
+        name: a.branch.name,
+        nameAr: a.branch.name,
+        isMain: a.branch.isMain,
+        acceptingWebOrders: a.branch.acceptingWebOrders,
+      } : null,
     })));
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
