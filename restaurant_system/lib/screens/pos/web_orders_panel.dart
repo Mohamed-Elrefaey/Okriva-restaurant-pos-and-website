@@ -20,7 +20,7 @@ class WebOrdersPanel extends StatefulWidget {
 
 class _WebOrdersPanelState extends State<WebOrdersPanel> {
   List<WebOrder> _webOrders = [];
-  bool _isLoading = true;
+  bool _isLoading = false; // no initial spinner — list shows empty then populates
   Timer? _pollingTimer;
   bool _isMounted = false;
   void Function(Map<String, dynamic>)? _onNewOrderHandler;

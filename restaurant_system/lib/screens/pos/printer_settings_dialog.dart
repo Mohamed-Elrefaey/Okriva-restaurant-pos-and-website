@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:windows_printer/windows_printer.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
@@ -57,34 +59,52 @@ class PrinterSettingsDialog extends StatefulWidget {
 class _PrinterSettingsDialogState extends State<PrinterSettingsDialog> {
   List<Map<String, dynamic>> _printers = [];
   List<String> _windowsPrinters = [];
-  bool _loading = true;
+  bool _loading = false; // no initial spinner — load from cache immediately
+
+  static const _kPrintersKey = 'cached_printers_json';
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadFromCacheThenServer();
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    final api = context.read<RestaurantApiService>();
-    final results = await Future.wait([
-      api.getPrinters(),
-      // Timeout added: getAvailablePrinters() calls Win32 EnumPrinters() which
-      // can stall the Windows message loop if the spooler is in a bad state.
-      // 6 s gives plenty of time on a healthy system while preventing an infinite hang.
-      WindowsPrinter.getAvailablePrinters()
-          .timeout(const Duration(seconds: 6), onTimeout: () => <String>[])
-          .catchError((_) => <String>[]),
-    ]);
-    if (mounted) {
-      setState(() {
-        _printers = results[0] as List<Map<String, dynamic>>;
-        _windowsPrinters = results[1] as List<String>;
-        _loading = false;
-      });
-    }
+  /// Show cached printers instantly (< 1 ms), then refresh from server in background.
+  Future<void> _loadFromCacheThenServer() async {
+    // 1. Instant: load from SharedPreferences (same cache PrintService uses)
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cached = prefs.getString(_kPrintersKey);
+      if (cached != null && cached.isNotEmpty) {
+        final list = (jsonDecode(cached) as List).cast<Map<String, dynamic>>();
+        if (mounted) setState(() => _printers = list);
+      }
+    } catch (_) {}
+
+    // 2. Background: enumerate Windows printers (Win32 call, can be slow)
+    WindowsPrinter.getAvailablePrinters()
+        .timeout(const Duration(seconds: 6), onTimeout: () => <String>[])
+        .catchError((_) => <String>[])
+        .then((wp) { if (mounted) setState(() => _windowsPrinters = wp); });
+
+    // 3. Background: refresh from server without blocking the dialog
+    _refreshFromServer();
   }
+
+  Future<void> _refreshFromServer({bool showSpinner = false}) async {
+    if (showSpinner && mounted) setState(() => _loading = true);
+    try {
+      final api = context.read<RestaurantApiService>();
+      final fresh = await api.getPrinters();
+      if (mounted) setState(() => _printers = fresh);
+      // Keep SharedPreferences in sync so next open is instant too
+      final prefs = await SharedPreferences.getInstance();
+      prefs.setString(_kPrintersKey, jsonEncode(fresh));
+    } catch (_) {}
+    if (showSpinner && mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _load() => _refreshFromServer(showSpinner: true);
 
   Future<void> _delete(String id) async {
     final api = context.read<RestaurantApiService>();

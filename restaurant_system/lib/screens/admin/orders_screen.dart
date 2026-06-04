@@ -2765,55 +2765,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
   // ─── Action Logs ─────────────────────────────────────────────
 
   Future<void> _showActionLogsDialog(Order order) async {
-    final api = context.read<RestaurantApiService>();
-    final logs = await api.getOrderActionLogs(order.id);
-
     if (!mounted) return;
+    final api = context.read<RestaurantApiService>();
 
+    // Open the dialog immediately — fetch logs in background inside the dialog
     await showDialog(
       context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: Text('سجل إجراءات الطلب #${order.orderNumber}'),
-          content: SizedBox(
-            width: 480,
-            child: logs.isEmpty
-                ? const Center(child: Text('لا توجد سجلات'))
-                : ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: logs.length,
-                    separatorBuilder: (_, __) =>
-                        const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final log = logs[i];
-                      return ListTile(
-                        dense: true,
-                        leading: _getActionIcon(log.action),
-                        title: Text(log.actionLabel,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13)),
-                        subtitle: log.cashierName != null
-                            ? Text('بواسطة: ${log.cashierName}',
-                                style: const TextStyle(fontSize: 12))
-                            : null,
-                        trailing: Text(
-                            Formatters.formatDateTime(log.timestamp),
-                            style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.grey[600])),
-                      );
-                    },
-                  ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('إغلاق')),
-          ],
-        ),
-      ),
+      builder: (ctx) => _ActionLogsDialog(order: order, api: api),
     );
   }
 
@@ -3002,29 +2960,103 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
-  Widget _getActionIcon(String action) {
+}
+
+// ─── Action Logs Dialog ───────────────────────────────────────────────────────
+
+class _ActionLogsDialog extends StatefulWidget {
+  final Order order;
+  final RestaurantApiService api;
+  const _ActionLogsDialog({required this.order, required this.api});
+
+  @override
+  State<_ActionLogsDialog> createState() => _ActionLogsDialogState();
+}
+
+class _ActionLogsDialogState extends State<_ActionLogsDialog> {
+  List<OrderActionLog>? _logs;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchLogs();
+  }
+
+  Future<void> _fetchLogs() async {
+    try {
+      final logs = await widget.api.getOrderActionLogs(widget.order.id);
+      if (mounted) setState(() => _logs = logs);
+    } catch (_) {
+      if (mounted) setState(() => _logs = []);
+    }
+  }
+
+  Widget _actionIcon(String action) {
     switch (action) {
       case 'created':
-        return const Icon(Icons.add_circle_outline,
-            color: Colors.blue, size: 20);
+        return const Icon(Icons.add_circle_outline, color: Colors.blue, size: 20);
       case 'accepted':
-        return const Icon(Icons.check_circle_outline,
-            color: Colors.green, size: 20);
+        return const Icon(Icons.check_circle_outline, color: Colors.green, size: 20);
       case 'rejected':
-        return const Icon(Icons.cancel_outlined,
-            color: Colors.red, size: 20);
+        return const Icon(Icons.cancel_outlined, color: Colors.red, size: 20);
       case 'paid':
-        return const Icon(Icons.payments_outlined,
-            color: Colors.green, size: 20);
+        return const Icon(Icons.payments_outlined, color: Colors.green, size: 20);
       case 'handed_to_driver':
-        return const Icon(Icons.delivery_dining,
-            color: Colors.orange, size: 20);
+        return const Icon(Icons.delivery_dining, color: Colors.orange, size: 20);
       case 'completed':
         return const Icon(Icons.done_all, color: Colors.grey, size: 20);
       default:
-        return const Icon(Icons.info_outline,
-            color: Colors.grey, size: 20);
+        return const Icon(Icons.info_outline, color: Colors.grey, size: 20);
     }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final logs = _logs;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        title: Text('سجل إجراءات الطلب #${widget.order.orderNumber}'),
+        content: SizedBox(
+          width: 480,
+          child: logs == null
+              ? const SizedBox(
+                  height: 80,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              : logs.isEmpty
+                  ? const Center(child: Text('لا توجد سجلات'))
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: logs.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final log = logs[i];
+                        return ListTile(
+                          dense: true,
+                          leading: _actionIcon(log.action),
+                          title: Text(log.actionLabel,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w600, fontSize: 13)),
+                          subtitle: log.cashierName != null
+                              ? Text('بواسطة: ${log.cashierName}',
+                                  style: const TextStyle(fontSize: 12))
+                              : null,
+                          trailing: Text(
+                              Formatters.formatDateTime(log.timestamp),
+                              style: TextStyle(
+                                  fontSize: 11, color: Colors.grey[600])),
+                        );
+                      },
+                    ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('إغلاق')),
+        ],
+      ),
+    );
   }
 }
 
