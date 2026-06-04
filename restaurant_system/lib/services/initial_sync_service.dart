@@ -4,7 +4,7 @@
 class InitialSyncService {
   static bool get isSyncing => false;
 
-  static Future<bool> syncAllData(String restaurantSlug, String token) async {
+  static Future<bool> syncAllData(String token) async {
     return true; // No-op: catalog is managed locally
   }
 }

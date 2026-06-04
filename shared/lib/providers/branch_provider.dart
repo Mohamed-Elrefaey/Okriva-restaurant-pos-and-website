@@ -106,12 +106,11 @@ class BranchProvider extends ChangeNotifier {
   }
 
   Future<void> loadBranches(ApiService api) async {
-    if (_restaurantId == null) return;
     _loading = true;
     notifyListeners();
 
     try {
-      final list = await api.getBranchesForRestaurant(_currentBranchSlug ?? '');
+      final list = await api.getBranches();
       _branches = list.map((e) => BranchInfo.fromJson(e)).toList();
     } catch (_) {
       _branches = [];

@@ -111,17 +111,13 @@ class RestaurantInfo {
 }
 
 abstract class ApiService {
-  Future<AuthResponse?> login(String pin, {String? username, String? appType, String? restaurantSlug});
+  Future<AuthResponse?> login(String pin, {String? username, String? appType});
   Future<RestaurantInfo?> getRestaurantInfo();
-  Future<RestaurantInfo?> getRestaurantBySlug(String slug);
   Future<WebOrder> createWebOrder(Map<String, dynamic> data);
-  void setRestaurantSlug(String slug);
   Future<bool> updateRestaurantSettings({required bool acceptingWebOrders});
   Future<RestaurantInfo> getRestaurantSettings();
   Future<UpdateWebOrdersResult> updateWebOrdersStatus(bool accepting);
-  Future<List<Map<String, dynamic>>> getActiveRestaurants();
-  Future<List<Map<String, dynamic>>> getBranchesForRestaurant(String restaurantSlug);
-  Future<RestaurantInfo?> getRestaurantStatus(String slug);
+  Future<List<Map<String, dynamic>>> getBranches();
   Future<bool> uploadLogo(String base64DataUri);
   Future<bool> uploadLogoUrl(String imageUrl);
   Future<bool> deleteLogo();
@@ -274,5 +270,5 @@ abstract class ApiService {
   Future<Offer?> updateOffer(String id, Map<String, dynamic> offerData);
   Future<bool> deleteOffer(String id);
   Future<Offer?> toggleOffer(String id);
-  Future<List<Offer>> getCustomerOffers(String restaurantSlug);
+  Future<List<Offer>> getCustomerOffers();
 }

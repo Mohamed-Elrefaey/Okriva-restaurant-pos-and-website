@@ -13,23 +13,10 @@ class BackgroundSyncService {
   static bool _isInitialized = false;
   static StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   static RestaurantApiService? _api;
-  static String? _restaurantSlug;
 
   /// ضبط مثيل API المشترك الذي يحمل التوكن الصحيح.
-  /// Pass [restaurantSlug] so background sync can locate the local restaurant
-  /// record even if the SQLite preference was never written (login stores it
-  /// only in SharedPreferences).
-  static void configure(RestaurantApiService api, {String? restaurantSlug}) {
+  static void configure(RestaurantApiService api) {
     _api = api;
-    if (restaurantSlug != null && restaurantSlug.isNotEmpty) {
-      _restaurantSlug = restaurantSlug;
-    }
-  }
-
-  /// Update the restaurant slug without changing the API instance.
-  /// Called by login_screen after successful authentication.
-  static void setRestaurantSlug(String slug) {
-    if (slug.isNotEmpty) _restaurantSlug = slug;
   }
 
   static void startPeriodicSync() {
@@ -81,14 +68,7 @@ class BackgroundSyncService {
     final api = _api;
     if (api == null) return;
 
-    final restaurantSlug = await OfflineDatabaseService.getPreference('last_restaurant_slug') ?? _restaurantSlug;
-    if (restaurantSlug == null) return;
-
     try {
-      final restaurant = await OfflineDatabaseService.getRestaurant(restaurantSlug);
-      if (restaurant == null) return;
-      final restaurantId = restaurant['id'] as String;
-
       final webOrders = await api.getPendingWebOrders();
       for (final wo in webOrders) {
         final existing = await OfflineDatabaseService.getOrderById(wo.id);
@@ -116,7 +96,6 @@ class BackgroundSyncService {
 
         final orderData = wo.toJson();
         orderData['type'] = wo.orderType;
-        orderData['restaurantId'] = restaurantId;
         orderData['customerId'] = '';
         orderData['isSynced'] = true;
         orderData['source'] = 'WEB';
@@ -130,66 +109,7 @@ class BackgroundSyncService {
     }
   }
 
-  static Future<void> _syncCatalogUpdates() async {
-    final api = _api;
-    if (api == null) return;
 
-    final restaurantSlug = await OfflineDatabaseService.getPreference('last_restaurant_slug') ?? _restaurantSlug;
-    if (restaurantSlug == null) return;
-
-    final restaurant = await OfflineDatabaseService.getRestaurant(restaurantSlug);
-    if (restaurant == null) return;
-    final restaurantId = restaurant['id'] as String;
-
-    try {
-      final products = await api.getProducts();
-      if (products.isNotEmpty) {
-        final productsJson = products.map((p) => p.toJson()).toList();
-        await OfflineDatabaseService.syncProducts(productsJson, restaurantId);
-        debugPrint('BackgroundSyncService: تحديث ${products.length} منتج');
-      }
-
-      final categories = await api.getCategories();
-      if (categories.isNotEmpty) {
-        final categoriesJson = categories.map((c) => c.toJson()).toList();
-        await OfflineDatabaseService.syncCategories(categoriesJson, restaurantId);
-        debugPrint('BackgroundSyncService: تحديث ${categories.length} فئة');
-      }
-
-      final areas = await api.getAreas();
-      if (areas.isNotEmpty) {
-        final areasJson = areas.map((a) => a.toJson()).toList();
-        await OfflineDatabaseService.syncAreas(areasJson, restaurantId);
-        debugPrint('BackgroundSyncService: تحديث ${areas.length} منطقة');
-      }
-
-      try {
-        final customers = await api.getCustomers();
-        if (customers.isNotEmpty) {
-          final customersJson = customers.map((c) => c.toJson()).toList();
-          await OfflineDatabaseService.syncCustomers(customersJson, restaurantId);
-          debugPrint('BackgroundSyncService: تحديث ${customers.length} عميل');
-        }
-      } catch (e) {
-        debugPrint('BackgroundSyncService: خطأ مزامنة العملاء $e');
-      }
-
-      try {
-        final users = await api.getUsers();
-        if (users.isNotEmpty) {
-          final usersJson = users.map((u) => u.toJson()).toList();
-          await OfflineDatabaseService.syncUsers(usersJson, restaurantId);
-          debugPrint('BackgroundSyncService: تحديث ${users.length} مستخدم');
-        }
-      } catch (e) {
-        debugPrint('BackgroundSyncService: خطأ مزامنة المستخدمين $e');
-      }
-
-      await OfflineDatabaseService.updateLastSync('catalog');
-    } catch (e) {
-      debugPrint('BackgroundSyncService: خطأ مزامنة الكتالوج $e');
-    }
-  }
 
   static void stop() {
     _syncTimer?.cancel();

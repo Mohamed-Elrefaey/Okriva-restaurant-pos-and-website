@@ -10,7 +10,6 @@ import 'restaurant_api_service.dart';
 /// التغييرات من السيرفر مع حل التعارضات (الأحدث يفوز).
 class SyncService {
   static RestaurantApiService? _api;
-  static String? _restaurantSlug;
   static Timer? _syncTimer;
   static bool _isSyncing = false;
   static int _consecutiveFailures = 0;
@@ -33,20 +32,15 @@ class SyncService {
 
   static void configure({
     RestaurantApiService? apiService,
-    String? restaurantSlug,
   }) {
     if (apiService != null) _api = apiService;
-    if (restaurantSlug != null) _restaurantSlug = restaurantSlug;
-    debugPrint('SyncService configured: slug=$_restaurantSlug');
   }
 
   static void startPeriodicSync({
     String? token,
-    String? restaurantSlug,
     RestaurantApiService? apiService,
   }) {
     if (apiService != null) _api = apiService;
-    if (restaurantSlug != null) _restaurantSlug = restaurantSlug;
     if (token != null && _api != null) _api!.setToken(token);
 
     _syncTimer?.cancel();
@@ -55,7 +49,7 @@ class SyncService {
     debugPrint('SyncService: بدأت المزامنة الدورية');
   }
 
-  static Future<bool> performInitialSync(String restaurantSlug, String token) async {
+  static Future<bool> performInitialSync(String token) async {
     debugPrint('SyncService.performInitialSync: مُفوَّض لـ InitialSyncService');
     return false;
   }

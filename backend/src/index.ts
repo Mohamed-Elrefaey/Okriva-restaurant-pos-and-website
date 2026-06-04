@@ -57,7 +57,7 @@ app.use(cors({
   // Cache-Control / Pragma are sent by the customer web on no-cache GETs
   // (areas/all, branches/accepting). Omitting them fails the CORS preflight,
   // which surfaces in Dio/Flutter web as "XMLHttpRequest onError".
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Restaurant-ID', 'X-Restaurant-Slug', 'X-Branch-ID', 'X-Api-Key', 'Cache-Control', 'Pragma'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Branch-ID', 'X-Api-Key', 'Cache-Control', 'Pragma'],
 }));
 
 // ── Login rate limiter (in-memory, resets on restart) ──────────────────────
@@ -132,27 +132,20 @@ app.use('/api', globalRateLimiter);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
-// Middleware to extract restaurantId/slug from headers (for unauthenticated requests)
-app.use((req: any, res, next) => {
-  const headerRid = req.headers['x-restaurant-id'];
-  if (headerRid && !req.restaurantId) {
-    req.restaurantId = headerRid;
+// Single restaurant middleware: auto-resolve the single restaurant's ID for every request.
+// Keeps req.restaurantId populated for the many routes that rely on it, without
+// requiring the client to send any header or the JWT to carry it.
+let _cachedRestaurantId: string | null = null;
+async function _resolveRestaurantId(): Promise<string | null> {
+  if (_cachedRestaurantId) return _cachedRestaurantId;
+  const r = await prisma.restaurant.findFirst({ where: { isActive: true }, select: { id: true } });
+  if (r) _cachedRestaurantId = r.id;
+  return _cachedRestaurantId;
+}
+app.use(async (req: any, _res, next) => {
+  if (!req.restaurantId) {
+    req.restaurantId = await _resolveRestaurantId();
   }
-  const headerSlug = req.headers['x-restaurant-slug'];
-  if (headerSlug && !req.restaurantSlug) {
-    req.restaurantSlug = headerSlug;
-  }
-  next();
-});
-
-// Middleware to extract restaurant slug from URL subpath
-app.use('/:slug', (req: any, res, next) => {
-  const slug = req.params.slug;
-  const skipSlugs = ['api', 'admin', 'pos', 'customer', 'favicon.ico'];
-  if (skipSlugs.includes(slug) || slug.startsWith('_')) {
-    return next();
-  }
-  req.restaurantSlug = slug;
   next();
 });
 
@@ -188,12 +181,15 @@ app.use('/api/restaurant', restaurantRoutes);
 const restaurantsRoutes = require('./routes/restaurants').default;
 app.use('/api/restaurants', restaurantsRoutes);
 
-// Public endpoint - get branch by slug
+// ── Public endpoints (no auth, single restaurant mode) ─────────────────────
+// All queries auto-resolve to the single restaurant. Slug and `:slug` params
+// are accepted for backward compatibility but always return the same data.
+
+// GET /api/restaurants/by-slug/:slug — kept for backward compat
 app.get('/api/restaurants/by-slug/:slug', async (req: any, res) => {
   try {
-    const { slug } = req.params;
-    const branch = await prisma.branch.findUnique({
-      where: { slug },
+    const branch = await prisma.branch.findFirst({
+      where: { isActive: true },
       select: { id: true, name: true, nameAr: true, slug: true, isActive: true, acceptingWebOrders: true, logoUrl: true },
     });
     if (!branch) return res.status(404).json({ error: 'الفرع غير موجود' });
@@ -203,26 +199,22 @@ app.get('/api/restaurants/by-slug/:slug', async (req: any, res) => {
   }
 });
 
-// ── Public restaurant slug endpoints (no auth) ─────────────────────────────
-// Return ALL active data across all branches (single restaurant assumption).
-// GET /api/restaurants/:slug/categories
-app.get('/api/restaurants/:slug/categories', async (req: any, res) => {
+// GET /api/restaurants/categories
+app.get('/api/restaurants/categories', async (req: any, res) => {
   try {
     const categories = await prisma.category.findMany({
       where: { isActive: true },
       orderBy: { sortOrder: 'asc' },
       select: { id: true, name: true, nameAr: true, imageUrl: true, sortOrder: true },
     });
-    console.log(`Categories for ${req.params.slug}: ${categories.length}`);
     return res.json(categories);
   } catch (e: any) {
-    console.error('Categories error:', e);
     return res.status(500).json({ error: 'Server error' });
   }
 });
 
-// GET /api/restaurants/:slug/products
-app.get('/api/restaurants/:slug/products', async (req: any, res) => {
+// GET /api/restaurants/products
+app.get('/api/restaurants/products', async (req: any, res) => {
   try {
     const { categoryId } = req.query;
     const where: any = { isActive: true };
@@ -247,16 +239,14 @@ app.get('/api/restaurants/:slug/products', async (req: any, res) => {
         id: s.id, name: s.name, nameAr: s.nameAr, price: s.price, isDefault: s.isDefault,
       })),
     }));
-    console.log(`Products for ${req.params.slug}: ${mapped.length}`);
     return res.json(mapped);
   } catch (e: any) {
-    console.error('Products error:', e);
     return res.status(500).json({ error: 'Server error' });
   }
 });
 
-// GET /api/restaurants/:slug/extras
-app.get('/api/restaurants/:slug/extras', async (req: any, res) => {
+// GET /api/restaurants/extras
+app.get('/api/restaurants/extras', async (req: any, res) => {
   try {
     const extras = await prisma.globalExtra.findMany({
       where: { isActive: true },
@@ -266,13 +256,12 @@ app.get('/api/restaurants/:slug/extras', async (req: any, res) => {
       id: e.id, name: e.name, nameAr: e.nameAr, price: e.price, is_active: e.isActive ? 1 : 0,
     })));
   } catch (e: any) {
-    console.error('Extras error:', e);
     return res.status(500).json({ error: 'Server error' });
   }
 });
 
-// GET /api/restaurants/:slug/areas
-app.get('/api/restaurants/:slug/areas', async (req: any, res) => {
+// GET /api/restaurants/areas
+app.get('/api/restaurants/areas', async (req: any, res) => {
   try {
     const areas = await prisma.area.findMany({
       where: { isActive: true },
@@ -285,24 +274,20 @@ app.get('/api/restaurants/:slug/areas', async (req: any, res) => {
       min_order: a.minOrder, minOrder: a.minOrder,
     })));
   } catch (e: any) {
-    console.error('Areas error:', e);
     return res.status(500).json({ error: 'Server error' });
   }
 });
 
-// GET /api/restaurants/:slug/branches
-app.get('/api/restaurants/:slug/branches', async (req: any, res) => {
+// GET /api/restaurants/branches
+app.get('/api/restaurants/branches', async (req: any, res) => {
   try {
-    const restaurant = await prisma.restaurant.findUnique({ where: { slug: req.params.slug } });
-    if (!restaurant) return res.status(404).json({ error: 'المطعم غير موجود' });
     const branches = await prisma.branch.findMany({
-      where: { restaurantId: restaurant.id, isActive: true },
+      where: { isActive: true },
       select: { id: true, name: true, nameAr: true, address: true, phone: true, isMain: true },
       orderBy: { isMain: 'desc' },
     });
     return res.json(branches);
   } catch (e: any) {
-    console.error('Branches error:', e);
     return res.status(500).json({ error: 'Server error' });
   }
 });
@@ -334,19 +319,12 @@ app.use('/api/customer', customerCheckAvailabilityRoutes);
 app.use('/api/customer', customerBranchByAreaRoutes);
 
 // Public orders endpoint - get orders by customer phone (no auth)
+// Single restaurant: returns orders across all branches.
 app.get('/api/orders/customer/:phone', async (req: any, res) => {
   try {
     const { phone } = req.params;
-    const branchSlug = req.query.restaurantSlug as string || req.query.branchSlug as string || req.branchSlug;
-    let branchId = req.branchId;
-    if (!branchId && branchSlug) {
-      const branch = await prisma.branch.findUnique({ where: { slug: branchSlug } });
-      if (branch) branchId = branch.id;
-    }
-    const where: any = { customerPhone: phone };
-    if (branchId) where.branchId = branchId;
     const orders = await prisma.order.findMany({
-      where,
+      where: { customerPhone: phone },
       include: { items: { include: { extras: true, size: true } } },
       orderBy: { createdAt: 'desc' },
       take: 20,
@@ -361,7 +339,7 @@ app.get('/api/orders/customer/:phone', async (req: any, res) => {
 app.post('/api/orders/web', async (req: any, res) => {
   try {
     const {
-      restaurantSlug, branchSlug,
+      branchId: reqBranchId, branchSlug,
       customerPhone, customerName,
       type, areaId, deliveryAddress, deliveryFee,
       subtotal, total, notes, items,
@@ -369,11 +347,14 @@ app.post('/api/orders/web', async (req: any, res) => {
 
     if (!customerPhone) return res.status(400).json({ error: 'رقم الهاتف مطلوب' });
 
-    // Resolve branch
-    const slugVal = branchSlug || restaurantSlug || req.branchSlug;
-    let branchId = req.branchId;
-    if (!branchId && slugVal) {
-      const branch = await prisma.branch.findUnique({ where: { slug: slugVal } });
+    // Resolve branch — single restaurant: use provided branchId, slug, or first active
+    let branchId = reqBranchId || req.branchId;
+    if (!branchId && branchSlug) {
+      const branch = await prisma.branch.findUnique({ where: { slug: branchSlug } });
+      if (branch) branchId = branch.id;
+    }
+    if (!branchId) {
+      const branch = await prisma.branch.findFirst({ where: { isActive: true } });
       if (branch) branchId = branch.id;
     }
     if (!branchId) return res.status(400).json({ error: 'الفرع غير موجود' });

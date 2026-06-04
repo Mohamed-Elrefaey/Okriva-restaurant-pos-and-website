@@ -7,8 +7,6 @@ const router = Router();
 function getRestaurantId(req: AuthRequest): string | null {
   const rid = req.branchId || req.user?.branchId || null;
   if (rid) return rid;
-  const slug = req.query.restaurantSlug as string || req.restaurantSlug;
-  if (slug) return slug;
   return null;
 }
 

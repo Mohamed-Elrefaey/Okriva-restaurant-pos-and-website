@@ -3,26 +3,14 @@ import { prisma } from '../../index';
 
 const router = Router();
 
-// GET /api/customer/offers?restaurantSlug=X — active offers visible to customers
+// GET /api/customer/offers — active offers visible to customers (single restaurant)
 router.get('/', async (req, res) => {
   try {
-    const { restaurantSlug } = req.query;
-    if (!restaurantSlug) {
-      return res.status(400).json({ error: 'restaurantSlug مطلوب' });
-    }
-
-    const restaurant = await prisma.restaurant.findUnique({
-      where: { slug: restaurantSlug as string, isActive: true },
-    });
-    if (!restaurant) {
-      return res.status(404).json({ error: 'المطعم غير موجود' });
-    }
-
     const now = new Date();
 
     const offers = await prisma.offer.findMany({
       where: {
-        branch: { restaurantId: restaurant.id, isActive: true },
+        branch: { isActive: true },
         isActive: true,
         AND: [
           { OR: [{ startDate: null }, { startDate: { lte: now } }] },

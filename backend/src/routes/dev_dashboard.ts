@@ -13,14 +13,14 @@ router.get('/', (_req, res) => {
   });
 });
 
-// Kept for Flutter app branch discovery (used by initial setup / QR scan flow)
+// Flutter POS setup/QR scan flow — single restaurant, returns branches directly
 router.get('/api/dev/restaurants/active', async (_req, res) => {
   try {
-    const restaurants = await prisma.restaurant.findMany({
+    const restaurant = await prisma.restaurant.findFirst({
       where: { isActive: true },
       select: { id: true, name: true, nameAr: true, slug: true, isActive: true },
     });
-    res.json(restaurants);
+    res.json(restaurant ? [restaurant] : []);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -28,10 +28,8 @@ router.get('/api/dev/restaurants/active', async (_req, res) => {
 
 router.get('/api/dev/restaurants/:slug/branches', async (req, res) => {
   try {
-    const restaurant = await prisma.restaurant.findUnique({ where: { slug: req.params.slug } });
-    if (!restaurant) return res.status(404).json({ error: 'المطعم غير موجود' });
     const branches = await prisma.branch.findMany({
-      where: { restaurantId: restaurant.id, isActive: true },
+      where: { isActive: true },
       select: { id: true, name: true, nameAr: true, slug: true, isMain: true },
       orderBy: [{ isMain: 'desc' }, { name: 'asc' }],
     });

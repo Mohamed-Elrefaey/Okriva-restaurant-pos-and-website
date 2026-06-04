@@ -69,7 +69,7 @@ class CheckoutProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadAvailableAreas(String restaurantSlug, {bool forceRefresh = false}) async {
+  Future<void> loadAvailableAreas({bool forceRefresh = false}) async {
     if (_isLoadingAreas) return;
     if (!forceRefresh && _availableAreas.isNotEmpty) {
       debugPrint('CheckoutProvider: using cached areas (${_availableAreas.length})');
@@ -79,8 +79,8 @@ class CheckoutProvider extends ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
-      _availableAreas = await _api.getAllAreas(restaurantSlug);
-      debugPrint('CheckoutProvider: loaded ${_availableAreas.length} areas for $restaurantSlug');
+      _availableAreas = await _api.getAllAreas();
+      debugPrint('CheckoutProvider: loaded ${_availableAreas.length} areas');
     } catch (e) {
       _error = e.toString();
       debugPrint('CheckoutProvider: load areas error: $e');
@@ -89,7 +89,7 @@ class CheckoutProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadAcceptingBranches(String restaurantSlug, {bool forceRefresh = false}) async {
+  Future<void> loadAcceptingBranches({bool forceRefresh = false}) async {
     if (_isLoadingBranches) return;
     if (!forceRefresh && _acceptingBranches.isNotEmpty) {
       debugPrint('CheckoutProvider: using cached branches (${_acceptingBranches.length})');
@@ -99,8 +99,8 @@ class CheckoutProvider extends ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
-      _acceptingBranches = await _api.getAcceptingBranches(restaurantSlug);
-      debugPrint('CheckoutProvider: loaded ${_acceptingBranches.length} branches for $restaurantSlug');
+      _acceptingBranches = await _api.getAcceptingBranches();
+      debugPrint('CheckoutProvider: loaded ${_acceptingBranches.length} branches');
     } catch (e) {
       _error = e.toString();
       debugPrint('CheckoutProvider: load branches error: $e');
@@ -165,7 +165,6 @@ class CheckoutProvider extends ChangeNotifier {
   }
 
   Future<WebOrder?> placeOrder({
-    required String restaurantSlug,
     required String customerName,
     required String customerPhone,
     String? deliveryAddress,
@@ -197,7 +196,6 @@ class CheckoutProvider extends ChangeNotifier {
           .toList();
 
       final Map<String, dynamic> data = {
-        'restaurantSlug': restaurantSlug,
         'customerName': customerName.trim(),
         'customerPhone': customerPhone.trim(),
         'notes': notes?.trim(),

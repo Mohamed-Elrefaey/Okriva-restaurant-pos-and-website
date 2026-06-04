@@ -15,16 +15,13 @@ class CustomerSocketService {
 
   static bool get isConnected => _isConnected;
 
-  static void connect(String orderId, {String? restaurantSlug}) {
+  static void connect(String orderId) {
     disconnect();
 
     final query = <String, String>{
       'type': 'customer',
       'orderId': orderId,
     };
-    if (restaurantSlug != null) {
-      query['restaurantSlug'] = restaurantSlug;
-    }
 
     _socket = io.io(ApiConstants.socketUrl, <String, dynamic>{
       'transports': ['websocket'],

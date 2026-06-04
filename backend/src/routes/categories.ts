@@ -6,16 +6,7 @@ const router = Router();
 
 router.get('/', async (req: AuthRequest, res) => {
   try {
-    console.log('📦 GET /api/categories called');
-
-    const restaurantSlug = req.query.restaurantSlug as string || req.restaurantSlug;
-    let branchId = req.branchId || (req.query.restaurantId as string);
-    if (!branchId && restaurantSlug) {
-      const restaurant = await prisma.branch.findUnique({ where: { slug: restaurantSlug } });
-      if (restaurant) {
-        branchId = restaurant.id;
-      }
-    }
+    const branchId = req.branchId;
 
     if (!branchId) {
       return res.status(400).json({ error: 'معرف المطعم غير موجود' });
@@ -44,12 +35,7 @@ router.get('/', async (req: AuthRequest, res) => {
 
 router.get('/:id', async (req: AuthRequest, res) => {
   try {
-    const restaurantSlug = req.query.restaurantSlug as string || req.restaurantSlug;
-    let branchId = req.branchId || (req.query.restaurantId as string);
-    if (!branchId && restaurantSlug) {
-      const restaurant = await prisma.branch.findUnique({ where: { slug: restaurantSlug } });
-      if (restaurant) branchId = restaurant.id;
-    }
+    const branchId = req.branchId;
     if (!branchId) {
       return res.status(400).json({ error: 'معرف المطعم غير موجود' });
     }

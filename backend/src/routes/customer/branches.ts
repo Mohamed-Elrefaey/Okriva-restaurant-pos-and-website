@@ -4,29 +4,14 @@ import { prisma } from '../../index';
 const router = Router();
 
 /**
- * GET /api/customer/branches/accepting?restaurantSlug=X
+ * GET /api/customer/branches/accepting
  * Returns all active branches that accept web orders, each with their active areas.
- * Used by customer web to populate the area selector.
+ * Single restaurant mode — no restaurantSlug needed.
  */
 router.get('/accepting', async (req, res) => {
   try {
-    const { restaurantSlug } = req.query;
-
-    if (!restaurantSlug) {
-      return res.status(400).json({ error: 'restaurantSlug مطلوب' });
-    }
-
-    const restaurant = await prisma.restaurant.findUnique({
-      where: { slug: restaurantSlug as string, isActive: true },
-    });
-
-    if (!restaurant) {
-      return res.status(404).json({ error: 'المطعم غير موجود' });
-    }
-
     const branches = await prisma.branch.findMany({
       where: {
-        restaurantId: restaurant.id,
         isActive: true,
         acceptingWebOrders: true,
       },
@@ -54,14 +39,8 @@ router.get('/accepting', async (req, res) => {
     });
 
     console.log(
-      `🌐 Customer branches for ${restaurant.nameAr || restaurant.name}: found ${branches.length} accepting branch(es) (restaurantId=${restaurant.id})`,
+      `🌐 Accepting branches: found ${branches.length} branch(es)`,
     );
-    if (branches.length === 0) {
-      const totalBranches = await prisma.branch.count({ where: { restaurantId: restaurant.id } });
-      const activeBranches = await prisma.branch.count({ where: { restaurantId: restaurant.id, isActive: true } });
-      const acceptingBranches = await prisma.branch.count({ where: { restaurantId: restaurant.id, isActive: true, acceptingWebOrders: true } });
-      console.log(`⚠️ Branch breakdown: total=${totalBranches}, active=${activeBranches}, acceptingWebOrders=${acceptingBranches}`);
-    }
     res.json(branches);
   } catch (error: any) {
     console.error('Get accepting branches error:', error);

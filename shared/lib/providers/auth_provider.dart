@@ -28,12 +28,10 @@ class AuthProvider extends ChangeNotifier {
   /// Authenticate [pin] against the local SQLite user table.
   ///
   /// [appType] — pass `'admin'` to restrict to ADMIN/MANAGER roles only.
-  /// Other named parameters are accepted but ignored (backward compatibility).
   Future<bool> login(
     String pin, {
     String? username,
     String? appType,
-    String? restaurantSlug,
   }) async {
     _isLoading = true;
     _error = null;

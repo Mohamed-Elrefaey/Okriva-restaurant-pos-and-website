@@ -6,6 +6,7 @@ import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
 import 'local_auth_service.dart';
+import 'local_database.dart';
 
 class RestaurantApiService implements ApiService {
   String? _token;
@@ -81,39 +82,29 @@ class RestaurantApiService implements ApiService {
     String pin, {
     String? username,
     String? appType,
-    String? restaurantSlug,
   }) async {
-    final slug = restaurantSlug ?? UrlHelper.getRestaurantSlug();
-    debugPrint(
-      '🔐 Login request: pin=$pin, appType=$appType, restaurantSlug=$slug',
-    );
     final body = jsonEncode({
       'pin': pin,
       if (username != null) 'username': username,
       'appType': appType ?? 'unified',
-      'restaurantSlug': slug,
     });
-    debugPrint('📦 Request body: $body');
     final response = await http.post(
       Uri.parse('${UrlHelper.getApiUrl()}/auth/login'),
       headers: {'Content-Type': 'application/json'},
       body: body,
     );
-    debugPrint('📡 Response status: ${response.statusCode}');
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
       final authResponse = AuthResponse.fromJson(data);
       _token = authResponse.token;
-      if (restaurantSlug != null) UrlHelper.setRestaurantSlug(slug);
       debugPrint(
         '✅ Login successful for: ${authResponse.user.name} (role: ${authResponse.user.role})',
       );
 
       // Save API key for offline-first device auth (never expires)
       if (authResponse.apiKey != null && authResponse.apiKey!.isNotEmpty) {
-        final branchId = authResponse.user.branchId ??
-            authResponse.user.restaurantId ??
-            '';
+        final branchId =
+            authResponse.user.branchId ?? authResponse.user.restaurantId ?? '';
         if (branchId.isNotEmpty) {
           LocalDatabase.saveBranchConfig(
             branchId: branchId,
@@ -129,31 +120,37 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
+  Future<List<Offer>> getCustomerOffers() async {
+    try {
+      final response = await http.get(
+        Uri.parse('${UrlHelper.getApiUrl()}/customer/offers'),
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return (data['offers'] as List).map((o) => Offer.fromJson(o)).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  @override
   Future<RestaurantInfo?> getRestaurantInfo() async {
-    final slug = UrlHelper.getRestaurantSlug();
-    final response = await http.get(
-      Uri.parse(
-        '${UrlHelper.getApiUrl()}/restaurant/info?restaurantSlug=$slug',
-      ),
-      headers: _headers,
-    );
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      return RestaurantInfo.fromJson(data['restaurant']);
-    }
+    try {
+      final response = await http.get(
+        Uri.parse('${UrlHelper.getApiUrl()}/restaurant/info'),
+        headers: _headers,
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return RestaurantInfo.fromJson(data['restaurant']);
+      }
+    } catch (_) {}
     return null;
   }
 
   @override
-  Future<RestaurantInfo?> getRestaurantBySlug(String slug) async =>
-      throw UnimplementedError();
-
-  @override
   Future<WebOrder> createWebOrder(Map<String, dynamic> data) async =>
       throw UnimplementedError();
-
-  @override
-  void setRestaurantSlug(String slug) {}
 
   Future<WebOrdersStatus> getWebOrdersStatus() async {
     _ensureToken('getWebOrdersStatus');
@@ -374,67 +371,34 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> getActiveRestaurants() async {
-    final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/dev/restaurants/active'),
-      headers: {'Content-Type': 'application/json'},
-    );
-    if (response.statusCode == 200) {
-      return List<Map<String, dynamic>>.from(jsonDecode(response.body));
-    }
-    return [];
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> getBranchesForRestaurant(
-    String restaurantSlug,
-  ) async {
+  Future<List<Map<String, dynamic>>> getBranches() async {
+    _ensureToken('getBranches');
     try {
       final response = await http.get(
-        Uri.parse(
-          '${UrlHelper.getApiUrl()}/dev/restaurants/$restaurantSlug/branches',
-        ),
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse('${UrlHelper.getApiUrl()}/branches'),
+        headers: _headers,
       );
       if (response.statusCode == 200) {
         return List<Map<String, dynamic>>.from(jsonDecode(response.body));
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Get branches error: $e');
+    }
     return [];
-  }
-
-  @override
-  Future<RestaurantInfo?> getRestaurantStatus(String slug) async {
-    try {
-      final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/by-slug/$slug'),
-        headers: {'Content-Type': 'application/json'},
-      );
-      if (response.statusCode == 200) {
-        return RestaurantInfo.fromJson(jsonDecode(response.body));
-      }
-    } catch (_) {}
-    return null;
   }
 
   @override
   Future<List<Category>> getCategories() async {
     _ensureToken('getCategories');
-    final slug = UrlHelper.getRestaurantSlug();
-    final uri = slug.isNotEmpty
-        ? Uri.parse('${UrlHelper.getApiUrl()}/categories?restaurantSlug=$slug')
-        : Uri.parse('${UrlHelper.getApiUrl()}/categories');
-    debugPrint('📦 Fetching categories from: $uri');
-    final response = await http.get(uri, headers: _headers);
-    debugPrint('   Response status: ${response.statusCode}');
+    final response = await http.get(
+      Uri.parse('${UrlHelper.getApiUrl()}/categories'),
+      headers: _headers,
+    );
     if (response.statusCode == 200) {
-      final list = (jsonDecode(response.body) as List)
+      return (jsonDecode(response.body) as List)
           .map((c) => Category.fromJson(c))
           .toList();
-      debugPrint('   Categories loaded: ${list.length}');
-      return list;
     }
-    debugPrint('   ⚠️ Failed to load categories, body: ${response.body}');
     return [];
   }
 
@@ -483,21 +447,15 @@ class RestaurantApiService implements ApiService {
   @override
   Future<List<Product>> getProducts() async {
     _ensureToken('getProducts');
-    final slug = UrlHelper.getRestaurantSlug();
-    final uri = slug.isNotEmpty
-        ? Uri.parse('${UrlHelper.getApiUrl()}/products?restaurantSlug=$slug')
-        : Uri.parse('${UrlHelper.getApiUrl()}/products');
-    debugPrint('📦 Fetching products from: $uri');
-    final response = await http.get(uri, headers: _headers);
-    debugPrint('   Response status: ${response.statusCode}');
+    final response = await http.get(
+      Uri.parse('${UrlHelper.getApiUrl()}/products'),
+      headers: _headers,
+    );
     if (response.statusCode == 200) {
-      final list = (jsonDecode(response.body) as List)
+      return (jsonDecode(response.body) as List)
           .map((p) => Product.fromJson(p))
           .toList();
-      debugPrint('   Products loaded: ${list.length}');
-      return list;
     }
-    debugPrint('   ⚠️ Failed to load products, body: ${response.body}');
     return [];
   }
 
@@ -1132,39 +1090,23 @@ class RestaurantApiService implements ApiService {
     );
   }
 
-  Future<String?> _resolveRestaurantId() async {
+  Future<String?> _resolveBranchId() async {
     if (_cachedRestaurantId != null) return _cachedRestaurantId;
-
-    final slug = UrlHelper.getRestaurantSlug();
-    if (slug.isNotEmpty) {
-      try {
-        final resp = await http.get(
-          Uri.parse('${UrlHelper.getApiUrl()}/restaurants/by-slug/$slug'),
-          headers: {'Content-Type': 'application/json'},
-        );
-        if (resp.statusCode == 200) {
-          _cachedRestaurantId = jsonDecode(resp.body)['id'] as String?;
-          return _cachedRestaurantId;
-        }
-      } catch (_) {}
-    }
-
     final deviceBranchId = await LocalAuthService.getDeviceBranchId();
     if (deviceBranchId.isNotEmpty) {
       _cachedRestaurantId = deviceBranchId;
       return _cachedRestaurantId;
     }
-
     return null;
   }
 
   Future<List<WebOrder>> getPendingWebOrders() async {
     _ensureToken('getPendingWebOrders');
     try {
-      final restaurantId = await _resolveRestaurantId();
-      if (restaurantId == null) return [];
+      final branchId = await _resolveBranchId();
+      if (branchId == null) return [];
       final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/web-orders/pending/$restaurantId'),
+        Uri.parse('${UrlHelper.getApiUrl()}/web-orders/pending/$branchId'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -1349,9 +1291,7 @@ class RestaurantApiService implements ApiService {
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        return (data['offers'] as List)
-            .map((o) => Offer.fromJson(o))
-            .toList();
+        return (data['offers'] as List).map((o) => Offer.fromJson(o)).toList();
       }
     } catch (_) {}
     return [];
@@ -1419,22 +1359,6 @@ class RestaurantApiService implements ApiService {
       }
     } catch (_) {}
     return null;
-  }
-
-  @override
-  Future<List<Offer>> getCustomerOffers(String restaurantSlug) async {
-    try {
-      final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/customer/offers?restaurantSlug=$restaurantSlug'),
-      );
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return (data['offers'] as List)
-            .map((o) => Offer.fromJson(o))
-            .toList();
-      }
-    } catch (_) {}
-    return [];
   }
 
   @override
@@ -2104,22 +2028,6 @@ class RestaurantApiService implements ApiService {
   }
 
   // ── Per-branch web orders control ─────────────────────────────────────────────
-
-  Future<List<Map<String, dynamic>>> getBranches() async {
-    _ensureToken('getBranches');
-    try {
-      final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/branches'),
-        headers: _headers,
-      );
-      if (response.statusCode == 200) {
-        return List<Map<String, dynamic>>.from(jsonDecode(response.body));
-      }
-    } catch (e) {
-      debugPrint('Get branches error: $e');
-    }
-    return [];
-  }
 
   Future<ToggleWebOrdersResult> toggleBranchWebOrders(
     String branchId,

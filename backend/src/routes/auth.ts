@@ -21,16 +21,13 @@ const BCRYPT_ROUNDS = 10;
 /**
  * POST /api/auth/login
  * Body: { pin, appType, branchSlug }
- * Backward compat: also accepts restaurantSlug (treated as branchSlug)
+ * Single restaurant: branchSlug is optional, falls back to first active main branch.
  */
 router.post('/login', async (req: any, res) => {
   try {
-    let { pin, appType, branchSlug, restaurantSlug } = req.body;
+    let { pin, appType, branchSlug } = req.body;
 
-    // Backward compat: restaurantSlug is treated as branchSlug
-    const slug = branchSlug || restaurantSlug || (req.headers['x-restaurant-slug'] as string) || '';
-
-    console.log(`Login attempt — appType: ${appType}, branch: ${slug}`);
+    console.log(`Login attempt — appType: ${appType}, branch: ${branchSlug || '(auto)'}`);
 
     if (!pin) {
       return res.status(400).json({ success: false, code: 'PIN_REQUIRED', message: 'الرقم السري مطلوب' });
@@ -38,26 +35,17 @@ router.post('/login', async (req: any, res) => {
 
     let branch: any = null;
 
-    if (slug) {
+    if (branchSlug) {
       branch = await prisma.branch.findUnique({
-        where: { slug },
-        include: { restaurant: { select: { id: true, slug: true, name: true, nameAr: true, isActive: true } } },
+        where: { slug: branchSlug },
+        select: { id: true, name: true, nameAr: true, slug: true, isActive: true, apiKey: true, restaurant: { select: { id: true, name: true, nameAr: true, isActive: true } } },
       });
-      if (!branch) {
-        console.log(`❌ Branch not found for slug: "${slug}"`);
-        // Fallback: first active main branch
-        branch = await prisma.branch.findFirst({
-          where: { isActive: true, isMain: true },
-          include: { restaurant: { select: { id: true, slug: true, name: true, nameAr: true, isActive: true } } },
-        });
-        if (branch) console.log(`   Fallback to main branch: ${branch.name} (${branch.slug})`);
-      }
-    } else {
+    }
+    if (!branch) {
       branch = await prisma.branch.findFirst({
         where: { isActive: true, isMain: true },
-        include: { restaurant: { select: { id: true, slug: true, name: true, nameAr: true, isActive: true } } },
+        select: { id: true, name: true, nameAr: true, slug: true, isActive: true, apiKey: true, restaurant: { select: { id: true, name: true, nameAr: true, isActive: true } } },
       });
-      if (branch) console.log(`   No slug provided, using first active main branch: ${branch.name}`);
     }
 
     if (!branch || !branch.isActive) {
@@ -125,9 +113,6 @@ router.post('/login', async (req: any, res) => {
       userId: user.id,
       role: normalizedRole,
       branchId: branch.id,
-      restaurantId: branch.restaurantId,
-      branchSlug: branch.slug,
-      restaurantSlug: branch.restaurant.slug,
       name: user.name,
     };
 
@@ -145,8 +130,7 @@ router.post('/login', async (req: any, res) => {
         pin: user.pin,           // bcrypt hash — used by device for offline PIN cache
         isActive: user.isActive,
         createdAt: user.createdAt,
-        restaurantId: branch.id, // backward compat: stores branchId here
-        branchId: branch.id,     // explicit branchId for new clients
+        branchId: branch.id,
       },
       restaurant: {
         id: branch.id,
@@ -155,7 +139,7 @@ router.post('/login', async (req: any, res) => {
         slug: branch.slug,
         apiKey: branch.apiKey ?? undefined,
         restaurantId: branch.restaurantId,
-        restaurantSlug: branch.restaurant.slug,
+        restaurantSlug: branch.restaurant?.slug ?? '',
         restaurantName: branch.restaurant?.name ?? branch.name,
         restaurantNameAr: branch.restaurant?.nameAr ?? branch.nameAr,
       },
@@ -168,20 +152,10 @@ router.post('/login', async (req: any, res) => {
 
 router.get('/info', async (req: any, res) => {
   try {
-    const slug = req.query.restaurantSlug as string || req.query.branchSlug as string || req.branchSlug;
-    let branch: any = null;
-    if (slug) {
-      branch = await prisma.branch.findUnique({
-        where: { slug },
-        select: { id: true, name: true, nameAr: true, slug: true },
-      });
-    }
-    if (!branch) {
-      branch = await prisma.branch.findFirst({
-        where: { isActive: true },
-        select: { id: true, name: true, nameAr: true, slug: true },
-      });
-    }
+    const branch = await prisma.branch.findFirst({
+      where: { isActive: true },
+      select: { id: true, name: true, nameAr: true, slug: true },
+    });
     res.json({ restaurant: branch || null });
   } catch (error) {
     res.status(500).json({ error: 'خطأ في جلب معلومات الفرع' });

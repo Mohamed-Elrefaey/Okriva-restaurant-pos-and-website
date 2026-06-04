@@ -5,22 +5,8 @@ const router = Router();
 
 router.get('/unified-menu', async (req, res) => {
   try {
-    const { restaurantSlug } = req.query;
-
-    if (!restaurantSlug) {
-      return res.status(400).json({ error: 'restaurantSlug مطلوب' });
-    }
-
-    const restaurant = await prisma.restaurant.findUnique({
-      where: { slug: restaurantSlug as string, isActive: true },
-    });
-
-    if (!restaurant) {
-      return res.status(404).json({ error: 'المطعم غير موجود' });
-    }
-
     const branches = await prisma.branch.findMany({
-      where: { restaurantId: restaurant.id, isActive: true },
+      where: { isActive: true },
       select: { id: true, name: true, nameAr: true },
     });
 

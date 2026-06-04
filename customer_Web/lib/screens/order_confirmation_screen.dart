@@ -11,12 +11,10 @@ import '../utils/customer_theme.dart';
 
 class OrderConfirmationScreen extends StatefulWidget {
   final String orderId;
-  final String restaurantSlug;
 
   const OrderConfirmationScreen({
     super.key,
     required this.orderId,
-    required this.restaurantSlug,
   });
 
   @override
@@ -58,10 +56,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
   }
 
   void _connectSocket() {
-    CustomerSocketService.connect(
-      widget.orderId,
-      restaurantSlug: widget.restaurantSlug,
-    );
+    CustomerSocketService.connect(widget.orderId);
     _socketSub = CustomerSocketService.onOrderStatus.listen((updated) {
       if (!mounted) return;
       final checkout = context.read<CheckoutProvider>();
@@ -571,11 +566,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
                 child: OutlinedButton.icon(
                   onPressed: () {
                     context.read<CheckoutProvider>().reset();
-                    if (widget.restaurantSlug.isNotEmpty) {
-                      context.go('/restaurant/${widget.restaurantSlug}');
-                    } else {
-                      context.go('/');
-                    }
+                    context.go('/');
                   },
                   icon: const Icon(Icons.restaurant_menu_rounded, size: 18),
                   label: Text(
@@ -596,11 +587,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
                 child: FilledButton.icon(
                   onPressed: () {
                     context.read<CheckoutProvider>().reset();
-                    if (widget.restaurantSlug.isNotEmpty) {
-                      context.go('/restaurant/${widget.restaurantSlug}');
-                    } else {
-                      context.go('/');
-                    }
+                    context.go('/');
                   },
                   icon: const Icon(Icons.refresh_rounded, size: 20),
                   label: Text(

@@ -12,7 +12,6 @@ class RestaurantMenuProvider extends ChangeNotifier {
   MenuData? _menu;
   bool _isLoading = false;
   String? _error;
-  String? _currentSlug;
   String? _branchId;
   bool _isPosConnected = false;
   bool _acceptingWebOrders = false;
@@ -25,7 +24,6 @@ class RestaurantMenuProvider extends ChangeNotifier {
   MenuData? get menu => _menu;
   bool get isLoading => _isLoading;
   String? get error => _error;
-  String? get currentSlug => _currentSlug;
   String? get branchId => _branchId;
   bool get isPosConnected => _isPosConnected;
   bool get acceptingWebOrders => _acceptingWebOrders;
@@ -35,16 +33,15 @@ class RestaurantMenuProvider extends ChangeNotifier {
   bool get isMultiBranchMode => (_restaurant?.branches.length ?? 0) > 1;
   bool get canOrder => _acceptingWebOrders && _isPosConnected;
 
-  Future<void> loadRestaurantMenu(String slug) async {
-    if (_currentSlug == slug && _restaurant != null && !_isLoading) return;
-    _currentSlug = slug;
+  Future<void> loadRestaurantMenu() async {
+    if (_restaurant != null && !_isLoading) return;
     _isLoading = true;
     _error = null;
     notifyListeners();
     try {
       final results = await Future.wait([
-        _api.getRestaurantDetail(slug),
-        _api.getUnifiedMenu(slug),
+        _api.getRestaurantDetail(),
+        _api.getUnifiedMenu(),
       ]);
       _restaurant = results[0] as RestaurantDetail;
       _menu = results[1] as MenuData;
@@ -52,7 +49,7 @@ class RestaurantMenuProvider extends ChangeNotifier {
           ? _restaurant!.branches.first.id
           : null;
       _acceptingWebOrders = _restaurant?.hasAnyAcceptingBranch ?? false;
-      _connectSocket(slug);
+      _connectSocket();
       _fetchLiveStatus();
     } catch (e) {
       _error = e.toString();
@@ -62,10 +59,9 @@ class RestaurantMenuProvider extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    if (_currentSlug == null) return;
-    final slug = _currentSlug!;
-    _currentSlug = null;
-    await loadRestaurantMenu(slug);
+    _restaurant = null;
+    _menu = null;
+    await loadRestaurantMenu();
   }
 
   Future<void> _fetchLiveStatus() async {
@@ -89,7 +85,6 @@ class RestaurantMenuProvider extends ChangeNotifier {
     _restaurant = null;
     _menu = null;
     _error = null;
-    _currentSlug = null;
     _branchId = null;
     _isPosConnected = false;
     _acceptingWebOrders = false;
@@ -99,7 +94,7 @@ class RestaurantMenuProvider extends ChangeNotifier {
 
   // ── Real-time presence tracking ───────────────────────────────────────────
 
-  void _connectSocket(String slug) {
+  void _connectSocket() {
     _socket?.dispose();
 
     _socket = io.io(ApiConstants.socketUrl, <String, dynamic>{
@@ -109,7 +104,6 @@ class RestaurantMenuProvider extends ChangeNotifier {
       'reconnectionAttempts': 10,
       'reconnectionDelay': 2000,
       'query': {
-        'restaurantSlug': slug,
         'type': 'customer',
       },
     });

@@ -6,41 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
-// ─── Customer-web–specific models ────────────────────────────────────────────
-
-class RestaurantSummary {
-  final String id;
-  final String name;
-  final String? nameAr;
-  final String slug;
-  final int branchCount;
-  final bool acceptingWebOrders;
-  final String? logoUrl;
-
-  const RestaurantSummary({
-    required this.id,
-    required this.name,
-    this.nameAr,
-    required this.slug,
-    this.branchCount = 0,
-    this.acceptingWebOrders = false,
-    this.logoUrl,
-  });
-
-  factory RestaurantSummary.fromJson(Map<String, dynamic> j) =>
-      RestaurantSummary(
-        id: j['id'] ?? '',
-        name: j['name'] ?? '',
-        nameAr: j['nameAr'],
-        slug: j['slug'] ?? '',
-        branchCount: j['branchCount'] ?? j['_count']?['branches'] ?? 0,
-        acceptingWebOrders: j['acceptingWebOrders'] ?? false,
-        logoUrl: j['logoUrl'],
-      );
-
-  String get displayName => nameAr?.isNotEmpty == true ? nameAr! : name;
-}
-
 class BranchSummary {
   final String id;
   final String name;
@@ -209,7 +174,6 @@ class AvailabilityResult {
 
 class CustomerApiService implements ApiService {
   String? _token;
-  String? _restaurantSlug;
 
   final Dio _dio;
 
@@ -224,7 +188,6 @@ class CustomerApiService implements ApiService {
         )) {
     _dio.interceptors.add(InterceptorsWrapper(
       onError: (error, handler) {
-        // Surface the API error message if present
         return handler.next(error);
       },
     ));
@@ -235,33 +198,13 @@ class CustomerApiService implements ApiService {
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         if (_token != null) 'Authorization': 'Bearer $_token',
-        if (_restaurantSlug != null) 'X-Restaurant-Slug': _restaurantSlug!,
       };
 
   // ── Restaurant / branch info ──────────────────────────────────────────────
 
-  Future<List<RestaurantSummary>> getRestaurants() async {
-    try {
-      final resp = await _dio.get('/customer/restaurants',
-          options: Options(headers: _headers));
-      final list = resp.data as List? ?? [];
-      return list.map((e) => RestaurantSummary.fromJson(e)).toList();
-    } catch (e) {
-      // Fallback to /restaurants/active
-      try {
-        final resp = await _dio.get('/restaurants/active',
-            options: Options(headers: _headers));
-        final list = resp.data as List? ?? [];
-        return list.map((e) => RestaurantSummary.fromJson(e)).toList();
-      } catch (_) {
-        rethrow;
-      }
-    }
-  }
-
-  Future<RestaurantDetail> getRestaurantDetail(String slug) async {
+  Future<RestaurantDetail> getRestaurantDetail() async {
     final resp = await _dio.get('/customer/restaurant',
-        queryParameters: {'slug': slug}, options: Options(headers: _headers));
+        options: Options(headers: _headers));
     return RestaurantDetail.fromJson(resp.data as Map<String, dynamic>);
   }
 
@@ -272,9 +215,8 @@ class CustomerApiService implements ApiService {
     return resp.data as Map<String, dynamic>;
   }
 
-  Future<MenuData> getUnifiedMenu(String restaurantSlug) async {
+  Future<MenuData> getUnifiedMenu() async {
     final resp = await _dio.get('/customer/unified-menu',
-        queryParameters: {'restaurantSlug': restaurantSlug},
         options: Options(headers: _headers));
     final data = resp.data as Map<String, dynamic>;
     final rawProducts = (data['products'] as List?) ?? [];
@@ -429,11 +371,9 @@ class CustomerApiService implements ApiService {
     );
   }
 
-  Future<List<AreaInfo>> getAllAreas(String restaurantSlug) async {
-    dev.log('CustomerApiService: fetching areas for slug=$restaurantSlug');
+  Future<List<AreaInfo>> getAllAreas() async {
     final resp = await _dio.get('/customer/areas/all',
         queryParameters: {
-          'restaurantSlug': restaurantSlug,
           '_t': DateTime.now().millisecondsSinceEpoch.toString(),
         },
         options: Options(headers: {
@@ -445,12 +385,9 @@ class CustomerApiService implements ApiService {
     return list.map((e) => AreaInfo.fromJson(e)).toList();
   }
 
-  Future<List<BranchSummary>> getAcceptingBranches(
-      String restaurantSlug) async {
-    dev.log('CustomerApiService: fetching branches for slug=$restaurantSlug');
+  Future<List<BranchSummary>> getAcceptingBranches() async {
     final resp = await _dio.get('/customer/branches/accepting',
         queryParameters: {
-          'restaurantSlug': restaurantSlug,
           '_t': DateTime.now().millisecondsSinceEpoch.toString(),
         },
         options: Options(headers: {
@@ -503,36 +440,15 @@ class CustomerApiService implements ApiService {
   // ── ApiService interface — auth / restaurant (minimal stubs) ─────────────
 
   @override
-  Future<AuthResponse?> login(String pin,
-          {String? username, String? appType, String? restaurantSlug}) =>
+  Future<AuthResponse?> login(String pin, {String? username, String? appType}) =>
       throw UnsupportedError('Not supported in customer web');
 
   @override
   Future<RestaurantInfo?> getRestaurantInfo() => throw UnsupportedError('');
 
   @override
-  Future<RestaurantInfo?> getRestaurantBySlug(String slug) async {
-    try {
-      final detail = await getRestaurantDetail(slug);
-      return RestaurantInfo(
-        id: detail.id,
-        name: detail.name,
-        nameAr: detail.nameAr,
-        slug: detail.slug,
-        isActive: detail.isActive,
-        acceptingWebOrders: detail.acceptingWebOrders,
-      );
-    } catch (_) {
-      return null;
-    }
-  }
-
-  @override
   Future<WebOrder> createWebOrder(Map<String, dynamic> data) =>
       createWebOrderFromData(data);
-
-  @override
-  void setRestaurantSlug(String slug) => _restaurantSlug = slug;
 
   @override
   void setToken(String token) => _token = token;
@@ -552,24 +468,8 @@ class CustomerApiService implements ApiService {
       throw UnsupportedError('');
 
   @override
-  Future<List<Map<String, dynamic>>> getActiveRestaurants() async {
-    final list = await getRestaurants();
-    return list
-        .map((r) => {
-              'id': r.id,
-              'name': r.name,
-              'nameAr': r.nameAr,
-              'slug': r.slug,
-              'branchCount': r.branchCount,
-              'acceptingWebOrders': r.acceptingWebOrders,
-            })
-        .toList();
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> getBranchesForRestaurant(
-      String restaurantSlug) async {
-    final detail = await getRestaurantDetail(restaurantSlug);
+  Future<List<Map<String, dynamic>>> getBranches() async {
+    final detail = await getRestaurantDetail();
     return detail.branches
         .map((b) => {
               'id': b.id,
@@ -580,10 +480,6 @@ class CustomerApiService implements ApiService {
             })
         .toList();
   }
-
-  @override
-  Future<RestaurantInfo?> getRestaurantStatus(String slug) =>
-      getRestaurantBySlug(slug);
 
   // ── Categories ─────────────────────────────────────────────────────────
 
@@ -1024,11 +920,10 @@ class CustomerApiService implements ApiService {
   Future<Offer?> toggleOffer(String id) => throw UnsupportedError('');
 
   @override
-  Future<List<Offer>> getCustomerOffers(String restaurantSlug) async {
+  Future<List<Offer>> getCustomerOffers() async {
     try {
       final response = await http.get(
-        Uri.parse(
-            '${UrlHelper.getApiUrl()}/customer/offers?restaurantSlug=$restaurantSlug'),
+        Uri.parse('${UrlHelper.getApiUrl()}/customer/offers'),
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);

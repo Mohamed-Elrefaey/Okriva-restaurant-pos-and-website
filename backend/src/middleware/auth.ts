@@ -19,17 +19,12 @@ export interface AuthRequest extends Request {
     id: string;
     role: string;
     branchId?: string;
-    restaurantId?: string;
-    branchSlug?: string;
-    restaurantSlug?: string;
     name?: string;
   };
   userId?: string;
   userRole?: string;
   branchId?: string;
-  restaurantId?: string; // kept for inline index.ts routes backward compat
-  branchSlug?: string;
-  restaurantSlug?: string;
+  restaurantId?: string; // auto-resolved by global middleware (single restaurant)
 }
 
 function extractToken(req: AuthRequest): string | null {
@@ -48,23 +43,17 @@ function setUserFromToken(req: AuthRequest, token: string): boolean {
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as any;
     const userId = decoded.id || decoded.userId || '';
-    const branchId = decoded.branchId || decoded.restaurantId || ''; // fallback for old tokens
+    const branchId = decoded.branchId || '';
 
     req.user = {
       id: userId,
       role: decoded.role,
       branchId,
-      restaurantId: decoded.restaurantId || branchId,
-      branchSlug: decoded.branchSlug || decoded.restaurantSlug,
-      restaurantSlug: decoded.restaurantSlug,
       name: decoded.name,
     };
     req.userId = userId;
     req.userRole = decoded.role;
     req.branchId = branchId;
-    req.restaurantId = decoded.restaurantId || branchId;
-    req.branchSlug = decoded.branchSlug || decoded.restaurantSlug;
-    req.restaurantSlug = decoded.restaurantSlug;
     return true;
   } catch {
     return false;
@@ -97,15 +86,15 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
     return res.status(401).json({ error: 'غير مصرح - رمز دخول غير صالح', code: 'INVALID_TOKEN' });
   }
 
-  // Admin can switch branch via X-Branch-ID header
+  // Admin can switch branch via X-Branch-ID header (single restaurant)
   if ((req.userRole || '').toLowerCase() === 'admin') {
     const overrideBranchId = req.headers['x-branch-id'] as string | undefined;
     if (overrideBranchId && overrideBranchId !== req.branchId) {
       const targetBranch = await prisma.branch.findUnique({
         where: { id: overrideBranchId },
-        select: { id: true, restaurantId: true, isActive: true },
+        select: { id: true, isActive: true },
       }).catch(() => null);
-      if (targetBranch && targetBranch.restaurantId === req.restaurantId && targetBranch.isActive) {
+      if (targetBranch?.isActive) {
         req.branchId = overrideBranchId;
         if (req.user) req.user.branchId = overrideBranchId;
       }
@@ -140,14 +129,14 @@ export async function requireAdmin(req: AuthRequest, res: Response, next: NextFu
     return res.status(403).json({ error: 'هذه الميزة متاحة للمدير فقط' });
   }
 
-  // Admin branch switching via X-Branch-ID header
+  // Admin branch switching via X-Branch-ID header (single restaurant)
   const overrideBranchId = req.headers['x-branch-id'] as string | undefined;
   if (overrideBranchId && overrideBranchId !== req.branchId) {
     const targetBranch = await prisma.branch.findUnique({
       where: { id: overrideBranchId },
-      select: { id: true, restaurantId: true, isActive: true },
+      select: { id: true, isActive: true },
     }).catch(() => null);
-    if (targetBranch && targetBranch.restaurantId === req.restaurantId && targetBranch.isActive) {
+    if (targetBranch?.isActive) {
       req.branchId = overrideBranchId;
       if (req.user) req.user.branchId = overrideBranchId;
     }

@@ -16,9 +16,7 @@ import '../widgets/cart_badge_button.dart';
 import '../widgets/offer_carousel.dart';
 
 class RestaurantMenuScreen extends StatefulWidget {
-  final String slug;
-
-  const RestaurantMenuScreen({super.key, required this.slug});
+  const RestaurantMenuScreen({super.key});
 
   @override
   State<RestaurantMenuScreen> createState() => _RestaurantMenuScreenState();
@@ -33,9 +31,9 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<RestaurantMenuProvider>().loadRestaurantMenu(widget.slug);
+      context.read<RestaurantMenuProvider>().loadRestaurantMenu();
       final cart = context.read<CartProvider>();
-      cart.setStorageKey(widget.slug);
+      cart.setStorageKey('default');
       cart.loadSavedCart();
     });
   }
@@ -405,7 +403,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     return Column(
       children: [
         if (!canOrder) _buildOrdersPausedBanner(),
-        OfferCarousel(restaurantSlug: widget.slug),
+        const OfferCarousel(),
         _buildSearchBar(),
         _buildCategoryPills(context, categories),
         Expanded(
@@ -625,8 +623,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                                   onPressed: canCheckout
                                       ? () {
                                           Navigator.pop(context);
-                                          context.go(
-                                              '/restaurant/${widget.slug}/checkout');
+                                          context.go('/checkout');
                                         }
                                       : () {
                                           Navigator.pop(context);
@@ -700,8 +697,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
             ),
           ),
           FilledButton.icon(
-            onPressed: () =>
-                context.go('/restaurant/${widget.slug}/checkout'),
+            onPressed: () => context.go('/checkout'),
             icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 20),
             label: Text(
               'إتمام الطلب',
@@ -755,7 +751,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
               label: const Text('إعادة المحاولة'),
               onPressed: () {
                 provider.clearError();
-                provider.loadRestaurantMenu(widget.slug);
+                provider.loadRestaurantMenu();
               },
             ),
           ],

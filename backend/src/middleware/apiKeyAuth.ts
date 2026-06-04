@@ -31,7 +31,8 @@ export interface ApiKeyRequest extends Request {
  * from the key itself (not the requested ID).  This lets POS devices push
  * under a local UUID that doesn't exist on the server yet.
  *
- * Sets req.branchId + req.restaurantId on success.
+ * Sets req.branchId + req.restaurantId (restaurantId is also auto-set
+ * by the global middleware — this ensures it's set before the middleware).
  */
 export async function requireApiKey(
   req: ApiKeyRequest,

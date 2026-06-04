@@ -3,10 +3,10 @@ import { prisma } from '../../index';
 
 const router = Router();
 
-// GET /api/customer/restaurants — List all active restaurants with web-orders status
+// GET /api/customer/restaurants — Single restaurant, returns its data directly
 router.get('/restaurants', async (req, res) => {
   try {
-    const restaurants = await prisma.restaurant.findMany({
+    const restaurant = await prisma.restaurant.findFirst({
       where: { isActive: true },
       include: {
         branches: {
@@ -19,40 +19,34 @@ router.get('/restaurants', async (req, res) => {
         },
         _count: { select: { branches: { where: { isActive: true } } } },
       },
-      orderBy: { name: 'asc' },
     });
 
-    res.json(
-      restaurants.map((r) => ({
-        id: r.id,
-        name: r.name,
-        nameAr: r.nameAr,
-        slug: r.slug,
-        isActive: r.isActive,
-        branchCount: r._count.branches,
-        // Accepting only when admin enabled it AND POS is live
-        acceptingWebOrders: r.branches.some(
-          (b) => b.acceptingWebOrders && b.branchStatus?.isPosConnected === true,
-        ),
-      })),
-    );
+    if (!restaurant) {
+      return res.json([]);
+    }
+
+    res.json([{
+      id: restaurant.id,
+      name: restaurant.name,
+      nameAr: restaurant.nameAr,
+      slug: restaurant.slug,
+      isActive: restaurant.isActive,
+      branchCount: restaurant._count.branches,
+      acceptingWebOrders: restaurant.branches.some(
+        (b) => b.acceptingWebOrders && b.branchStatus?.isPosConnected === true,
+      ),
+    }]);
   } catch (error: any) {
     console.error('Get customer restaurants error:', error);
     res.status(500).json({ error: error.message });
   }
 });
 
-// GET /api/customer/restaurant?slug=X — Restaurant details plus branches
+// GET /api/customer/restaurant — Restaurant details plus branches (no slug needed)
 router.get('/restaurant', async (req, res) => {
   try {
-    const { slug } = req.query;
-
-    if (!slug) {
-      return res.status(400).json({ error: 'slug مطلوب' });
-    }
-
-    const restaurant = await prisma.restaurant.findUnique({
-      where: { slug: slug as string, isActive: true },
+    const restaurant = await prisma.restaurant.findFirst({
+      where: { isActive: true },
       include: {
         branches: {
           where: { isActive: true },
@@ -75,7 +69,6 @@ router.get('/restaurant', async (req, res) => {
       return res.status(404).json({ error: 'المطعم غير موجود' });
     }
 
-    // A branch is "live" only when admin enabled it AND the POS is connected
     const isBranchLive = (b: { acceptingWebOrders: boolean; branchStatus: { isPosConnected: boolean } | null }) =>
       b.acceptingWebOrders && b.branchStatus?.isPosConnected === true;
 
@@ -104,26 +97,12 @@ router.get('/restaurant', async (req, res) => {
   }
 });
 
-// GET /api/customer/areas/all?restaurantSlug=X
+// GET /api/customer/areas/all — All areas for the single restaurant
 router.get('/areas/all', async (req, res) => {
   try {
-    const { restaurantSlug } = req.query;
-
-    if (!restaurantSlug) {
-      return res.status(400).json({ error: 'restaurantSlug مطلوب' });
-    }
-
-    const restaurant = await prisma.restaurant.findUnique({
-      where: { slug: restaurantSlug as string },
-    });
-
-    if (!restaurant) {
-      return res.status(404).json({ error: 'المطعم غير موجود' });
-    }
-
     const areas = await prisma.area.findMany({
       where: {
-        branch: { restaurantId: restaurant.id, isActive: true, acceptingWebOrders: true },
+        branch: { isActive: true, acceptingWebOrders: true },
         isActive: true,
       },
       include: {
@@ -139,7 +118,7 @@ router.get('/areas/all', async (req, res) => {
       orderBy: [{ branch: { isMain: 'desc' } }, { nameAr: 'asc' }],
     });
 
-    console.log(`🌍 Areas query: restaurant=${restaurant.nameAr}(${restaurant.id}), found=${areas.length} areas from ${new Set(areas.map(a => a.branchId)).size} branch(es)`);
+    console.log(`🌍 Areas: found ${areas.length} areas from ${new Set(areas.map(a => a.branchId)).size} branch(es)`);
 
     res.json(
       areas.map((a) => ({

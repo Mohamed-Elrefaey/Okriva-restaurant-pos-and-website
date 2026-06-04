@@ -4,14 +4,10 @@ import { AuthRequest, requireAdmin } from '../middleware/auth';
 
 const router = Router();
 
-router.get('/info', async (req: AuthRequest, res) => {
+router.get('/info', async (_req: AuthRequest, res) => {
   try {
-    const slug = req.query.restaurantSlug as string || req.restaurantSlug;
-    if (!slug) {
-      return res.status(400).json({ error: 'معرف المطعم مطلوب' });
-    }
-    const restaurant = await prisma.branch.findUnique({
-      where: { slug },
+    const branch = await prisma.branch.findFirst({
+      where: { isActive: true },
       select: {
         id: true,
         name: true,
@@ -22,10 +18,10 @@ router.get('/info', async (req: AuthRequest, res) => {
         logoUrl: true,
       },
     });
-    if (!restaurant) {
+    if (!branch) {
       return res.status(404).json({ error: 'المطعم غير موجود' });
     }
-    res.json({ restaurant });
+    res.json({ restaurant: branch });
   } catch (error) {
     console.error('Restaurant info error:', error);
     res.status(500).json({ error: 'خطأ في جلب معلومات المطعم' });

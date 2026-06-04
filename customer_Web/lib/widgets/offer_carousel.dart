@@ -7,9 +7,7 @@ import 'package:quickserve_shared/providers/cart_provider.dart';
 import '../services/customer_api_service.dart';
 
 class OfferCarousel extends StatefulWidget {
-  final String restaurantSlug;
-
-  const OfferCarousel({super.key, required this.restaurantSlug});
+  const OfferCarousel({super.key});
 
   @override
   State<OfferCarousel> createState() => _OfferCarouselState();
@@ -51,7 +49,7 @@ class _OfferCarouselState extends State<OfferCarousel> {
   Future<void> _loadOffers() async {
     try {
       final api = context.read<CustomerApiService>();
-      final offers = await api.getCustomerOffers(widget.restaurantSlug);
+      final offers = await api.getCustomerOffers();
       if (mounted) setState(() => _offers = offers);
     } catch (_) {}
   }

@@ -10,9 +10,7 @@ import '../utils/customer_theme.dart';
 final _egyptPhoneRegex = RegExp(r'^01[0125][0-9]{8}$');
 
 class CheckoutScreen extends StatefulWidget {
-  final String restaurantSlug;
-
-  const CheckoutScreen({super.key, required this.restaurantSlug});
+  const CheckoutScreen({super.key});
 
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
@@ -33,9 +31,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _nameController.text = cart.customerName;
       _phoneController.text = cart.customerPhone;
       final checkout = context.read<CheckoutProvider>();
-      debugPrint('CheckoutScreen: loading data for slug=${widget.restaurantSlug}');
-      checkout.loadAvailableAreas(widget.restaurantSlug, forceRefresh: true);
-      checkout.loadAcceptingBranches(widget.restaurantSlug, forceRefresh: true);
+      checkout.loadAvailableAreas(forceRefresh: true);
+      checkout.loadAcceptingBranches(forceRefresh: true);
     });
   }
 
@@ -78,7 +75,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
     final order = await checkout.placeOrder(
-      restaurantSlug: widget.restaurantSlug,
       customerName: _nameController.text.trim(),
       customerPhone: _phoneController.text.trim(),
       deliveryAddress:
@@ -88,7 +84,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (!mounted) return;
     if (order != null) {
       context.read<CartProvider>().clearCart();
-      context.go('/order/${order.id}?slug=${widget.restaurantSlug}');
+      context.go('/order/${order.id}');
     } else {
       _showSnack(checkout.error ?? 'حدث خطأ في تقديم الطلب');
     }
@@ -216,7 +212,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           .toSet();
       cart.removeItemsByProductId(ids);
       if (cart.isEmpty) {
-        context.go('/restaurant/${widget.restaurantSlug}');
+        context.go('/');
       }
     } else if (action == 'change') {
       if (isDelivery) {
@@ -240,7 +236,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             Icons.arrow_back_rounded,
             color: CustomerColors.onSurface,
           ),
-          onPressed: () => context.go('/restaurant/${widget.restaurantSlug}'),
+          onPressed: () => context.go('/'),
         ),
         title: Text(
           'إتمام الطلب',
@@ -287,8 +283,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     ),
                     const SizedBox(height: 16),
                     OutlinedButton(
-                      onPressed: () =>
-                          context.go('/restaurant/${widget.restaurantSlug}'),
+                    onPressed: () => context.go('/'),
                       child: const Text('تصفح القائمة'),
                     ),
                   ],
@@ -539,7 +534,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 selected: !checkout.isDelivery,
                 onTap: () {
                   checkout.setOrderType(OrderType.pickup);
-                  checkout.loadAcceptingBranches(widget.restaurantSlug);
+                  checkout.loadAcceptingBranches();
                 },
               ),
             ),

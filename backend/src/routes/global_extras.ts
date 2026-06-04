@@ -7,12 +7,7 @@ const router = Router();
 
 router.get('/', async (req: AuthRequest, res) => {
   try {
-    const restaurantSlug = req.query.restaurantSlug as string || req.restaurantSlug;
-    let branchId = (req.query.restaurantId as string) || req.branchId;
-    if (!branchId && restaurantSlug) {
-      const restaurant = await prisma.branch.findUnique({ where: { slug: restaurantSlug } });
-      if (restaurant) branchId = restaurant.id;
-    }
+    const branchId = req.branchId;
     const where: any = { isActive: true };
     if (branchId) {
       where.branchId = branchId;
@@ -49,17 +44,12 @@ router.get('/download-template', async (_req, res) => {
 
 router.get('/:id', async (req: AuthRequest, res) => {
   try {
-    const restaurantSlug = req.query.restaurantSlug as string || req.restaurantSlug;
-    let rid = (req.query.restaurantId as string) || req.branchId;
-    if (!rid && restaurantSlug) {
-      const restaurant = await prisma.branch.findUnique({ where: { slug: restaurantSlug } });
-      if (restaurant) rid = restaurant.id;
-    }
-    if (!rid) {
+    const branchId = req.branchId;
+    if (!branchId) {
       return res.status(400).json({ error: 'معرف المطعم مطلوب' });
     }
     const extra = await prisma.globalExtra.findFirst({
-      where: { id: req.params.id, branchId: rid },
+      where: { id: req.params.id, branchId },
     });
     if (!extra) {
       return res.status(404).json({ error: 'الإضافة غير موجودة' });

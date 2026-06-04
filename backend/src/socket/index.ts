@@ -52,14 +52,12 @@ export function setupSocket(io: Server) {
         userId?: string;
         role?: string;
         branchId?: string;
-        restaurantSlug?: string;
       };
 
       socket.data.user = {
         id: decoded.id || decoded.userId || '',
         role: decoded.role || '',
         branchId: decoded.branchId,
-        restaurantSlug: decoded.restaurantSlug,
       };
 
       next();
@@ -70,36 +68,32 @@ export function setupSocket(io: Server) {
   });
 
   io.on('connection', async (socket: Socket) => {
-    const { restaurantId, restaurantSlug, orderId, deviceId, type } = socket.handshake.query || {};
+    const { restaurantId, orderId, deviceId, type } = socket.handshake.query || {};
 
     if (restaurantId) {
       if (type === 'admin') {
         const room = `admin_${restaurantId}`;
         socket.join(room);
         socket.data.isAdmin     = true;
-        socket.data.restaurantId = restaurantId as string;
         console.log(`📍 Admin joined room ${room} [${socket.id}]`);
 
-        // Register admin socket + deliver any buffered data
         registerAdminSocket(restaurantId as string, socket.id);
         deliverBufferedData(restaurantId as string, socket.id).catch(console.error);
 
       } else {
         const branchId = restaurantId as string;
 
-        // Try to find the branch — it could be a server-side UUID or a local SQLite UUID
         let branch = await prisma.branch.findUnique({
           where: { id: branchId },
-          include: { restaurant: { select: { slug: true } } }
+          select: { id: true, slug: true, isActive: true, acceptingWebOrders: true }
         });
 
-        // If not found by ID, try to resolve via JWT branchId
         if (!branch && socket.data.user?.branchId) {
           const userBranchId = socket.data.user.branchId as string;
           if (userBranchId !== branchId) {
             branch = await prisma.branch.findUnique({
               where: { id: userBranchId },
-              include: { restaurant: { select: { slug: true } } }
+              select: { id: true, slug: true, isActive: true, acceptingWebOrders: true }
             });
             if (branch) {
               console.log(`🔀 POS branchId resolved: ${branchId} → ${userBranchId}`);
@@ -134,11 +128,6 @@ export function setupSocket(io: Server) {
             });
             console.log(`✅ POS connected — isPosConnected=true for branch ${resolvedBranchId}`);
 
-            io.to(`restaurant_${branch.restaurant.slug}`).emit('web_orders_status_changed', {
-              branchId: resolvedBranchId,
-              acceptingWebOrders: branch.acceptingWebOrders,
-              isPosConnected: true,
-            });
             io.to(`branch:${resolvedBranchId}:customers`).emit('web_orders_status_changed', {
               branchId: resolvedBranchId,
               acceptingWebOrders: branch.acceptingWebOrders,
@@ -153,37 +142,19 @@ export function setupSocket(io: Server) {
       }
     }
 
-    // Customer web clients join restaurant_{slug} room for menu-level events
-    if (restaurantSlug) {
-      const room = `restaurant_${restaurantSlug}`;
-      socket.join(room);
-      console.log(`📍 Customer web joined room ${room} [${socket.id}]`);
-
-      // Send current POS connection status and join branch-specific room
-      try {
-        const restaurant = await prisma.restaurant.findUnique({
-          where: { slug: restaurantSlug as string }
+    // Customer web clients join branch-specific room
+    if (type === 'customer') {
+      for (const branch of await prisma.branch.findMany({ where: { isActive: true }, select: { id: true } })) {
+        socket.join(`branch:${branch.id}:customers`);
+      }
+      // Send POS connection status for each branch
+      const statuses = await prisma.branchStatus.findMany({ select: { branchId: true, isPosConnected: true } });
+      for (const s of statuses) {
+        socket.emit('pos_connection_status', {
+          branchId: s.branchId,
+          isPosConnected: s.isPosConnected || false,
+          canAcceptWebOrders: s.isPosConnected || false,
         });
-        if (restaurant) {
-          const branch = await prisma.branch.findFirst({
-            where: { restaurantId: restaurant.id, isActive: true }
-          });
-          if (branch) {
-            // Join branch-specific customer room for targeted socket events
-            socket.join(`branch:${branch.id}:customers`);
-            console.log(`📍 Customer joined room branch:${branch.id}:customers [${socket.id}]`);
-
-            const status = await prisma.branchStatus.findUnique({
-              where: { branchId: branch.id }
-            });
-            socket.emit('pos_connection_status', {
-              isPosConnected: status?.isPosConnected || false,
-              canAcceptWebOrders: status?.isPosConnected || false
-            });
-          }
-        }
-      } catch (e) {
-        console.error('Error sending POS status:', e);
       }
     }
 
@@ -268,7 +239,6 @@ export function setupSocket(io: Server) {
             id: decoded.id || decoded.userId || '',
             role: decoded.role || '',
             branchId: decoded.branchId,
-            restaurantSlug: decoded.restaurantSlug,
           };
           console.log(`🔄 Token refreshed for socket ${socket.id}`);
         } catch (err: any) {
@@ -280,14 +250,12 @@ export function setupSocket(io: Server) {
     socket.on('disconnect', async () => {
       console.log(`🔌 Disconnected: ${socket.id}`);
 
-      // Unregister from sync buffer tracking
       if (socket.data.isAdmin) {
         unregisterAdminSocket(socket.id);
       } else if (socket.data.branchId) {
         unregisterBranchSocket(socket.id);
       }
 
-      // If POS disconnected, update status
       const disconnectingBranchId = socket.data.branchId as string | undefined;
       if (disconnectingBranchId) {
         try {
@@ -301,22 +269,11 @@ export function setupSocket(io: Server) {
           });
           console.log(`🔴 POS disconnected — isPosConnected=false for branch ${disconnectingBranchId}`);
 
-          const disconnectedBranch = await prisma.branch.findUnique({
-            where: { id: disconnectingBranchId },
-            include: { restaurant: { select: { slug: true } } }
+          io.to(`branch:${disconnectingBranchId}:customers`).emit('web_orders_status_changed', {
+            branchId: disconnectingBranchId,
+            acceptingWebOrders: false,
+            isPosConnected: false,
           });
-          if (disconnectedBranch?.restaurant) {
-            io.to(`restaurant_${disconnectedBranch.restaurant.slug}`).emit('web_orders_status_changed', {
-              branchId: disconnectingBranchId,
-              acceptingWebOrders: false,
-              isPosConnected: false,
-            });
-            io.to(`branch:${disconnectingBranchId}:customers`).emit('web_orders_status_changed', {
-              branchId: disconnectingBranchId,
-              acceptingWebOrders: false,
-              isPosConnected: false,
-            });
-          }
         } catch (e) {
           console.error('❌ Error tracking POS disconnection:', e);
         }
@@ -356,9 +313,9 @@ export function emitToCustomer(orderId: string, event: string, data: any) {
   }
 }
 
-export function emitToCustomerRestaurant(slug: string, event: string, data: any) {
+export function emitToCustomerRestaurant(_slug: string, event: string, data: any) {
   if (socketIO) {
-    socketIO.to(`restaurant_${slug}`).emit(event, data);
+    socketIO.emit(event, data);
   }
 }
 
