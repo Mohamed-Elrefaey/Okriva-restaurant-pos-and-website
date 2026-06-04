@@ -42,6 +42,8 @@ const io = new Server(httpServer, {
     methods: ['GET', 'POST'],
     credentials: true,
   },
+  pingTimeout: 60000,
+  pingInterval: 25000,
 });
 
 export const prisma = prismaDefault;
@@ -52,7 +54,10 @@ app.use(cors({
   origin: _corsOriginFn,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Restaurant-ID', 'X-Restaurant-Slug', 'X-Branch-ID'],
+  // Cache-Control / Pragma are sent by the customer web on no-cache GETs
+  // (areas/all, branches/accepting). Omitting them fails the CORS preflight,
+  // which surfaces in Dio/Flutter web as "XMLHttpRequest onError".
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Restaurant-ID', 'X-Restaurant-Slug', 'X-Branch-ID', 'Cache-Control', 'Pragma'],
 }));
 
 // ── Login rate limiter (in-memory, resets on restart) ──────────────────────
@@ -201,6 +206,12 @@ app.get('/api/restaurants/by-slug/:slug', async (req: any, res) => {
 // Public web orders endpoint (no auth)
 const webOrderRoutes = require('./routes/web_orders').default;
 app.use('/api/web-orders', webOrderRoutes);
+
+// No-cache middleware for all customer-facing endpoints
+app.use('/api/customer', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  next();
+});
 
 // Public customer endpoints (no auth) — branch/area info for web ordering
 const customerBranchRoutes = require('./routes/customer/branches').default;
@@ -379,9 +390,20 @@ app.use('/api/reports/export', requireAdmin, reportExportRoutes);
 app.use('/api/categories', categoryUploadRoutes);
 app.use('/api/products', productUploadRoutes);
 
+// Offers — admin CRUD
+const offerRoutes = require('./routes/offers').default;
+app.use('/api/offers', requireAdmin, offerRoutes);
+
+// Customer-facing active offers (no auth)
+const customerOfferRoutes = require('./routes/customer/customer-offers').default;
+app.use('/api/customer/offers', customerOfferRoutes);
+
 // Serve customer web build (Flutter app)
 const customerWebPath = path.join(__dirname, '../../customer_web/build/web');
 app.use(express.static(customerWebPath));
+
+// Serve uploaded images (products, etc.)
+app.use('/uploads', express.static(path.join(__dirname, '../public/uploads')));
 
 // Catch-all: serve customer web index.html for client-side routing (non-API GET paths)
 app.get('*', (req, res, next) => {
