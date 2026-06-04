@@ -102,10 +102,46 @@ class LocalDataService {
 
   // ── Customers ─────────────────────────────────────────────────────────────
 
+  /// Returns all customers visible to the admin screen.
+  ///
+  /// Customers may have been saved with either the restaurant UUID (correct) or
+  /// a branch UUID (legacy: when BranchProvider.restaurantId was null the cart
+  /// fell back to currentBranchId). Querying by both avoids empty results.
   static Future<List<Map<String, dynamic>>> getCustomers({
     String? search,
-  }) async =>
-      OfflineDatabaseService.searchCustomers(await _rid(), query: search);
+  }) async {
+    final restaurantId = await _rid();
+    final db = await LocalDatabase.database;
+
+    // Collect all IDs that customers may have been stored under.
+    final branchRows = await db.query('branch', columns: ['id']);
+    final ids = <String>{
+      if (restaurantId.isNotEmpty) restaurantId,
+      for (final r in branchRows)
+        if ((r['id'] as String?)?.isNotEmpty == true) r['id'] as String,
+    };
+
+    if (ids.isEmpty) return [];
+
+    final placeholders = List.filled(ids.length, '?').join(',');
+    final args = ids.toList();
+
+    if (search != null && search.isNotEmpty) {
+      return db.rawQuery(
+        'SELECT * FROM customer '
+        'WHERE restaurant_id IN ($placeholders) '
+        '  AND (name LIKE ? OR phone LIKE ?) '
+        'ORDER BY last_order_at DESC',
+        [...args, '%$search%', '%$search%'],
+      );
+    }
+    return db.rawQuery(
+      'SELECT * FROM customer '
+      'WHERE restaurant_id IN ($placeholders) '
+      'ORDER BY last_order_at DESC',
+      args,
+    );
+  }
 
   static Future<String> saveCustomer(Map<String, dynamic> data) async {
     final rid = await _rid();
@@ -127,8 +163,9 @@ class LocalDataService {
 
   /// Saves or updates a driver. When the data has no `id`, checks for an
   /// existing driver with the same phone number to prevent duplicates.
-  static Future<String> saveDriver(Map<String, dynamic> data) async {
-    final rid = await _rid();
+  /// Provide [restaurantId] to override the auto-resolved restaurant ID.
+  static Future<String> saveDriver(Map<String, dynamic> data, {String? restaurantId}) async {
+    final rid = restaurantId ?? await _rid();
     final phone = (data['phone'] as String?)?.trim() ?? '';
 
     // If no explicit ID, try to find existing driver by phone to reuse

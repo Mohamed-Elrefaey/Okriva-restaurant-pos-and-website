@@ -30,7 +30,8 @@ class _CartPanelState extends State<CartPanel> {
     // Capture services before any async gap
     final auth = context.read<AuthProvider>();
     final api = context.read<RestaurantApiService>();
-    final restaurantId = auth.currentUser?.restaurantId ?? '';
+    final branchProvider = context.read<BranchProvider>();
+    final restaurantId = branchProvider.restaurantId ?? auth.currentUser?.restaurantId ?? '';
 
     // Helper: load address rows from local DB and map to camelCase JSON list
     Future<List<Map<String, dynamic>>> loadLocalAddresses(String customerId) async {
@@ -212,6 +213,14 @@ class _CartPanelState extends State<CartPanel> {
           ?? auth.currentUser?.restaurantId
           ?? offlineUser?.restaurantId ?? '';
 
+      // Actual restaurant UUID for customer table operations.
+      // Use resolveRestaurantId() (reads the restaurant table) — this always matches
+      // what LocalDataService.getCustomers queries. BranchProvider.restaurantId can be
+      // set to branchId by LocalAuthService, causing a mismatch; resolving directly
+      // from the restaurant table avoids that.
+      final customerRestaurantId =
+          await LocalDatabase.resolveRestaurantId() ?? restaurantId;
+
       // التقاط بيانات العميل قبل مسح السلة
       final customerPhone = cart.customerPhone;
       final customerName = cart.customerName;
@@ -221,8 +230,8 @@ class _CartPanelState extends State<CartPanel> {
       // If the phone is already registered locally, use the saved name
       // and ignore whatever the cashier typed.
       final String resolvedCustomerName;
-      if (customerPhone.isNotEmpty && restaurantId.isNotEmpty) {
-        final saved = await _getSavedCustomerName(customerPhone, restaurantId);
+      if (customerPhone.isNotEmpty && customerRestaurantId.isNotEmpty) {
+        final saved = await _getSavedCustomerName(customerPhone, customerRestaurantId);
         resolvedCustomerName = saved ?? customerName;
         if (saved != null && saved != customerName) {
           debugPrint('CartPanel: ignored typed name "$customerName", '
@@ -321,26 +330,26 @@ class _CartPanelState extends State<CartPanel> {
           customerPhone: customerPhone,
           customerName: resolvedCustomerName,
           hasCustomer: hasCustomer,
-          restaurantId: restaurantId,
+          restaurantId: customerRestaurantId,
         );
       } else {
         // Trigger an immediate sync cycle so the order reaches the server quickly.
         SyncService.trySync().catchError((_) => false);
         // Save new customer record for offline lookup (best-effort).
         // Phone = unique key: only pass name for genuinely new customers.
-        if (customerPhone.isNotEmpty && !hasCustomer && restaurantId.isNotEmpty) {
-          final savedName = await _getSavedCustomerName(customerPhone, restaurantId);
+        if (customerPhone.isNotEmpty && !hasCustomer && customerRestaurantId.isNotEmpty) {
+          final savedName = await _getSavedCustomerName(customerPhone, customerRestaurantId);
           final nameToSend = savedName ?? (customerName.isNotEmpty ? customerName : null);
           if (nameToSend != null) {
             api.findOrCreateCustomer(customerPhone, name: nameToSend)
                 .then((customer) {
-              OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
+              OfflineDatabaseService.saveCustomer(customer.toJson(), customerRestaurantId)
                   .catchError((_) {});
             }).catchError((_) {});
           } else {
             api.findOrCreateCustomer(customerPhone)
                 .then((customer) {
-              OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
+              OfflineDatabaseService.saveCustomer(customer.toJson(), customerRestaurantId)
                   .catchError((_) {});
             }).catchError((_) {});
           }
