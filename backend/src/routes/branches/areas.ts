@@ -23,12 +23,14 @@ router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
     const targetBranchId = await resolveSyncBranch(req, res, branchId);
     if (!targetBranchId) return;
 
+    const incomingIds: string[] = [];
     let upserted = 0;
     for (const a of items) {
       const id = (a['id'] as string | undefined)?.trim();
       const nameAr = ((a['name_ar'] ?? a['nameAr'] ?? a['name']) as string | undefined)?.trim();
       const name = ((a['name'] ?? a['nameAr']) as string | undefined)?.trim();
       if (!id || !nameAr) continue;
+      incomingIds.push(id);
       await prisma.area.upsert({
         where: { id },
         create: {
@@ -52,6 +54,25 @@ router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
       });
       upserted++;
     }
+
+    // Replace semantics: remove any branch areas the POS didn't send.
+    // Null out FK references first (same pattern as the DELETE route) so that
+    // historical orders and addresses keep their data but the stale area row is
+    // removed — prevents stale seed/legacy areas from appearing on the customer web.
+    if (incomingIds.length > 0) {
+      const stale = await prisma.area.findMany({
+        where: { branchId: targetBranchId, id: { notIn: incomingIds } },
+        select: { id: true },
+      });
+      if (stale.length > 0) {
+        const staleIds = stale.map((s) => s.id);
+        await prisma.order.updateMany({ where: { areaId: { in: staleIds } }, data: { areaId: null } });
+        await prisma.customerAddress.updateMany({ where: { areaId: { in: staleIds } }, data: { areaId: null } });
+        await prisma.area.deleteMany({ where: { id: { in: staleIds } } });
+        console.log(`🧹 bulk-sync areas: removed ${stale.length} stale area(s) from branch ${targetBranchId}: ${staleIds.join(', ')}`);
+      }
+    }
+
     emitAreasUpdated(targetBranchId);
     res.json({ success: true, count: upserted });
   } catch (e: any) {
