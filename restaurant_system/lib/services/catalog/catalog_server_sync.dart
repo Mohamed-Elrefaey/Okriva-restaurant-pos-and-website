@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../local_database.dart';
 import '../local_auth_service.dart';
 import '../local_data_service.dart'; // broadened ID queries for areas/drivers
@@ -105,20 +106,21 @@ class CatalogServerSync {
         '${branches.length} branches to server');
   }
 
-  /// Get the branch API key from the local DB (never expires).
+  /// Get the branch API key from local storage (never expires).
+  /// The branch table does not have an api_key column; the key is saved to
+  /// SharedPreferences + OfflineDatabaseService preferences by
+  /// LocalDatabase.saveBranchConfig() during login.
   static Future<String?> _getApiKey(String branchId) async {
+    // 1. Try OfflineDatabaseService SQLite preferences (survives reset)
     try {
-      final db = await LocalDatabase.database;
-      final rows = await db.query('branch',
-        columns: ['api_key'],
-        where: 'id = ?',
-        whereArgs: [branchId],
-        limit: 1,
-      );
-      if (rows.isNotEmpty) {
-        final key = rows.first['api_key'] as String?;
-        if (key != null && key.isNotEmpty) return key;
-      }
+      final fromDb = await OfflineDatabaseService.getPreference('api_key');
+      if (fromDb != null && fromDb.isNotEmpty) return fromDb;
+    } catch (_) {}
+    // 2. Try SharedPreferences (shorter-lived but often set first)
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = prefs.getString('api_key');
+      if (key != null && key.isNotEmpty) return key;
     } catch (_) {}
     return null;
   }
