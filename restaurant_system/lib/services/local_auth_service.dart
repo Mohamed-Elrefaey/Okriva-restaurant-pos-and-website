@@ -241,7 +241,10 @@ class LocalAuthService {
       // (token is guaranteed non-null by the guard above.)
       final prefs2 = await SharedPreferences.getInstance();
       await prefs2.setString(_kDeviceToken, token);
-      if (branchId.isNotEmpty) await prefs2.setString(_kDeviceBranchId, branchId);
+      if (branchId.isNotEmpty) {
+        await prefs2.setString(_kDeviceBranchId, branchId);
+        await OfflineDatabaseService.savePreference('device_branch_id', branchId);
+      }
 
       // Set token on API service for subsequent requests
       api.setToken(token);
@@ -374,10 +377,16 @@ class LocalAuthService {
 
   /// Stores the JWT token as a device-level token for future validate-user calls.
   /// Called after every successful API login — NOT after logout.
+  /// Persists in BOTH SharedPreferences (fast path) and SQLite preferences
+  /// (survives logout or SharedPreferences reset).
   static Future<void> saveDeviceToken(String token, String branchId) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kDeviceToken, token);
     await prefs.setString(_kDeviceBranchId, branchId);
+    // ALSO persist in SQLite preferences — survives SharedPreferences wipe
+    if (branchId.isNotEmpty) {
+      await OfflineDatabaseService.savePreference('device_branch_id', branchId);
+    }
     debugPrint('LocalAuthService: device token saved (branch: $branchId)');
   }
 
@@ -402,7 +411,10 @@ class LocalAuthService {
           (data?['user'] as Map<String, dynamic>?)?['branchId'] as String? ?? '';
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_kDeviceToken, token);
-      if (branchId.isNotEmpty) await prefs.setString(_kDeviceBranchId, branchId);
+      if (branchId.isNotEmpty) {
+        await prefs.setString(_kDeviceBranchId, branchId);
+        await OfflineDatabaseService.savePreference('device_branch_id', branchId);
+      }
       api.setToken(token);
       debugPrint('LocalAuthService: device token refreshed after login');
     } catch (e) {
@@ -494,8 +506,12 @@ class LocalAuthService {
     // generated UUID that the server has never seen.
     try {
       final prefs = await SharedPreferences.getInstance();
-      final serverBranchId = prefs.getString(_kDeviceBranchId) ?? '';
-      if (serverBranchId.isNotEmpty) {
+      String? serverBranchId = prefs.getString(_kDeviceBranchId);
+      if (serverBranchId == null || serverBranchId.isEmpty) {
+        // Fallback to SQLite preferences (survives SharedPreferences wipe)
+        serverBranchId = await OfflineDatabaseService.getPreference('device_branch_id');
+      }
+      if (serverBranchId != null && serverBranchId.isNotEmpty) {
         debugPrint('LocalAuthService: admin → using server branch $serverBranchId');
         return serverBranchId;
       }
@@ -517,9 +533,34 @@ class LocalAuthService {
     }
   }
 
-  static Future<String?> getDeviceBranchId() async {
+  /// Reliable branchId getter with three fallback layers:
+  ///   1. SharedPreferences (fast path, set during login)
+  ///   2. SQLite preferences (survives logout/SharedPreferences wipe)
+  ///   3. Current session table (last resort)
+  static Future<String> getDeviceBranchId() async {
+    // Priority 1: SharedPreferences (fast path)
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kDeviceBranchId);
+    final fromPrefs = prefs.getString(_kDeviceBranchId);
+    if (fromPrefs != null && fromPrefs.isNotEmpty) return fromPrefs;
+
+    // Priority 2: SQLite preferences (survives SharedPreferences wipe)
+    try {
+      final fromDb = await OfflineDatabaseService.getPreference('device_branch_id');
+      if (fromDb != null && fromDb.isNotEmpty) {
+        // Restore to SharedPreferences for next fast read
+        await prefs.setString(_kDeviceBranchId, fromDb);
+        return fromDb;
+      }
+    } catch (_) {}
+
+    // Priority 3: current_session branch_id (last resort)
+    try {
+      final session = await LocalDatabase.getCurrentSession();
+      final fromSession = session?['branch_id'] as String?;
+      if (fromSession != null && fromSession.isNotEmpty) return fromSession;
+    } catch (_) {}
+
+    return '';
   }
 
 }

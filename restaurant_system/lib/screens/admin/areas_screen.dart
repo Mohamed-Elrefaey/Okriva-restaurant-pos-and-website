@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import 'package:restaurant_system/services/local_data_service.dart';
@@ -57,6 +58,8 @@ class _AreasScreenState extends State<AreasScreen> {
   Future<void> _loadAreas(String? branchId) async {
     if (branchId == null || branchId.isEmpty) return;
     _currentBranchId = branchId;
+    // Verify branchId from SQLite preferences (most reliable source)
+    final storedBranchId = await OfflineDatabaseService.getPreference('device_branch_id');
     // Use LocalDataService which queries restaurant_id IN (restaurantId, all branchIds)
     final rows = await LocalDataService.getAreas();
     if (!mounted) return;
@@ -73,7 +76,7 @@ class _AreasScreenState extends State<AreasScreen> {
       _applyFilter();
       _isLoading = false;
     });
-    debugPrint('AreasScreen: branchId=$branchId → ${_areas.length} areas');
+    debugPrint('AreasScreen: branchId=$branchId | stored=${storedBranchId ?? '?'} → ${_areas.length} areas');
   }
 
   void _applyFilter() {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/utils/formatters.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
@@ -70,6 +71,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
   Future<void> _load(String? branchId) async {
     if (branchId == null || branchId.isEmpty) return;
     _currentBranchId = branchId;
+    final storedBranchId = await OfflineDatabaseService.getPreference('device_branch_id');
     final rows = await LocalDataService.getCustomers(search:
         _searchController.text.trim().isNotEmpty
             ? _searchController.text.trim()
@@ -80,7 +82,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
       _applyFilter();
       _isLoading = false;
     });
-    debugPrint('CustomersScreen: branchId=$branchId → ${_all.length} customers');
+    debugPrint('CustomersScreen: branchId=$branchId | stored=${storedBranchId ?? '?'} → ${_all.length} customers');
   }
 
   bool _isValid(Map<String, dynamic> r) {

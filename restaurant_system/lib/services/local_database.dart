@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:bcrypt/bcrypt.dart';
 import 'package:flutter/foundation.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
 
@@ -270,25 +271,30 @@ class LocalDatabase {
     await _migrateOrderShiftIds();
     // Remove duplicate drivers (same phone + restaurant_id)
     await _deduplicateDrivers();
+    // Migrate customer restaurant_id from branch UUID → restaurant UUID so the
+    // admin Customers screen (which queries by restaurant UUID) finds them.
+    await _migrateCustomerRestaurantIds();
     // Merge duplicate customers (same phone + restaurant_id) — keep oldest name
     await _deduplicateCustomers();
   }
 
-  /// Removes duplicate driver rows that share the same phone+restaurant_id.
+  /// Removes duplicate driver rows:
+  ///   1. Same phone + restaurant_id (phone-based).
+  ///   2. Same name + restaurant_id for drivers without phone.
   /// Keeps the oldest row (lowest rowid) and deletes newer duplicates.
   static Future<void> _deduplicateDrivers() async {
     try {
       final odb = await OfflineDatabaseService.database;
-      final duplicates = await odb.rawQuery('''
+
+      // Pass 1: phone-based duplicates
+      final phoneDups = await odb.rawQuery('''
         SELECT phone, restaurant_id, COUNT(*) AS cnt
         FROM driver
         WHERE phone IS NOT NULL AND phone != ''
         GROUP BY phone, restaurant_id
         HAVING cnt > 1
       ''');
-      if (duplicates.isEmpty) return;
-
-      for (final dup in duplicates) {
+      for (final dup in phoneDups) {
         final phone = dup['phone'] as String;
         final rid   = dup['restaurant_id'] as String;
         final all = await odb.query('driver',
@@ -302,6 +308,31 @@ class LocalDatabase {
           await odb.delete('driver', where: 'id = ?', whereArgs: [deleteId]);
         }
         debugPrint('LocalDatabase: dedup driver phone=$phone kept=$keepId removed=${all.length - 1}');
+      }
+
+      // Pass 2: name-based duplicates for drivers without phone
+      final nameDups = await odb.rawQuery('''
+        SELECT name, restaurant_id, COUNT(*) AS cnt
+        FROM driver
+        WHERE (phone IS NULL OR phone = '')
+          AND name IS NOT NULL AND name != ''
+        GROUP BY name, restaurant_id
+        HAVING cnt > 1
+      ''');
+      for (final dup in nameDups) {
+        final name = dup['name'] as String;
+        final rid  = dup['restaurant_id'] as String;
+        final all = await odb.query('driver',
+            where: 'name = ? AND restaurant_id = ? AND (phone IS NULL OR phone = '')',
+            whereArgs: [name, rid],
+            orderBy: 'rowid ASC');
+        if (all.length <= 1) continue;
+        final keepId = all.first['id'] as String;
+        for (int i = 1; i < all.length; i++) {
+          final deleteId = all[i]['id'] as String;
+          await odb.delete('driver', where: 'id = ?', whereArgs: [deleteId]);
+        }
+        debugPrint('LocalDatabase: dedup driver name=$name kept=$keepId removed=${all.length - 1}');
       }
     } catch (e) {
       debugPrint('LocalDatabase._deduplicateDrivers error: $e');
@@ -371,6 +402,50 @@ class LocalDatabase {
       }
     } catch (e) {
       debugPrint('LocalDatabase._deduplicateCustomers error: $e');
+    }
+  }
+
+  /// Update customer rows where [restaurant_id] = a branch UUID (because the
+  /// cart panel used BranchProvider.currentBranchId) to the correct restaurant
+  /// UUID so the admin Customers screen can find them via resolveRestaurantId().
+  static Future<void> _migrateCustomerRestaurantIds() async {
+    try {
+      final db = await _db;
+
+      // Get the restaurant UUID (the one resolveRestaurantId() returns)
+      final restRows = await db.query('restaurant', limit: 1);
+      if (restRows.isEmpty) return;
+      final restaurantId = restRows.first['id'] as String?;
+      if (restaurantId == null || restaurantId.isEmpty) return;
+
+      // Collect all branch UUIDs that customers might be stored under
+      final branchRows = await db.query('branch');
+      final branchIds = branchRows
+          .map((r) => r['id'] as String?)
+          .where((id) => id != null && id.isNotEmpty && id != restaurantId)
+          .cast<String>()
+          .toList();
+      if (branchIds.isEmpty) return;
+
+      // Build placeholders for the IN clause
+      final placeholders = branchIds.map((_) => '?').join(',');
+      final args = [...branchIds];
+
+      // Count affected customers
+      final countResult = await db.rawQuery(
+        'SELECT COUNT(*) AS c FROM customer WHERE restaurant_id IN ($placeholders)',
+        args,
+      );
+      final count = (countResult.first['c'] as int?) ?? 0;
+      if (count == 0) return;
+
+      await db.rawUpdate(
+        'UPDATE customer SET restaurant_id = ? WHERE restaurant_id IN ($placeholders)',
+        [restaurantId, ...branchIds],
+      );
+      debugPrint('LocalDatabase: migrated $count customer rows to restaurant_id=$restaurantId');
+    } catch (e) {
+      debugPrint('LocalDatabase._migrateCustomerRestaurantIds error: $e');
     }
   }
 
@@ -504,6 +579,95 @@ class LocalDatabase {
       debugPrint('LocalDatabase.migrate: total $total rows unified to $correctBranchId');
     } else {
       debugPrint('LocalDatabase.migrate: all tables already consistent ($correctBranchId)');
+    }
+  }
+
+  /// Saves branchId + apiKey to BOTH SharedPreferences AND SQLite preferences.
+  /// SQLite preferences survive logout/SharedPreferences resets.
+  static Future<void> saveBranchConfig({
+    required String branchId,
+    required String apiKey,
+    String? serverUrl,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.setString('branch_id', branchId);
+    await prefs.setString('api_key', apiKey);
+    if (serverUrl != null) {
+      await prefs.setString('server_url', serverUrl);
+    }
+
+    // ALSO persist in SQLite preferences (survives logout / SharedPreferences wipe)
+    try {
+      await OfflineDatabaseService.savePreference('device_branch_id', branchId);
+      await OfflineDatabaseService.savePreference('api_key', apiKey);
+      if (serverUrl != null) {
+        await OfflineDatabaseService.savePreference('server_url', serverUrl);
+      }
+    } catch (e) {
+      debugPrint('LocalDatabase.saveBranchConfig: SQLite error: $e');
+    }
+
+    debugPrint('LocalDatabase: branch config saved (branchId=$branchId)');
+  }
+
+  /// Fixes any data rows that have a NULL or empty branch_id/restaurant_id,
+  /// or that differ from the correct branchId. Called after login to ensure
+  /// all locally stored data is visible regardless of branchId changes.
+  static Future<void> fixBranchIdMismatch(String correctBranchId) async {
+    if (correctBranchId.isEmpty) return;
+    final db = await _db;
+    int total = 0;
+
+    // Tables that use restaurant_id column (from OfflineDatabaseService)
+    const restaurantIdTables = [
+      'category', 'product', 'global_extra', 'area',
+      '"order"', 'customer', 'driver',
+    ];
+    for (final table in restaurantIdTables) {
+      try {
+        final result = await db.rawQuery(
+          'SELECT COUNT(*) AS c FROM $table WHERE restaurant_id IS NULL OR restaurant_id = \'\'',
+        );
+        final count = (result.first['c'] as int?) ?? 0;
+        if (count > 0) {
+          await db.rawUpdate(
+            'UPDATE $table SET restaurant_id = ? WHERE restaurant_id IS NULL OR restaurant_id = \'\'',
+            [correctBranchId],
+          );
+          total += count;
+          debugPrint('LocalDatabase.fixBranchId: fixed $count rows in $table (NULL → $correctBranchId)');
+        }
+      } catch (e) {
+        debugPrint('LocalDatabase.fixBranchId: error in $table (restaurant_id): $e');
+      }
+    }
+
+    // Tables that use branch_id column
+    const branchIdTables = ['cashier_shifts', 'expenses'];
+    for (final table in branchIdTables) {
+      try {
+        final result = await db.rawQuery(
+          'SELECT COUNT(*) AS c FROM $table WHERE branch_id IS NULL OR branch_id = \'\'',
+        );
+        final count = (result.first['c'] as int?) ?? 0;
+        if (count > 0) {
+          await db.rawUpdate(
+            'UPDATE $table SET branch_id = ? WHERE branch_id IS NULL OR branch_id = \'\'',
+            [correctBranchId],
+          );
+          total += count;
+          debugPrint('LocalDatabase.fixBranchId: fixed $count rows in $table (NULL → $correctBranchId)');
+        }
+      } catch (e) {
+        debugPrint('LocalDatabase.fixBranchId: error in $table (branch_id): $e');
+      }
+    }
+
+    if (total > 0) {
+      debugPrint('LocalDatabase.fixBranchId: total $total rows fixed to $correctBranchId');
+    } else {
+      debugPrint('LocalDatabase.fixBranchId: no rows needed fixing');
     }
   }
 

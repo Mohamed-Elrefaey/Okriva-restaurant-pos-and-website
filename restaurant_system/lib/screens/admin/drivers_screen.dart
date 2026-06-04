@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/driver_model.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import 'package:restaurant_system/services/local_data_service.dart';
@@ -54,6 +55,7 @@ class _DriversScreenState extends State<DriversScreen> {
   Future<void> _loadDrivers(String? branchId) async {
     if (branchId == null || branchId.isEmpty) return;
     _currentBranchId = branchId;
+    final storedBranchId = await OfflineDatabaseService.getPreference('device_branch_id');
     final rows = await LocalDataService.getDrivers();
     if (!mounted) return;
     final now = DateTime.now();
@@ -71,7 +73,7 @@ class _DriversScreenState extends State<DriversScreen> {
       )).toList();
       _isLoading = false;
     });
-    debugPrint('DriversScreen: branchId=$branchId → ${_drivers.length} drivers');
+    debugPrint('DriversScreen: branchId=$branchId | stored=${storedBranchId ?? '?'} → ${_drivers.length} drivers');
   }
 
   Future<void> _addDriver(String branchId) async {

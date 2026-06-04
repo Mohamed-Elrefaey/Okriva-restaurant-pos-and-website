@@ -319,7 +319,7 @@ class AdminLayoutState extends State<AdminLayout> {
           // Override with server-validated branch ID so API calls use
           // the UUID the server recognises (local DB may have a different UUID).
           final serverBranchId = await LocalAuthService.getDeviceBranchId();
-          if (serverBranchId != null && serverBranchId.isNotEmpty) {
+          if (serverBranchId.isNotEmpty) {
             branchProvider.setFromLogin(
               branchId: serverBranchId,
               branchSlug: branchProvider.currentBranch?.slug ?? 'main',
@@ -351,6 +351,7 @@ class AdminLayoutState extends State<AdminLayout> {
         final resolvedId = context.read<BranchProvider>().currentBranchId ?? '';
         if (resolvedId.isNotEmpty) {
           await LocalDatabase.migrateCatalogToBranchId(resolvedId);
+          await LocalDatabase.fixBranchIdMismatch(resolvedId);
         }
       } catch (e) {
         debugPrint('Branch-ID migration (admin): $e');
@@ -757,6 +758,7 @@ class _PosLayoutState extends State<PosLayout> {
     // Safe no-op when both IDs already match.
     if (branchId.isNotEmpty) {
       await LocalDatabase.migrateCatalogToBranchId(branchId);
+      await LocalDatabase.fixBranchIdMismatch(branchId);
     }
 
     // Pass branchId so ProductsProvider uses the correct SQLite key.
