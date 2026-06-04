@@ -49,7 +49,13 @@ router.get('/web-orders-status', async (req, res) => {
       where:  { id: branchId },
       select: { acceptingWebOrders: true },
     });
-    res.json({ acceptingWebOrders: b?.acceptingWebOrders ?? false });
+    // isPosConnected: legacy field the customer-web Dart code ANDs with
+    // acceptingWebOrders to gate the checkout. The new backend has no POS-
+    // presence concept, so report true — the toggle is the only gate.
+    res.json({
+      acceptingWebOrders: b?.acceptingWebOrders ?? false,
+      isPosConnected:     true,
+    });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as dev;
 import 'package:flutter/material.dart';
 import 'package:quickserve_shared/models/display_product.dart';
 import 'package:quickserve_shared/utils/constants.dart';
@@ -13,7 +14,10 @@ class RestaurantMenuProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _error;
   String? _branchId;
-  bool _isPosConnected = false;
+  // Default to true: the new single-restaurant backend has no POS-presence
+  // concept, so the menu shouldn't be gated on a flag that nobody emits.
+  // The acceptingWebOrders toggle is the real gate.
+  bool _isPosConnected = true;
   bool _acceptingWebOrders = false;
 
   io.Socket? _socket;
@@ -38,6 +42,8 @@ class RestaurantMenuProvider extends ChangeNotifier {
     _isLoading = true;
     _error = null;
     notifyListeners();
+    dev.log('🍔 loadRestaurantMenu: fetching /customer/restaurant + /customer/unified-menu',
+        name: 'RestaurantMenu');
     try {
       final results = await Future.wait([
         _api.getRestaurantDetail(),
@@ -49,10 +55,17 @@ class RestaurantMenuProvider extends ChangeNotifier {
           ? _restaurant!.branches.first.id
           : null;
       _acceptingWebOrders = _restaurant?.hasAnyAcceptingBranch ?? false;
+      dev.log(
+          '✅ loaded: ${_menu?.products.length ?? 0} products, '
+          '${_menu?.categories.length ?? 0} categories, '
+          '${_restaurant?.branches.length ?? 0} branches '
+          '(branchId=$_branchId, acceptingWebOrders=$_acceptingWebOrders)',
+          name: 'RestaurantMenu');
       _connectSocket();
       _fetchLiveStatus();
-    } catch (e) {
+    } catch (e, st) {
       _error = e.toString();
+      dev.log('❌ load failed: $e', name: 'RestaurantMenu', error: e, stackTrace: st);
     }
     _isLoading = false;
     notifyListeners();

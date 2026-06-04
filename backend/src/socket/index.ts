@@ -8,6 +8,12 @@ export function setupSocket(io: Server): void {
   io.on('connection', (socket: Socket) => {
     console.log(`🔌 socket connected: ${socket.id}`);
 
+    // The new backend has no POS-presence model — the API is the source of
+    // truth. Customer-web listens for `pos_connection_status` to gate ordering;
+    // tell every connecting client the system is available so the legacy
+    // `_isPosConnected` flag in customer-web flips to true.
+    socket.emit('pos_connection_status', { isPosConnected: true });
+
     // Branch joins its own room so it only receives events meant for it.
     socket.on('branch:join', (branchId: string) => {
       if (typeof branchId === 'string' && branchId.length > 0) {
@@ -34,7 +40,11 @@ export function emitWebOrdersStatusChanged(
   accepting: boolean,
 ): void {
   if (!_io) return;
-  _io.emit('web_orders_status_changed', { branchId, acceptingWebOrders: accepting });
+  _io.emit('web_orders_status_changed', {
+    branchId,
+    acceptingWebOrders: accepting,
+    isPosConnected:     true,
+  });
 }
 
 export function getIO(): Server | null {
