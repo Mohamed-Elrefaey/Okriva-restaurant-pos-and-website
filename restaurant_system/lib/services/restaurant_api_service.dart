@@ -2,14 +2,18 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:http/http.dart' as http;
 import 'package:dio/dio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quickserve_shared/services/api_service.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
 import 'local_auth_service.dart';
 import 'local_database.dart';
+import 'catalog/catalog_server_sync.dart';
 
 class RestaurantApiService implements ApiService {
   String? _token;
+  String? _apiKey;
   String? _cachedRestaurantId;
   String? _activeBranchId; // set by BranchProvider for admin branch switching
   final Dio _dio;
@@ -24,6 +28,7 @@ class RestaurantApiService implements ApiService {
   Map<String, String> get _headers => {
     'Content-Type': 'application/json',
     if (_token != null) 'Authorization': 'Bearer $_token',
+    if (_apiKey != null) 'X-Api-Key': _apiKey!,
     if (_activeBranchId != null) 'X-Branch-ID': _activeBranchId!,
   };
 
@@ -40,6 +45,9 @@ class RestaurantApiService implements ApiService {
         onRequest: (options, handler) {
           if (_token != null) {
             options.headers['Authorization'] = 'Bearer $_token';
+          }
+          if (_apiKey != null) {
+            options.headers['X-Api-Key'] = _apiKey!;
           }
           if (_activeBranchId != null) {
             options.headers['X-Branch-ID'] = _activeBranchId!;
@@ -69,12 +77,37 @@ class RestaurantApiService implements ApiService {
   void setToken(String token) {
     _token = token;
     debugPrint('✅ Token set in RestaurantApiService (length: ${token.length})');
+    _loadApiKey();
+  }
+
+  Future<void> _loadApiKey() async {
+    try {
+      final fromDb = await OfflineDatabaseService.getPreference('api_key');
+      if (fromDb != null && fromDb.isNotEmpty) {
+        _apiKey = fromDb;
+        return;
+      }
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = prefs.getString('api_key');
+      if (key != null && key.isNotEmpty) _apiKey = key;
+    } catch (_) {}
   }
 
   @override
   void clearToken() {
     _token = null;
+    _apiKey = null;
     debugPrint('🗑️ Token cleared from RestaurantApiService');
+  }
+
+  /// Fire-and-forget catalog sync to populate server DB for Customer Web.
+  /// Uses CatalogServerSync which sends API-key-authenticated bulk-sync POSTs.
+  void _triggerCatalogSync() {
+    Future.delayed(const Duration(seconds: 2), () {
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
+    });
   }
 
   @override
@@ -103,6 +136,7 @@ class RestaurantApiService implements ApiService {
 
       // Save API key for offline-first device auth (never expires)
       if (authResponse.apiKey != null && authResponse.apiKey!.isNotEmpty) {
+        _apiKey = authResponse.apiKey;
         final branchId =
             authResponse.user.branchId ?? authResponse.user.restaurantId ?? '';
         if (branchId.isNotEmpty) {
@@ -112,6 +146,9 @@ class RestaurantApiService implements ApiService {
           );
         }
       }
+
+      // Fire catalog sync to ensure server has latest data for Customer Web
+      _triggerCatalogSync();
 
       return authResponse;
     }

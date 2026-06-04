@@ -27,7 +27,7 @@ const router = Router();
 // ─────────────────────────────────────────────────────────────
 // GET /api/sync/initial — full data dump for first-time POS setup
 // ─────────────────────────────────────────────────────────────
-router.get('/initial', requireAuth as any, async (req: AuthRequest, res) => {
+router.get('/initial', deviceAuth as any, async (req: AuthRequest, res) => {
   try {
     const branchId = req.branchId!;
 
@@ -84,7 +84,7 @@ router.get('/initial', requireAuth as any, async (req: AuthRequest, res) => {
 // ─────────────────────────────────────────────────────────────
 // GET /api/sync/pull?table=X&after=ISO — changed records since timestamp
 // ─────────────────────────────────────────────────────────────
-router.get('/pull', requireAuth as any, async (req: AuthRequest, res) => {
+router.get('/pull', deviceAuth as any, async (req: AuthRequest, res) => {
   try {
     const branchId = req.branchId!;
     const table = req.query.table as string;
@@ -112,10 +112,10 @@ router.get('/pull', requireAuth as any, async (req: AuthRequest, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────
-// POST /api/sync/push — accept local POS changes (JWT auth, existing pattern)
+// POST /api/sync/push — accept local POS changes (device or JWT auth)
 // Body: { table: string, records: SyncRecord[] }
 // ─────────────────────────────────────────────────────────────
-router.post('/push', requireAuth as any, async (req: AuthRequest, res) => {
+router.post('/push', deviceAuth as any, async (req: AuthRequest, res) => {
   try {
     const branchId = req.branchId!;
     const { table, records } = req.body as {

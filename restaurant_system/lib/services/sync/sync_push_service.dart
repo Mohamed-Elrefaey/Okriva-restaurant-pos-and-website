@@ -29,7 +29,9 @@ class SyncPushService {
 
   static void configure(RestaurantApiService api) => _api = api;
 
-  static const _kApiKeyPref = 'branch_api_key';
+  /// NOTE: API key is saved under 'api_key' by LocalDatabase.saveBranchConfig().
+  /// Must use the same key to find it. Fallback to old key for backward compat.
+  static const _kApiKeyPref = 'api_key';
 
   /// Collects all unsynced data and pushes it in one batch.
   static Future<SyncPushResult> push() async {

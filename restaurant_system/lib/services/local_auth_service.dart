@@ -236,14 +236,22 @@ class LocalAuthService {
         debugPrint('LocalAuthService: bootstrap cached user $name');
       }
 
-      // Persist both token + branch ID so they survive app restarts.
+      // Persist token + branch ID so they survive app restarts.
       // Must be stored BEFORE _resolveBranchId so it returns the correct ID.
-      // (token is guaranteed non-null by the guard above.)
       final prefs2 = await SharedPreferences.getInstance();
       await prefs2.setString(_kDeviceToken, token);
       if (branchId.isNotEmpty) {
         await prefs2.setString(_kDeviceBranchId, branchId);
         await OfflineDatabaseService.savePreference('device_branch_id', branchId);
+      }
+
+      // Save the branch API key so CatalogServerSync can use it instead of the
+      // JWT (API keys never expire; JWTs expire after 24h causing 401s on sync).
+      final restaurant = data['restaurant'] as Map<String, dynamic>?;
+      final apiKey = restaurant?['apiKey'] as String?;
+      if (apiKey != null && apiKey.isNotEmpty && branchId.isNotEmpty) {
+        await LocalDatabase.saveBranchConfig(branchId: branchId, apiKey: apiKey);
+        debugPrint('LocalAuthService: saved apiKey for offline-first sync');
       }
 
       // Set token on API service for subsequent requests
