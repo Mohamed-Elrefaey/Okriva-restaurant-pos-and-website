@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/services/api_service.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 
 class CategoriesProvider extends ChangeNotifier {
   final ApiService _api;
@@ -20,10 +21,34 @@ class CategoriesProvider extends ChangeNotifier {
     _isLoading = true;
     _error = null;
     notifyListeners();
+
+    // Serve local cache immediately for instant display.
     try {
-      _categories = await _api.getBranchCategories(branchId);
+      final rows = await OfflineDatabaseService.getCategories(branchId);
+      if (rows.isNotEmpty) {
+        _categories = rows.map((c) => Category.fromJson({
+          'id': c['id'],
+          'name': c['name'],
+          'nameAr': c['name_ar'],
+          'orderIndex': c['order_index'],
+          'isActive': c['is_active'] == 1,
+          'createdAt': DateTime.now().toIso8601String(),
+          'updatedAt': DateTime.now().toIso8601String(),
+        })).toList();
+        _isLoading = false;
+        notifyListeners();
+      }
+    } catch (_) {}
+
+    // Refresh from server in the background.
+    try {
+      final serverCats = await _api.getBranchCategories(branchId);
+      _categories = serverCats;
+      await OfflineDatabaseService.syncCategories(
+        serverCats.map((c) => c.toJson()).toList(), branchId,
+      );
     } catch (e) {
-      _error = e.toString();
+      if (_categories.isEmpty) _error = e.toString();
     }
     _isLoading = false;
     notifyListeners();

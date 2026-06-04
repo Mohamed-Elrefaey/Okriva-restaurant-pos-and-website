@@ -15,6 +15,7 @@ exports.emitToBranch = emitToBranch;
 exports.emitToAllBranches = emitToAllBranches;
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const client_1 = require("@prisma/client");
+const syncBufferService_1 = require("../services/syncBufferService");
 const prisma = new client_1.PrismaClient();
 const JWT_SECRET = (() => {
     const s = process.env.JWT_SECRET;
@@ -27,6 +28,8 @@ const JWT_SECRET = (() => {
 let socketIO = null;
 function setupSocket(io) {
     socketIO = io;
+    // Initialize the sync buffer service with the Socket.IO instance
+    (0, syncBufferService_1.initSyncBufferService)(io);
     // JWT authentication middleware for socket connections
     io.use((socket, next) => {
         try {
@@ -61,11 +64,19 @@ function setupSocket(io) {
             if (type === 'admin') {
                 const room = `admin_${restaurantId}`;
                 socket.join(room);
+                socket.data.isAdmin = true;
+                socket.data.restaurantId = restaurantId;
                 console.log(`📍 Admin joined room ${room} [${socket.id}]`);
+                // Register admin socket + deliver any buffered data
+                (0, syncBufferService_1.registerAdminSocket)(restaurantId, socket.id);
+                (0, syncBufferService_1.deliverBufferedData)(restaurantId, socket.id).catch(console.error);
             }
             else {
                 const room = `pos_${restaurantId}`;
                 socket.join(room);
+                // Register as branch socket for direct targeting
+                (0, syncBufferService_1.registerBranchSocket)(restaurantId, socket.id);
+                socket.data.branchId = restaurantId;
                 console.log(`📍 POS joined room ${room} [${socket.id}]`);
                 // Track POS connection in database
                 try {
@@ -156,6 +167,22 @@ function setupSocket(io) {
             console.log(`📡 Catalog sync: ${data.action} ${data.entity} → ${data.targetBranchId}`);
         });
         // ─────────────────────────────────────────────────────────────────────────
+        // Sync buffer events
+        // Admin device explicitly signals it's connected (backup to the join-based detection)
+        socket.on('admin_connected', async () => {
+            const rid = socket.data.restaurantId;
+            if (!rid)
+                return;
+            (0, syncBufferService_1.registerAdminSocket)(rid, socket.id);
+            await (0, syncBufferService_1.deliverBufferedData)(rid, socket.id).catch(console.error);
+        });
+        // Branch pushes sync data via WebSocket (alternative to REST /api/sync/buffer)
+        socket.on('branch:sync_push', async (data) => {
+            if (!data?.branchId || !data?.restaurantId)
+                return;
+            await (0, syncBufferService_1.receiveBranchData)(data.branchId, data.restaurantId, data.dataType ?? 'mixed', data.payload ?? {}).catch(console.error);
+        });
+        // ─────────────────────────────────────────────────────────────────────────
         // Handle token refresh
         socket.on('refresh_token', (data) => {
             if (data?.token) {
@@ -176,6 +203,13 @@ function setupSocket(io) {
         });
         socket.on('disconnect', async () => {
             console.log(`🔌 Disconnected: ${socket.id}`);
+            // Unregister from sync buffer tracking
+            if (socket.data.isAdmin) {
+                (0, syncBufferService_1.unregisterAdminSocket)(socket.id);
+            }
+            else if (socket.data.branchId) {
+                (0, syncBufferService_1.unregisterBranchSocket)(socket.id);
+            }
             // If POS (non-admin) disconnected, update status
             if (restaurantId && type !== 'admin') {
                 try {

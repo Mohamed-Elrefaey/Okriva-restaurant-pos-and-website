@@ -4,13 +4,18 @@ import 'package:quickserve_shared/models/models.dart';
 class AuthResponse {
   final String token;
   final User user;
+  final String? apiKey;
 
-  AuthResponse({required this.token, required this.user});
+  AuthResponse({required this.token, required this.user, this.apiKey});
 
   factory AuthResponse.fromJson(Map<String, dynamic> json) {
     return AuthResponse(
       token: json['token'] ?? '',
       user: User.fromJson(json['user'] ?? {}),
+      apiKey: (json['restaurant'] as Map<String, dynamic>?)
+              ?.containsKey('apiKey') == true
+          ? (json['restaurant'] as Map<String, dynamic>)['apiKey'] as String?
+          : null,
     );
   }
 }
@@ -262,4 +267,12 @@ abstract class ApiService {
   Future<Map<String, dynamic>> forceDeleteBranchCustomer(String branchId, String customerId);
   Future<Map<String, dynamic>> forceDeleteBranchDriver(String branchId, String driverId);
   Future<Map<String, dynamic>> forceDeleteBranchArea(String branchId, String areaId);
+
+  // Offers
+  Future<List<Offer>> getOffers();
+  Future<Offer?> createOffer(Map<String, dynamic> offerData);
+  Future<Offer?> updateOffer(String id, Map<String, dynamic> offerData);
+  Future<bool> deleteOffer(String id);
+  Future<Offer?> toggleOffer(String id);
+  Future<List<Offer>> getCustomerOffers(String restaurantSlug);
 }

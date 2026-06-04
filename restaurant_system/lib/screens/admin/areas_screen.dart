@@ -6,6 +6,8 @@ import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import 'package:restaurant_system/services/local_data_service.dart';
+import 'package:restaurant_system/services/catalog/catalog_server_sync.dart';
+import 'package:restaurant_system/services/restaurant_api_service.dart';
 
 class AreasScreen extends StatefulWidget {
   const AreasScreen({super.key});
@@ -266,7 +268,7 @@ class _AreasScreenState extends State<AreasScreen> {
 
   void _toggleActive(Area area) async {
     try {
-      await LocalDataService.saveArea({
+      final data = {
         'id':           area.id,
         'name':         area.name,
         'nameAr':       area.nameAr,
@@ -274,7 +276,10 @@ class _AreasScreenState extends State<AreasScreen> {
         'minOrder':     area.minOrder,
         'estimatedTime': area.estimatedTime,
         'isActive':     !area.isActive,
-      });
+      };
+      final api = context.read<RestaurantApiService>();
+      await api.updateArea(area.id, data);
+      await LocalDataService.saveArea(data);
       await _loadAreas(_currentBranchId);
     } catch (e) {
       if (mounted) {
@@ -362,9 +367,18 @@ class _AreasScreenState extends State<AreasScreen> {
                   'isActive':      area?.isActive ?? true,
                 };
                 try {
-                  await LocalDataService.saveArea(data);
+                  final savedId = await LocalDataService.saveArea(data);
                   await _loadAreas(_currentBranchId);
                   if (ctx.mounted) Navigator.pop(ctx);
+                  // Fire-and-forget server sync
+                  final api = context.read<RestaurantApiService>();
+                  if (area != null) {
+                    api.updateArea(area.id, data).catchError((_) {});
+                  } else {
+                    api.createArea({...data, 'id': savedId}).catchError((_) {});
+                  }
+                  // Trigger background catalog sync
+                  CatalogServerSync.pushCatalogToServer().catchError((_) {});
                 } catch (e) {
                   if (ctx.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -395,6 +409,8 @@ class _AreasScreenState extends State<AreasScreen> {
                   backgroundColor: AppTheme.errorColor),
               onPressed: () async {
                 try {
+                  final api = context.read<RestaurantApiService>();
+                  await api.deleteArea(areaId);
                   await LocalDataService.deleteArea(areaId);
                   await _loadAreas(_currentBranchId);
                 } catch (_) {}

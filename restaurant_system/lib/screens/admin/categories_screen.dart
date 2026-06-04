@@ -10,6 +10,8 @@ import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import '../../services/local_data_service.dart';
+import '../../services/restaurant_api_service.dart';
+import '../../services/catalog/catalog_server_sync.dart';
 import 'widgets/categories_table.dart';
 
 class CategoriesScreen extends StatefulWidget {
@@ -562,11 +564,19 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   'isActive': isActive,
                 };
                 try {
-                  await LocalDataService.saveCategory(data, branchId: branchId);
+                  final savedId = await LocalDataService.saveCategory(data, branchId: branchId);
                   if (ctx.mounted) {
                     context.read<ProductsProvider>().loadData(branchId: branchId);
                     Navigator.pop(ctx);
                   }
+                  // Fire-and-forget server sync
+                  final api = context.read<RestaurantApiService>();
+                  if (category != null) {
+                    api.updateCategory(category.id, data).catchError((_) {});
+                  } else {
+                    api.createCategory({...data, 'id': savedId}).catchError((_) {});
+                  }
+                  CatalogServerSync.pushCatalogToServer().catchError((_) {});
                 } catch (e) {
                   if (ctx.mounted) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
@@ -669,6 +679,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   provider.loadData(branchId: branchId);
                   Navigator.pop(ctx);
                 }
+                // Fire-and-forget server sync
+                final api = context.read<RestaurantApiService>();
+                api.deleteCategory(category.id).catchError((_) {});
+                CatalogServerSync.pushCatalogToServer().catchError((_) {});
               } catch (e) {
                 if (ctx.mounted) {
                   ScaffoldMessenger.of(ctx).showSnackBar(

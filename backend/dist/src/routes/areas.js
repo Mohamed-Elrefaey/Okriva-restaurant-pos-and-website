@@ -140,34 +140,17 @@ router.delete('/:id', auth_1.requireAdmin, async (req, res) => {
     try {
         const { id } = req.params;
         const branchId = req.user?.branchId;
-        const area = await prisma.area.findFirst({
-            where: { id, branchId },
-            include: {
-                orders: { take: 1 },
-                addresses: { take: 1 }
-            }
-        });
+        const area = await prisma.area.findFirst({ where: { id, branchId } });
         if (!area) {
             return res.status(404).json({ error: 'Area not found' });
         }
-        const hasRelatedData = area.orders.length > 0 || area.addresses.length > 0;
-        if (hasRelatedData) {
-            await prisma.area.update({
-                where: { id },
-                data: { isActive: false }
-            });
-            console.log(`🔴 Area deactivated (soft delete): ${area.nameAr}`);
-            if (index_1.socketIO)
-                index_1.socketIO.to(`pos_${branchId}`).emit('areas:updated', { branchId });
-            res.json({ success: true, message: 'تم تعطيل المنطقة (مرتبطة بطلبات سابقة)' });
-        }
-        else {
-            await prisma.area.delete({ where: { id } });
-            console.log(`🗑️ Area deleted: ${area.nameAr}`);
-            if (index_1.socketIO)
-                index_1.socketIO.to(`pos_${branchId}`).emit('areas:updated', { branchId });
-            res.json({ success: true, message: 'تم حذف المنطقة نهائياً' });
-        }
+        await prisma.order.updateMany({ where: { areaId: id }, data: { areaId: null } });
+        await prisma.customerAddress.updateMany({ where: { areaId: id }, data: { areaId: null } });
+        await prisma.area.delete({ where: { id } });
+        console.log(`🗑️ Area deleted: ${area.nameAr}`);
+        if (index_1.socketIO)
+            index_1.socketIO.to(`pos_${branchId}`).emit('areas:updated', { branchId });
+        res.json({ success: true, message: 'تم حذف المنطقة نهائياً' });
     }
     catch (error) {
         console.error('Delete area error:', error);

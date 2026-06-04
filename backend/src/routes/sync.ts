@@ -1,13 +1,33 @@
 ﻿import { Router } from 'express';
-import { AuthRequest } from '../middleware/auth';
+import { AuthRequest, requireAuth, requireAdmin } from '../middleware/auth';
+import { requireApiKey, ApiKeyRequest } from '../middleware/apiKeyAuth';
+
+/**
+ * Flexible device auth — accepts a branch API key OR a logged-in device JWT.
+ * Branch devices push buffer data using whichever credential they hold.
+ */
+function deviceAuth(req: any, res: any, next: any): void {
+  const authHeader = (req.headers.authorization as string | undefined) ?? '';
+  const apiKeyHeader = req.headers['x-api-key'] as string | undefined;
+  if (apiKeyHeader || authHeader.toLowerCase().startsWith('apikey ')) {
+    return (requireApiKey as any)(req, res, next);
+  }
+  return (requireAuth as any)(req, res, next);
+}
 import { prisma } from '../index';
+import {
+  receiveBranchData,
+  clearDeliveredItems,
+  getBufferStatus,
+  getPendingCount,
+} from '../services/syncBufferService';
 
 const router = Router();
 
 // ─────────────────────────────────────────────────────────────
 // GET /api/sync/initial — full data dump for first-time POS setup
 // ─────────────────────────────────────────────────────────────
-router.get('/initial', async (req: AuthRequest, res) => {
+router.get('/initial', requireAuth as any, async (req: AuthRequest, res) => {
   try {
     const branchId = req.branchId!;
 
@@ -64,7 +84,7 @@ router.get('/initial', async (req: AuthRequest, res) => {
 // ─────────────────────────────────────────────────────────────
 // GET /api/sync/pull?table=X&after=ISO — changed records since timestamp
 // ─────────────────────────────────────────────────────────────
-router.get('/pull', async (req: AuthRequest, res) => {
+router.get('/pull', requireAuth as any, async (req: AuthRequest, res) => {
   try {
     const branchId = req.branchId!;
     const table = req.query.table as string;
@@ -92,10 +112,10 @@ router.get('/pull', async (req: AuthRequest, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────
-// POST /api/sync/push — accept local POS changes
+// POST /api/sync/push — accept local POS changes (JWT auth, existing pattern)
 // Body: { table: string, records: SyncRecord[] }
 // ─────────────────────────────────────────────────────────────
-router.post('/push', async (req: AuthRequest, res) => {
+router.post('/push', requireAuth as any, async (req: AuthRequest, res) => {
   try {
     const branchId = req.branchId!;
     const { table, records } = req.body as {
@@ -322,6 +342,23 @@ async function pushOrder(branchId: string, record: SyncRecord) {
     return { local_id, server_id: order.id, status: 'created', orderNumber: order.orderNumber };
   }
 
+  // ── DELETE ──────────────────────────────────────
+  if (sync_action === 'DELETE') {
+    // Find by offlineId (local_id) — works for both synced and unsynced orders.
+    const order = await prisma.order.findFirst({
+      where: { offlineId: local_id, branchId },
+      select: { id: true },
+    });
+    if (!order) {
+      // Already deleted or never created on server — idempotent success.
+      return { local_id, status: 'not_found' };
+    }
+
+    // Hard-delete using Prisma cascade (items, extras handled by onDelete).
+    await prisma.order.delete({ where: { id: order.id } });
+    return { local_id, server_id: order.id, status: 'deleted' };
+  }
+
   // ── UPDATE ──────────────────────────────────────
   if (sync_action === 'UPDATE' && server_id) {
     const serverOrder = await prisma.order.findUnique({ where: { id: server_id } });
@@ -363,5 +400,148 @@ async function pushOrder(branchId: string, record: SyncRecord) {
 
   return { local_id, server_id, status: 'unknown_action' };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUFFER SYNC — new branch→admin relay system
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * POST /api/sync/buffer
+ * Branch device pushes operational data (orders, shifts, expenses, customers).
+ * Accepts a branch API key (X-Api-Key) OR a logged-in device JWT.
+ *
+ * Body:
+ *   {
+ *     dataType: 'orders' | 'shifts' | 'expenses' | 'customers' | 'mixed',
+ *     payload: { orders?: [], shifts?: [], expenses?: [], customers?: [] }
+ *   }
+ */
+router.post('/buffer', deviceAuth as any, async (req: ApiKeyRequest, res) => {
+  try {
+    const branchId     = req.branchId!;
+    const restaurantId = req.restaurantId!;
+    const { dataType = 'mixed', payload } = req.body as {
+      dataType?: string;
+      payload: Record<string, any>;
+    };
+
+    if (!payload || typeof payload !== 'object') {
+      return res.status(400).json({ error: 'payload مطلوب' });
+    }
+
+    const result = await receiveBranchData(branchId, restaurantId, dataType, payload);
+
+    res.json({
+      success: true,
+      branchId,
+      buffered: result.buffered,
+      message: result.buffered
+        ? 'البيانات محفوظة في الـ buffer — ستُسلَّم للأدمن عند اتصاله'
+        : 'البيانات أُرسلت مباشرةً للأدمن عبر WebSocket',
+    });
+  } catch (err) {
+    console.error('Buffer push error:', err);
+    res.status(500).json({ error: 'خطأ في رفع البيانات للـ buffer' });
+  }
+});
+
+/**
+ * GET /api/sync/buffer
+ * Admin pulls all pending (undelivered) buffered items.
+ * Requires JWT admin authentication.
+ * Also marks items as delivered so they can be cleared after confirmation.
+ */
+router.get('/buffer', requireAdmin as any, async (req: AuthRequest, res) => {
+  try {
+    const restaurantId = req.restaurantId!;
+
+    // Find all branches in this restaurant
+    const branches = await prisma.branch.findMany({
+      where: { restaurantId },
+      select: { id: true },
+    });
+    const branchIds = branches.map((b) => b.id);
+
+    const buffered = await prisma.syncBuffer.findMany({
+      where: { branchId: { in: branchIds }, deliveredAt: null },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    if (buffered.length === 0) {
+      return res.json({ items: [], count: 0 });
+    }
+
+    const items = buffered.map((row) => ({
+      id:        row.id,
+      branchId:  row.branchId,
+      dataType:  row.dataType,
+      payload:   (() => { try { return JSON.parse(row.payload); } catch { return {}; } })(),
+      createdAt: row.createdAt,
+    }));
+
+    // Mark as delivered
+    await prisma.syncBuffer.updateMany({
+      where: { id: { in: buffered.map((b) => b.id) } },
+      data:  { deliveredAt: new Date() },
+    });
+
+    res.json({ items, count: items.length });
+  } catch (err) {
+    console.error('Buffer pull error:', err);
+    res.status(500).json({ error: 'خطأ في جلب البيانات من الـ buffer' });
+  }
+});
+
+/**
+ * DELETE /api/sync/buffer
+ * Admin confirms receipt of specific items → delete them permanently.
+ * Body: { ids: string[] }
+ */
+router.delete('/buffer', requireAdmin as any, async (req: AuthRequest, res) => {
+  try {
+    const { ids } = req.body as { ids: string[] };
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids مطلوبة' });
+    }
+
+    const deleted = await clearDeliveredItems(ids);
+    res.json({ success: true, deleted });
+  } catch (err) {
+    console.error('Buffer clear error:', err);
+    res.status(500).json({ error: 'خطأ في حذف البيانات من الـ buffer' });
+  }
+});
+
+/**
+ * GET /api/sync/buffer/status
+ * Returns online/offline status and pending item count per branch.
+ * Admin only.
+ */
+router.get('/buffer/status', requireAdmin as any, async (req: AuthRequest, res) => {
+  try {
+    const restaurantId = req.restaurantId!;
+    const status = await getBufferStatus(restaurantId);
+    res.json({ status });
+  } catch (err) {
+    console.error('Buffer status error:', err);
+    res.status(500).json({ error: 'خطأ في جلب حالة الـ buffer' });
+  }
+});
+
+/**
+ * GET /api/sync/buffer/pending
+ * Returns total pending (undelivered) item count for the restaurant.
+ * Admin only.
+ */
+router.get('/buffer/pending', requireAdmin as any, async (req: AuthRequest, res) => {
+  try {
+    const restaurantId = req.restaurantId!;
+    const count = await getPendingCount(restaurantId);
+    res.json({ pendingCount: count });
+  } catch (err) {
+    console.error('Buffer pending error:', err);
+    res.status(500).json({ error: 'خطأ في جلب عدد العناصر المعلقة' });
+  }
+});
 
 export default router;

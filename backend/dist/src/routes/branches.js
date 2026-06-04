@@ -1,6 +1,10 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
+const crypto_1 = __importDefault(require("crypto"));
 const index_1 = require("../index");
 const auth_1 = require("../middleware/auth");
 const router = (0, express_1.Router)();
@@ -202,6 +206,125 @@ router.delete('/:branchId', auth_1.requireAdmin, async (req, res) => {
             return res.status(400).json({ error: 'لا يمكن حذف الفرع الرئيسي' });
         await index_1.prisma.branch.delete({ where: { id: req.params.branchId } });
         res.json({ success: true });
+    }
+    catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+// ── generateApiKey helper ────────────────────────────────────────────────────
+function generateApiKey() {
+    return 'qs_' + crypto_1.default.randomBytes(32).toString('hex');
+}
+/**
+ * POST /api/branches
+ * Create a new branch with an auto-generated API key.
+ * Returns the branch data including the apiKey (shown once).
+ */
+router.post('/', auth_1.requireAdmin, async (req, res) => {
+    try {
+        const { name, nameAr, address, phone, isMain } = req.body;
+        if (!name)
+            return res.status(400).json({ error: 'اسم الفرع مطلوب' });
+        const restaurantId = req.restaurantId;
+        if (!restaurantId)
+            return res.status(400).json({ error: 'معرف المطعم مطلوب' });
+        // Build unique slug from name
+        const baseSlug = (nameAr ?? name)
+            .toLowerCase()
+            .replace(/\s+/g, '-')
+            .replace(/[^\w-]/g, '');
+        let slug = baseSlug || `branch-${Date.now()}`;
+        // Ensure uniqueness
+        const existing = await index_1.prisma.branch.findUnique({ where: { slug } });
+        if (existing)
+            slug = `${slug}-${Date.now()}`;
+        const apiKey = generateApiKey();
+        // If this branch is flagged as main, clear isMain on others
+        if (isMain) {
+            await index_1.prisma.branch.updateMany({
+                where: { restaurantId },
+                data: { isMain: false },
+            });
+        }
+        const branch = await index_1.prisma.branch.create({
+            data: {
+                restaurantId,
+                name: name.trim(),
+                nameAr: nameAr?.trim() ?? name.trim(),
+                slug,
+                address: address?.trim(),
+                phone: phone?.trim(),
+                isMain: isMain ?? false,
+                apiKey,
+            },
+            select: {
+                id: true, name: true, nameAr: true, slug: true,
+                address: true, phone: true, isMain: true, isActive: true,
+                apiKey: true, createdAt: true,
+            },
+        });
+        res.status(201).json({
+            ...branch,
+            _note: 'احفظ الـ apiKey الآن — لن يظهر مجدداً بالكامل',
+        });
+    }
+    catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+/**
+ * POST /api/branches/:branchId/regenerate-key
+ * Generate a new API key for a branch (invalidates the old one).
+ */
+router.post('/:branchId/regenerate-key', auth_1.requireAdmin, async (req, res) => {
+    try {
+        const branch = await index_1.prisma.branch.findFirst({
+            where: { id: req.params.branchId, restaurantId: req.restaurantId },
+        });
+        if (!branch)
+            return res.status(404).json({ error: 'الفرع غير موجود' });
+        const newKey = generateApiKey();
+        await index_1.prisma.branch.update({
+            where: { id: branch.id },
+            data: { apiKey: newKey },
+        });
+        res.json({
+            success: true,
+            branchId: branch.id,
+            apiKey: newKey,
+            _note: 'يجب تحديث الجهاز المرتبط بهذا الفرع بالـ API key الجديد',
+        });
+    }
+    catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+/**
+ * GET /api/branches/:branchId/qr-config
+ * Returns the QR code data for setting up a branch device.
+ * Admin only. Does NOT expose the full apiKey in logs.
+ */
+router.get('/:branchId/qr-config', auth_1.requireAdmin, async (req, res) => {
+    try {
+        const branch = await index_1.prisma.branch.findFirst({
+            where: { id: req.params.branchId, restaurantId: req.restaurantId },
+            select: { id: true, name: true, nameAr: true, apiKey: true, isMain: true },
+        });
+        if (!branch)
+            return res.status(404).json({ error: 'الفرع غير موجود' });
+        if (!branch.apiKey) {
+            return res.status(400).json({
+                error: 'لا يوجد API key لهذا الفرع. أنشئ واحداً عبر POST /regenerate-key',
+            });
+        }
+        const serverUrl = process.env.SERVER_URL ?? `http://localhost:${process.env.PORT ?? 4000}`;
+        res.json({
+            serverUrl,
+            branchId: branch.id,
+            apiKey: branch.apiKey,
+            branchName: branch.nameAr ?? branch.name,
+            isMain: branch.isMain,
+        });
     }
     catch (error) {
         res.status(500).json({ error: error.message });

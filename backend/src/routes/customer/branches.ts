@@ -54,8 +54,14 @@ router.get('/accepting', async (req, res) => {
     });
 
     console.log(
-      `🌐 Customer branches for ${restaurant.name}: ${branches.length} accepting branch(es)`,
+      `🌐 Customer branches for ${restaurant.nameAr || restaurant.name}: found ${branches.length} accepting branch(es) (restaurantId=${restaurant.id})`,
     );
+    if (branches.length === 0) {
+      const totalBranches = await prisma.branch.count({ where: { restaurantId: restaurant.id } });
+      const activeBranches = await prisma.branch.count({ where: { restaurantId: restaurant.id, isActive: true } });
+      const acceptingBranches = await prisma.branch.count({ where: { restaurantId: restaurant.id, isActive: true, acceptingWebOrders: true } });
+      console.log(`⚠️ Branch breakdown: total=${totalBranches}, active=${activeBranches}, acceptingWebOrders=${acceptingBranches}`);
+    }
     res.json(branches);
   } catch (error: any) {
     console.error('Get accepting branches error:', error);

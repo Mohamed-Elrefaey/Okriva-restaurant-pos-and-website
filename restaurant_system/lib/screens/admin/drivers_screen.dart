@@ -6,6 +6,8 @@ import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import 'package:restaurant_system/services/local_data_service.dart';
+import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/catalog/catalog_server_sync.dart';
 
 class DriversScreen extends StatefulWidget {
   const DriversScreen({super.key});
@@ -86,6 +88,10 @@ class _DriversScreenState extends State<DriversScreen> {
         'isActive': true,
       });
       _loadDrivers(branchId);
+      // Fire-and-forget server sync
+      context.read<RestaurantApiService>().createBranchDriver(branchId, result['name'] as String, result['phone'] as String? ?? '')
+          .catchError((_) {});
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -108,6 +114,13 @@ class _DriversScreenState extends State<DriversScreen> {
         'isActive': driver.isActive,
       });
       _loadDrivers(branchId);
+      // Fire-and-forget server sync
+      context.read<RestaurantApiService>().updateBranchDriver(
+        branchId, driver.id,
+        name: result['name'] ?? driver.name,
+        phone: result['phone'] ?? driver.phone,
+      ).catchError((_) {});
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -128,6 +141,13 @@ class _DriversScreenState extends State<DriversScreen> {
         'isActive': !driver.isActive,
       });
       _loadDrivers(_currentBranchId);
+      // Fire-and-forget server sync
+      if (_currentBranchId == null) return;
+      context.read<RestaurantApiService>().updateBranchDriver(
+        _currentBranchId!, driver.id,
+        isActive: !driver.isActive,
+      ).catchError((_) {});
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -167,6 +187,11 @@ class _DriversScreenState extends State<DriversScreen> {
     try {
       await LocalDataService.deleteDriver(driver.id);
       _loadDrivers(_currentBranchId);
+      // Fire-and-forget server sync
+      if (_currentBranchId == null) return;
+      context.read<RestaurantApiService>().deleteBranchDriver(_currentBranchId!, driver.id)
+          .catchError((_) {});
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

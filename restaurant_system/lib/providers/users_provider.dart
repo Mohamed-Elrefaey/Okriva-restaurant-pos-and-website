@@ -3,27 +3,27 @@ import 'package:quickserve_shared/models/user_model.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import '../services/local_database.dart';
 
+/// Local-first user management provider.
+/// All CRUD operations go directly to local SQLite — no server needed.
 class UsersProvider extends ChangeNotifier {
-  final ApiService _apiService;
+  // ApiService kept for backward-compatibility with widget tree but not used.
+  final ApiService? _apiService;
   List<User> _users = [];
   bool _isLoading = false;
   String? _error;
 
-  UsersProvider(this._apiService);
+  UsersProvider([this._apiService]);
 
   List<User> get users => List.unmodifiable(_users);
   bool get isLoading => _isLoading;
   String? get error => _error;
 
-  Future<String?> _resolveRestaurantId() => LocalDatabase.resolveRestaurantId();
-
-  /// Map a local SQLite row from the "user" table to a [User] object.
   static User _rowToUser(Map<String, dynamic> row) {
     return User(
       id: row['id'] as String? ?? '',
       name: row['name'] as String? ?? '',
       username: row['username'] as String? ?? '',
-      pin: row['pin'] as String? ?? '',
+      pin: '',
       role: row['role'] as String? ?? '',
       phone: row['phone'] as String? ?? '',
       restaurantId: row['restaurant_id'] as String? ?? '',
@@ -38,28 +38,14 @@ class UsersProvider extends ChangeNotifier {
     _error = null;
     notifyListeners();
 
-    // Load from local DB first so the list appears immediately offline.
-    final restaurantId = await _resolveRestaurantId();
-    if (restaurantId != null) {
-      try {
-        final rows = await LocalDatabase.getLocalUsers(restaurantId);
-        if (rows.isNotEmpty) {
-          _users = rows.map(_rowToUser).toList();
-          _isLoading = false;
-          notifyListeners();
-        }
-      } catch (_) {}
-    }
-
-    // Background refresh from server (silently falls back to local data if offline).
     try {
-      final serverUsers = await _apiService.getUsers();
+      final restaurantId = await LocalDatabase.resolveRestaurantId();
       if (restaurantId != null) {
-        for (final user in serverUsers) {
-          await LocalDatabase.saveUser(user.toJson(), restaurantId);
-        }
+        final rows = await LocalDatabase.getLocalUsers(restaurantId);
+        _users = rows.map(_rowToUser).toList();
+      } else {
+        _users = [];
       }
-      _users = serverUsers;
     } catch (e) {
       _error = e.toString();
     }
@@ -69,70 +55,85 @@ class UsersProvider extends ChangeNotifier {
 
   Future<User?> createUser(Map<String, dynamic> data) async {
     try {
-      final user = await _apiService.createUser(data);
-      if (user != null) {
-        _users.add(user);
+      final restaurantId = await LocalDatabase.resolveRestaurantId() ?? '';
+      final pin = data['pin'] as String? ?? data['newPin'] as String? ?? '';
+      if (pin.isEmpty) {
+        _error = 'الرقم السري مطلوب';
         notifyListeners();
-        // Persist to local DB so user is visible offline immediately.
-        final restaurantId = await _resolveRestaurantId();
-        if (restaurantId != null) {
-          await LocalDatabase.saveUser(user.toJson(), restaurantId);
-        }
-        return user;
+        return null;
       }
+
+      await LocalDatabase.createLocalUser(
+        id: data['id'] as String? ?? _genId(),
+        name: data['name'] as String? ?? '',
+        role: data['role'] as String? ?? 'CASHIER',
+        pin: pin,
+        branchId: data['branchId'] as String?,
+        phone: data['phone'] as String?,
+        restaurantId: restaurantId,
+      );
+      await loadUsers();
+      return _users.isNotEmpty ? _users.last : null;
     } catch (e) {
       _error = e.toString();
+      notifyListeners();
+      return null;
     }
-    return null;
   }
 
   Future<bool> updateUser(String id, Map<String, dynamic> data) async {
     try {
-      final user = await _apiService.updateUser(id, data);
-      if (user != null) {
-        final index = _users.indexWhere((u) => u.id == id);
-        if (index != -1) {
-          _users[index] = user;
-          notifyListeners();
-        }
-        // Keep local DB in sync.
-        final restaurantId = await _resolveRestaurantId();
-        if (restaurantId != null) {
-          await LocalDatabase.saveUser(user.toJson(), restaurantId);
-        }
-        return true;
+      final fields = <String, dynamic>{};
+      if (data['name'] != null) fields['name'] = data['name'];
+      if (data['role'] != null) fields['role'] = data['role'];
+      if (data['phone'] != null) fields['phone'] = data['phone'];
+      if (data['branchId'] != null) fields['branch_id'] = data['branchId'];
+      if (data['isActive'] != null) fields['is_active'] = (data['isActive'] as bool) ? 1 : 0;
+
+      if (fields.isNotEmpty) {
+        await LocalDatabase.updateLocalUserData(id, fields);
       }
+
+      // Handle PIN change separately (needs bcrypt)
+      final newPin = data['newPin'] as String? ?? data['pin'] as String?;
+      if (newPin != null && newPin.isNotEmpty) {
+        await LocalDatabase.updateLocalUserPin(id, newPin);
+      }
+
+      await loadUsers();
+      return true;
     } catch (e) {
       _error = e.toString();
+      notifyListeners();
+      return false;
     }
-    return false;
   }
 
   Future<bool> deleteUser(String id) async {
     try {
-      final success = await _apiService.deleteUser(id);
-      if (success) {
-        _users.removeWhere((u) => u.id == id);
-        notifyListeners();
-        await LocalDatabase.deleteLocalUser(id);
-        return true;
-      }
+      await LocalDatabase.deleteLocalUser(id);
+      _users.removeWhere((u) => u.id == id);
+      notifyListeners();
+      return true;
     } catch (e) {
       _error = e.toString();
+      notifyListeners();
+      return false;
     }
-    return false;
   }
 
   Future<bool> resetUserPin(String userId, String newPin) async {
     try {
-      final success = await _apiService.resetUserPin(userId, newPin);
-      if (success) {
-        await loadUsers();
-      }
-      return success;
+      await LocalDatabase.updateLocalUserPin(userId, newPin);
+      return true;
     } catch (e) {
       _error = e.toString();
+      notifyListeners();
       return false;
     }
   }
+
+  String _genId() =>
+      DateTime.now().millisecondsSinceEpoch.toString() +
+      (users.length).toString();
 }

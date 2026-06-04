@@ -74,9 +74,9 @@ router.get('/:id', async (req, res) => {
 });
 router.post('/', auth_1.requireAdmin, async (req, res) => {
     try {
-        const { name, nameAr, sortOrder, imageUrl, details } = req.body;
+        const { name, nameAr, sortOrder, imageUrl } = req.body;
         const category = await index_1.prisma.category.create({
-            data: { name, nameAr, sortOrder: sortOrder || 0, imageUrl, details, branchId: req.branchId },
+            data: { name, nameAr, sortOrder: sortOrder || 0, imageUrl, branchId: req.branchId },
         });
         res.json(category);
     }
@@ -86,10 +86,10 @@ router.post('/', auth_1.requireAdmin, async (req, res) => {
 });
 router.put('/:id', auth_1.requireAdmin, async (req, res) => {
     try {
-        const { name, nameAr, sortOrder, imageUrl, isActive, details } = req.body;
+        const { name, nameAr, sortOrder, imageUrl, isActive } = req.body;
         const category = await index_1.prisma.category.update({
             where: { id: req.params.id, branchId: req.branchId },
-            data: { name, nameAr, sortOrder, imageUrl, isActive, details },
+            data: { name, nameAr, sortOrder, imageUrl, isActive },
         });
         res.json(category);
     }
@@ -99,11 +99,29 @@ router.put('/:id', auth_1.requireAdmin, async (req, res) => {
 });
 router.delete('/:id', auth_1.requireAdmin, async (req, res) => {
     try {
-        await index_1.prisma.category.update({
+        const category = await index_1.prisma.category.findFirst({
             where: { id: req.params.id, branchId: req.branchId },
-            data: { isActive: false },
+            include: { _count: { select: { products: true } } },
         });
-        res.json({ success: true });
+        if (!category) {
+            return res.status(404).json({ error: 'التصنيف غير موجود' });
+        }
+        // Cascade: delete all products in this category first
+        const deletedProducts = await index_1.prisma.$transaction(async (tx) => {
+            const products = await tx.product.findMany({
+                where: { categoryId: category.id },
+                select: { id: true },
+            });
+            if (products.length > 0) {
+                const ids = products.map((p) => p.id);
+                await tx.productSize.deleteMany({ where: { productId: { in: ids } } });
+                // Implicit many-to-many (GlobalExtra ↔ Product) is auto-cascaded
+                await tx.product.deleteMany({ where: { id: { in: ids } } });
+            }
+            await tx.category.delete({ where: { id: category.id } });
+            return products.length;
+        });
+        res.json({ success: true, deletedProducts });
     }
     catch (error) {
         res.status(500).json({ error: 'خطأ في حذف التصنيف' });

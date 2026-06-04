@@ -5,65 +5,74 @@ import '../services/restaurant_api_service.dart';
 
 /// Wraps any admin screen with a branch-switching TabBar when the restaurant
 /// has more than one branch. With a single branch it's a transparent passthrough.
+///
+/// Selection is driven by [BranchProvider] (currentBranchId / isAllSelected),
+/// so it stays in sync with other screens. When [showAllTab] is true an
+/// aggregate "الكل" tab is prepended; screens read
+/// `context.watch<BranchProvider>().isAllSelected` to aggregate.
 class BranchTabWrapper extends StatefulWidget {
   final Widget Function(String branchId) builder;
+  final bool showAllTab;
 
-  const BranchTabWrapper({super.key, required this.builder});
+  const BranchTabWrapper({
+    super.key,
+    required this.builder,
+    this.showAllTab = false,
+  });
 
   @override
   State<BranchTabWrapper> createState() => _BranchTabWrapperState();
 }
 
 class _BranchTabWrapperState extends State<BranchTabWrapper> {
-  int _selectedIndex = 0;
   bool _initialSyncDone = false;
 
-  void _onTabSelected(int index, List<BranchInfo> branches) {
-    if (_selectedIndex == index) return;
-    final branch = branches[index];
+  void _onBranchTap(BranchInfo branch) {
     // Set branch synchronously in ApiService so the upcoming rebuild's API
     // calls already carry the correct X-Branch-ID header.
     context.read<RestaurantApiService>().setActiveBranchId(branch.id);
-    // Notify BranchProvider — triggers Consumer4 in main.dart and all listeners.
     context.read<BranchProvider>().selectBranch(branch);
-    setState(() => _selectedIndex = index);
   }
 
-  /// On first render with multiple branches, sync the API service to whichever
-  /// branch is shown at index 0, so ADD operations before any tab switch use
-  /// the correct branch.
-  void _syncInitialBranch(List<BranchInfo> branches) {
-    if (_initialSyncDone || branches.isEmpty) return;
+  void _onAllTap() {
+    context.read<BranchProvider>().selectAll();
+  }
+
+  /// On first render, sync the API service to the current branch so ADD
+  /// operations before any tab switch use the correct branch.
+  void _syncInitialBranch(BranchProvider bp) {
+    if (_initialSyncDone) return;
     _initialSyncDone = true;
-    final branch = branches[_selectedIndex.clamp(0, branches.length - 1)];
+    final id = bp.currentBranchId;
+    if (id == null || id.isEmpty) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      context.read<RestaurantApiService>().setActiveBranchId(branch.id);
-      final bp = context.read<BranchProvider>();
-      if (bp.currentBranchId != branch.id) bp.selectBranch(branch);
+      context.read<RestaurantApiService>().setActiveBranchId(id);
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return Consumer<BranchProvider>(
-      builder: (context, branchProvider, _) {
-        if (!branchProvider.hasMultipleBranches) {
-          return widget.builder(branchProvider.currentBranchId ?? '');
+      builder: (context, bp, _) {
+        if (!bp.hasMultipleBranches) {
+          return widget.builder(bp.currentBranchId ?? '');
         }
 
-        final branches = branchProvider.branches;
-        _syncInitialBranch(branches);
-        final idx = _selectedIndex.clamp(0, branches.length - 1);
+        _syncInitialBranch(bp);
 
         return Column(
           children: [
             _BranchTabBar(
-              branches: branches,
-              selectedIndex: idx,
-              onTabSelected: (i) => _onTabSelected(i, branches),
+              branches: bp.branches,
+              currentBranchId: bp.currentBranchId,
+              isAllSelected: bp.isAllSelected,
+              showAllTab: widget.showAllTab,
+              isOnline: bp.isBranchOnline,
+              onBranchTap: _onBranchTap,
+              onAllTap: _onAllTap,
             ),
-            Expanded(child: widget.builder(branches[idx].id)),
+            Expanded(child: widget.builder(bp.currentBranchId ?? '')),
           ],
         );
       },
@@ -73,13 +82,21 @@ class _BranchTabWrapperState extends State<BranchTabWrapper> {
 
 class _BranchTabBar extends StatelessWidget {
   final List<BranchInfo> branches;
-  final int selectedIndex;
-  final void Function(int) onTabSelected;
+  final String? currentBranchId;
+  final bool isAllSelected;
+  final bool showAllTab;
+  final bool Function(String branchId) isOnline;
+  final void Function(BranchInfo) onBranchTap;
+  final VoidCallback onAllTap;
 
   const _BranchTabBar({
     required this.branches,
-    required this.selectedIndex,
-    required this.onTabSelected,
+    required this.currentBranchId,
+    required this.isAllSelected,
+    required this.showAllTab,
+    required this.isOnline,
+    required this.onBranchTap,
+    required this.onAllTap,
   });
 
   @override
@@ -91,6 +108,29 @@ class _BranchTabBar extends StatelessWidget {
     final divider = isDark ? const Color(0xFF374151) : const Color(0xFFE5E7EB);
     final inactive = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
 
+    Widget tab({
+      required bool selected,
+      required Widget child,
+      required VoidCallback onTap,
+    }) {
+      return GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? primary : Colors.transparent,
+                width: 2.5,
+              ),
+            ),
+          ),
+          child: child,
+        ),
+      );
+    }
+
     return Container(
       decoration: BoxDecoration(
         color: bg,
@@ -99,45 +139,65 @@ class _BranchTabBar extends StatelessWidget {
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
-          children: branches.asMap().entries.map((entry) {
-            final i = entry.key;
-            final branch = entry.value;
-            final isSelected = i == selectedIndex;
-            return GestureDetector(
-              onTap: () => onTabSelected(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: isSelected ? primary : Colors.transparent,
-                      width: 2.5,
-                    ),
-                  ),
-                ),
+          children: [
+            if (showAllTab)
+              tab(
+                selected: isAllSelected,
+                onTap: onAllTap,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Icon(Icons.apps, size: 14,
+                        color: isAllSelected ? primary : inactive),
+                    const SizedBox(width: 6),
+                    Text(
+                      'الكل',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: isAllSelected ? FontWeight.w600 : FontWeight.normal,
+                        color: isAllSelected ? primary : inactive,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ...branches.map((branch) {
+              final selected = !isAllSelected && branch.id == currentBranchId;
+              return tab(
+                selected: selected,
+                onTap: () => onBranchTap(branch),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      margin: const EdgeInsets.only(right: 6),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isOnline(branch.id)
+                            ? const Color(0xFF22C55E)
+                            : const Color(0xFFEF4444),
+                      ),
+                    ),
                     if (branch.isMain) ...[
                       Icon(Icons.star_rounded, size: 13,
-                          color: isSelected ? primary : inactive),
+                          color: selected ? primary : inactive),
                       const SizedBox(width: 4),
                     ],
                     Text(
                       branch.displayName,
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.normal,
-                        color: isSelected ? primary : inactive,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+                        color: selected ? primary : inactive,
                       ),
                     ),
                   ],
                 ),
-              ),
-            );
-          }).toList(),
+              );
+            }),
+          ],
         ),
       ),
     );

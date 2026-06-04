@@ -5,7 +5,6 @@ import 'package:google_fonts/google_fonts.dart';
 import '../providers/restaurants_provider.dart';
 import '../utils/customer_theme.dart';
 import '../widgets/restaurant_card.dart';
-import '../widgets/app_bottom_nav.dart';
 
 class RestaurantsListScreen extends StatefulWidget {
   const RestaurantsListScreen({super.key});
@@ -20,8 +19,18 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<RestaurantsProvider>().loadRestaurants();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final provider = context.read<RestaurantsProvider>();
+      await provider.loadRestaurants();
+      if (!mounted) return;
+      final list = provider.restaurants;
+      if (list.isNotEmpty) {
+        final slug = list.first.slug;
+        if (slug.isNotEmpty) {
+          context.go('/restaurant/$slug');
+          return;
+        }
+      }
     });
   }
 
@@ -53,7 +62,7 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
               ),
             ),
             _buildFilterBar(),
-            const AppBottomNav(currentIndex: 0),
+
           ],
         ),
       ),

@@ -1,4 +1,6 @@
 ﻿import { Router } from 'express';
+import path from 'path';
+import fs from 'fs';
 import { prisma } from '../index';
 import { requireAuth, requireAdmin, AuthRequest } from '../middleware/auth';
 
@@ -219,6 +221,28 @@ router.patch('/:id/availability', requireAdmin, async (req: AuthRequest, res) =>
     res.json(product);
   } catch (error) {
     res.status(500).json({ error: 'خطأ في تحديث التوفر' });
+  }
+});
+
+router.post('/upload-image', async (req: AuthRequest, res) => {
+  try {
+    const { image, fileName } = req.body;
+    if (!image || !fileName) {
+      return res.status(400).json({ error: 'No image data provided' });
+    }
+    const matches = image.match(/^data:image\/(png|jpg|jpeg|gif|webp);base64,(.+)$/);
+    const buffer = matches
+      ? Buffer.from(matches[2], 'base64')
+      : Buffer.from(image, 'base64');
+    const ext = matches ? matches[1] : fileName.split('.').pop() || 'png';
+    const name = `product-${Date.now()}.${ext}`;
+    const dir = path.join(__dirname, '../../public/uploads/products');
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), buffer);
+    const url = `/uploads/products/${name}`;
+    res.json({ url });
+  } catch (error) {
+    res.status(500).json({ error: 'فشل رفع الصورة' });
   }
 });
 

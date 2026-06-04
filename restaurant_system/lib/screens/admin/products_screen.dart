@@ -10,6 +10,8 @@ import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import '../../services/local_data_service.dart';
+import '../../services/restaurant_api_service.dart';
+import '../../services/catalog/catalog_server_sync.dart';
 import 'product_form_screen.dart';
 import 'widgets/category_products_section.dart';
 
@@ -422,6 +424,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 await LocalDataService.deleteProduct(product.id);
                 if (!context.mounted) return;
                 await context.read<ProductsProvider>().loadData(branchId: branchId);
+                // Fire-and-forget server sync
+                context.read<RestaurantApiService>().deleteProduct(product.id).catchError((_) {});
+                CatalogServerSync.pushCatalogToServer().catchError((_) {});
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -485,6 +490,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 await LocalDataService.deleteProduct(product.id);
                 if (!context.mounted) return;
                 await context.read<ProductsProvider>().loadData(branchId: branchId);
+                // Fire-and-forget server sync
+                context.read<RestaurantApiService>().deleteProduct(product.id).catchError((_) {});
+                CatalogServerSync.pushCatalogToServer().catchError((_) {});
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -518,6 +526,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
       }, branchId: branchId);
       if (!context.mounted) return;
       await context.read<ProductsProvider>().loadData(branchId: branchId);
+      // Fire-and-forget server sync
+      context.read<RestaurantApiService>().updateProduct(product.id, {
+        'isActive': true, 'isAvailable': product.isAvailable,
+      }).catchError((_) {});
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -677,6 +690,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
       if (!mounted) return;
       provider.loadData(branchId: branchId);
+      // Fire-and-forget server sync
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
       await showDialog(
         context: context,
         builder: (ctx) => AlertDialog(

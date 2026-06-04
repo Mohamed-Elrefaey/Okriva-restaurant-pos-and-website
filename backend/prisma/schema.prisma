@@ -45,6 +45,7 @@ model Branch {
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
   logoUrl               String?
+  apiKey                String?          @unique
   areas                 Area[]
   restaurant            Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   branchStatus          BranchStatus?
@@ -56,10 +57,27 @@ model Branch {
   orders                Order[]
   products              Product[]
   syncMetadata          SyncMetadata[]
+  syncBuffer            SyncBuffer[]
   users                 User[]
   webOrders             WebOrder[]
+  offers                Offer[]
 
   @@index([restaurantId])
+}
+
+/// Temporary buffer — stores branch data when Admin is offline.
+/// Cleared automatically once Admin confirms receipt.
+model SyncBuffer {
+  id          String    @id @default(cuid())
+  branchId    String
+  dataType    String    // 'orders' | 'shifts' | 'expenses' | 'customers' | 'mixed'
+  payload     String    // JSON-encoded data (SQLite doesn't have a native Json column)
+  createdAt   DateTime  @default(now())
+  deliveredAt DateTime?
+  branch      Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, deliveredAt])
+  @@index([createdAt])
 }
 
 model User {
@@ -422,6 +440,44 @@ model Driver {
   @@index([isActive])
 }
 
+model Offer {
+  id                String       @id @default(cuid())
+  name              String
+  nameAr            String
+  imageUrl          String?
+  normalPrice       Float
+  offerPrice        Float
+  discountAmount    Float
+  discountPercent   Int?
+  startDate         DateTime?
+  endDate           DateTime?
+  isActive          Boolean      @default(true)
+  displayOrder      Int          @default(0)
+  branchId          String
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  branch            Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  items             OfferItem[]
+
+  @@index([branchId])
+  @@index([isActive])
+}
+
+model OfferItem {
+  id           String  @id @default(cuid())
+  offerId      String
+  productId    String
+  productName  String?
+  sizeId       String?
+  sizeName     String?
+  quantity     Int     @default(1)
+  unitPrice    Float?
+  totalPrice   Float?
+  offer        Offer   @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@index([offerId])
+}
+
 model DriverDelivery {
   id          String    @id @default(cuid())
   driverId    String
@@ -464,13 +520,14 @@ model SyncMetadata {
 }
 
 model BranchStatus {
-  id                   String    @id @default(cuid())
-  branchId             String    @unique
-  isPosConnected       Boolean   @default(false)
+  id                  String    @id @default(cuid())
+  branchId            String    @unique
+  isPosConnected      Boolean   @default(false)
+  posSocketId         String?
   lastPosConnection    DateTime?
   lastPosDisconnection DateTime?
-  updatedAt            DateTime  @updatedAt
-  branch               Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  updatedAt           DateTime  @updatedAt
+  branch              Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
 }
 
 model OfflineUserCache {

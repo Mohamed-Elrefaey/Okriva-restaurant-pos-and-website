@@ -98,10 +98,10 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
       context.read<AuthProvider>().setCurrentUser(user);
       // Refresh the JWT in the background so admin API calls don't 401 once the
       // previously stored token passes its 24h expiry.
-      unawaited(LocalAuthService.refreshDeviceTokenIfOnline(
+      await LocalAuthService.refreshDeviceTokenIfOnline(
         pin,
         context.read<RestaurantApiService>(),
-      ));
+      );
       _routeByRole(user.role);
       return;
     }

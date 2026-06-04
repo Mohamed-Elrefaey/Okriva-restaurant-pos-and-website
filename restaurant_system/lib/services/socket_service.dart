@@ -63,9 +63,10 @@ class SocketService {
       'transports': ['websocket'],
       'autoConnect': false,
       'reconnection': true,
-      'reconnectionAttempts': 10,   // stop after 10 attempts (~5 min with max backoff)
+      'reconnectionAttempts': 10,
       'reconnectionDelay': 2000,
       'reconnectionDelayMax': 30000,
+      'timeout': 20000,
       'query': {
         'restaurantId': restaurantId,
         'type': type,

@@ -1,8 +1,11 @@
+import 'dart:convert';
+import 'dart:developer' as dev;
+
 import 'package:dio/dio.dart';
+import 'package:http/http.dart' as http;
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
-
 // ─── Customer-web–specific models ────────────────────────────────────────────
 
 class RestaurantSummary {
@@ -154,14 +157,18 @@ class AreaInfo {
       deliveryFee: (j['deliveryFee'] ?? 0).toDouble(),
       estimatedTime: j['estimatedTime'] as int?,
       branchId: j['branchId'] ?? branch['id'] ?? '',
-      branchName: (j['branchName'] as String?) ?? branch['nameAr'] ?? branch['name'] ?? '',
+      branchName: (j['branchName'] as String?) ??
+          branch['nameAr'] ??
+          branch['name'] ??
+          '',
       isMainBranch: (j['isMainBranch'] as bool?) ?? branch['isMain'] ?? false,
       branchAcceptingWebOrders: branch['acceptingWebOrders'] ?? false,
     );
   }
 
   String get displayName => nameAr.isNotEmpty ? nameAr : name;
-  String get displayLabel => branchName.isNotEmpty ? '$displayName - $branchName' : displayName;
+  String get displayLabel =>
+      branchName.isNotEmpty ? '$displayName - $branchName' : displayName;
 }
 
 class AvailabilityResult {
@@ -254,9 +261,15 @@ class CustomerApiService implements ApiService {
 
   Future<RestaurantDetail> getRestaurantDetail(String slug) async {
     final resp = await _dio.get('/customer/restaurant',
-        queryParameters: {'slug': slug},
-        options: Options(headers: _headers));
+        queryParameters: {'slug': slug}, options: Options(headers: _headers));
     return RestaurantDetail.fromJson(resp.data as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> getWebOrdersStatus(String branchId) async {
+    final resp = await _dio.get('/customer/web-orders-status',
+        queryParameters: {'branchId': branchId},
+        options: Options(headers: _headers));
+    return resp.data as Map<String, dynamic>;
   }
 
   Future<MenuData> getUnifiedMenu(String restaurantSlug) async {
@@ -291,7 +304,9 @@ class CustomerApiService implements ApiService {
             name: (m['name'] as String?) ?? '',
             nameAr: (m['nameAr'] as String?) ?? '',
             price: ((m['minPrice'] ?? m['price'] ?? 0) as num).toDouble(),
-            maxPrice: ((m['maxPrice'] ?? m['minPrice'] ?? m['price'] ?? 0) as num).toDouble(),
+            maxPrice:
+                ((m['maxPrice'] ?? m['minPrice'] ?? m['price'] ?? 0) as num)
+                    .toDouble(),
             isAvailable: true,
           );
         }).toList();
@@ -326,7 +341,9 @@ class CustomerApiService implements ApiService {
             name: (m['name'] as String?) ?? '',
             nameAr: (m['nameAr'] as String?) ?? '',
             price: ((m['minPrice'] ?? m['price'] ?? 0) as num).toDouble(),
-            maxPrice: ((m['maxPrice'] ?? m['minPrice'] ?? m['price'] ?? 0) as num).toDouble(),
+            maxPrice:
+                ((m['maxPrice'] ?? m['minPrice'] ?? m['price'] ?? 0) as num)
+                    .toDouble(),
             isActive: (m['isActive'] as bool?) ?? true,
             createdAt: DateTime.now(),
             updatedAt: DateTime.now(),
@@ -337,7 +354,8 @@ class CustomerApiService implements ApiService {
         for (final branch in branches) {
           for (final e in (branch['extras'] as List?) ?? []) {
             final extra = GlobalExtra.fromJson(e as Map<String, dynamic>);
-            final key = norm(extra.nameAr.isNotEmpty ? extra.nameAr : extra.name);
+            final key =
+                norm(extra.nameAr.isNotEmpty ? extra.nameAr : extra.name);
             final existing = extraGroups[key];
             if (existing == null) {
               extraGroups[key] = _ExtraMerge(extra);
@@ -412,18 +430,35 @@ class CustomerApiService implements ApiService {
   }
 
   Future<List<AreaInfo>> getAllAreas(String restaurantSlug) async {
+    dev.log('CustomerApiService: fetching areas for slug=$restaurantSlug');
     final resp = await _dio.get('/customer/areas/all',
-        queryParameters: {'restaurantSlug': restaurantSlug},
-        options: Options(headers: _headers));
+        queryParameters: {
+          'restaurantSlug': restaurantSlug,
+          '_t': DateTime.now().millisecondsSinceEpoch.toString(),
+        },
+        options: Options(headers: {
+          ..._headers,
+          'Cache-Control': 'no-cache',
+        }));
     final list = resp.data as List? ?? [];
+    dev.log('CustomerApiService: got ${list.length} areas');
     return list.map((e) => AreaInfo.fromJson(e)).toList();
   }
 
-  Future<List<BranchSummary>> getAcceptingBranches(String restaurantSlug) async {
+  Future<List<BranchSummary>> getAcceptingBranches(
+      String restaurantSlug) async {
+    dev.log('CustomerApiService: fetching branches for slug=$restaurantSlug');
     final resp = await _dio.get('/customer/branches/accepting',
-        queryParameters: {'restaurantSlug': restaurantSlug},
-        options: Options(headers: _headers));
+        queryParameters: {
+          'restaurantSlug': restaurantSlug,
+          '_t': DateTime.now().millisecondsSinceEpoch.toString(),
+        },
+        options: Options(headers: {
+          ..._headers,
+          'Cache-Control': 'no-cache',
+        }));
     final list = resp.data as List? ?? [];
+    dev.log('CustomerApiService: got ${list.length} branches');
     return list.map((e) => BranchSummary.fromJson(e)).toList();
   }
 
@@ -533,7 +568,7 @@ class CustomerApiService implements ApiService {
 
   @override
   Future<List<Map<String, dynamic>>> getBranchesForRestaurant(
-          String restaurantSlug) async {
+      String restaurantSlug) async {
     final detail = await getRestaurantDetail(restaurantSlug);
     return detail.branches
         .map((b) => {
@@ -644,7 +679,11 @@ class CustomerApiService implements ApiService {
       throw UnsupportedError('');
   @override
   Future<List<Order>> getOrders(
-          {String? status, String? type, String? date, String? source, int limit = 500}) =>
+          {String? status,
+          String? type,
+          String? date,
+          String? source,
+          int limit = 500}) =>
       throw UnsupportedError('');
   @override
   Future<Order?> acceptOrder(String orderId) => throw UnsupportedError('');
@@ -660,8 +699,7 @@ class CustomerApiService implements ApiService {
   Future<Order?> payOrder(String orderId, String paymentMethod) =>
       throw UnsupportedError('');
   @override
-  Future<Order?> markOrderPrinted(String orderId) =>
-      throw UnsupportedError('');
+  Future<Order?> markOrderPrinted(String orderId) => throw UnsupportedError('');
 
   // ── Sessions ───────────────────────────────────────────────────────────
 
@@ -874,8 +912,7 @@ class CustomerApiService implements ApiService {
           String branchId, String productId) =>
       throw UnsupportedError('');
   @override
-  Future<Product> reactivateBranchProduct(
-          String branchId, String productId) =>
+  Future<Product> reactivateBranchProduct(String branchId, String productId) =>
       throw UnsupportedError('');
 
   // ── Branch-scoped customers ───────────────────────────────────────────
@@ -919,8 +956,7 @@ class CustomerApiService implements ApiService {
           String branchId, String extraId) =>
       throw UnsupportedError('');
   @override
-  Future<GlobalExtra> reactivateBranchExtra(
-          String branchId, String extraId) =>
+  Future<GlobalExtra> reactivateBranchExtra(String branchId, String extraId) =>
       throw UnsupportedError('');
 
   // ── Force delete stubs ────────────────────────────────────────────────
@@ -959,11 +995,48 @@ class CustomerApiService implements ApiService {
   @override
   Future<bool> deleteLogo() => throw UnsupportedError('');
   @override
-  Future<bool> updateRestaurantNameAndPhones({String? nameAr, String? nameEn, String? phoneNumbers}) => throw UnsupportedError('');
+  Future<bool> updateRestaurantNameAndPhones(
+          {String? nameAr, String? nameEn, String? phoneNumbers}) =>
+      throw UnsupportedError('');
   @override
   Future<Map<String, dynamic>?> getTimeSettings() => throw UnsupportedError('');
   @override
-  Future<bool> updateTimeSettings(Map<String, dynamic> data) => throw UnsupportedError('');
+  Future<bool> updateTimeSettings(Map<String, dynamic> data) =>
+      throw UnsupportedError('');
+
+  // ── Offers ──────────────────────────────────────────────────────────────
+
+  @override
+  Future<List<Offer>> getOffers() => throw UnsupportedError('');
+
+  @override
+  Future<Offer?> createOffer(Map<String, dynamic> offerData) =>
+      throw UnsupportedError('');
+
+  @override
+  Future<Offer?> updateOffer(String id, Map<String, dynamic> offerData) =>
+      throw UnsupportedError('');
+
+  @override
+  Future<bool> deleteOffer(String id) => throw UnsupportedError('');
+
+  @override
+  Future<Offer?> toggleOffer(String id) => throw UnsupportedError('');
+
+  @override
+  Future<List<Offer>> getCustomerOffers(String restaurantSlug) async {
+    try {
+      final response = await http.get(
+        Uri.parse(
+            '${UrlHelper.getApiUrl()}/customer/offers?restaurantSlug=$restaurantSlug'),
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return (data['offers'] as List).map((o) => Offer.fromJson(o)).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
 }
 
 // ── Merge helpers (file-private) ─────────────────────────────────────────────
@@ -986,9 +1059,8 @@ class _SizeMerge {
   }
 
   ProductSize toMergedSize(String productId) {
-    final normKey = _canonical.nameAr.isNotEmpty
-        ? _canonical.nameAr
-        : _canonical.name;
+    final normKey =
+        _canonical.nameAr.isNotEmpty ? _canonical.nameAr : _canonical.name;
     return ProductSize(
       id: '${productId}_size_$normKey',
       productId: productId,
@@ -1018,9 +1090,8 @@ class _ExtraMerge {
   }
 
   GlobalExtra toMergedExtra(String productId) {
-    final normKey = _canonical.nameAr.isNotEmpty
-        ? _canonical.nameAr
-        : _canonical.name;
+    final normKey =
+        _canonical.nameAr.isNotEmpty ? _canonical.nameAr : _canonical.name;
     return GlobalExtra(
       id: '${productId}_extra_$normKey',
       name: _canonical.name,

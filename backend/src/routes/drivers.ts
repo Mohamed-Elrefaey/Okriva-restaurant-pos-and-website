@@ -97,14 +97,20 @@ router.delete('/:id', async (req: AuthRequest, res) => {
       return res.status(404).json({ error: 'السواق غير موجود' });
     }
 
-    await prisma.driver.update({
-      where: { id: req.params.id },
-      data: { isActive: false },
+    // Hard-delete: nullify driver references on orders, then delete driver row.
+    // Same logic as branches/drivers.ts force-delete for consistency.
+    await prisma.$transaction(async (tx) => {
+      await tx.order.updateMany({
+        where: { driverId: existing.id },
+        data: { driverId: null, driverName: null },
+      });
+      await tx.driverDelivery.deleteMany({ where: { driverId: existing.id } });
+      await tx.driver.delete({ where: { id: existing.id } });
     });
 
     res.json({
       success: true,
-      message: 'تم تعطيل السواق بنجاح',
+      message: 'تم حذف السواق نهائياً',
       hadDeliveries: existing._count.deliveries > 0,
     });
   } catch (error) {

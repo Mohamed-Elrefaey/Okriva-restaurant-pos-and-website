@@ -13,9 +13,11 @@ class RestaurantMenuProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _error;
   String? _currentSlug;
+  String? _branchId;
+  bool _isPosConnected = false;
+  bool _acceptingWebOrders = false;
 
   io.Socket? _socket;
-  Timer? _refreshTimer;
 
   RestaurantMenuProvider(this._api);
 
@@ -24,11 +26,14 @@ class RestaurantMenuProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get error => _error;
   String? get currentSlug => _currentSlug;
+  String? get branchId => _branchId;
+  bool get isPosConnected => _isPosConnected;
+  bool get acceptingWebOrders => _acceptingWebOrders;
 
   List<DisplayProduct> get products => _menu?.products ?? [];
   List<Map<String, dynamic>> get categories => _menu?.categories ?? [];
   bool get isMultiBranchMode => (_restaurant?.branches.length ?? 0) > 1;
-  bool get canOrder => _restaurant?.hasAnyAcceptingBranch ?? false;
+  bool get canOrder => _acceptingWebOrders && _isPosConnected;
 
   Future<void> loadRestaurantMenu(String slug) async {
     if (_currentSlug == slug && _restaurant != null && !_isLoading) return;
@@ -43,8 +48,12 @@ class RestaurantMenuProvider extends ChangeNotifier {
       ]);
       _restaurant = results[0] as RestaurantDetail;
       _menu = results[1] as MenuData;
+      _branchId = _restaurant?.branches.isNotEmpty == true
+          ? _restaurant!.branches.first.id
+          : null;
+      _acceptingWebOrders = _restaurant?.hasAnyAcceptingBranch ?? false;
       _connectSocket(slug);
-      _startRefreshTimer();
+      _fetchLiveStatus();
     } catch (e) {
       _error = e.toString();
     }
@@ -59,19 +68,31 @@ class RestaurantMenuProvider extends ChangeNotifier {
     await loadRestaurantMenu(slug);
   }
 
+  Future<void> _fetchLiveStatus() async {
+    if (_branchId == null) return;
+    try {
+      final data = await _api.getWebOrdersStatus(_branchId!);
+      _isPosConnected = data['isPosConnected'] as bool? ?? false;
+      _acceptingWebOrders = data['acceptingWebOrders'] as bool? ?? false;
+      notifyListeners();
+    } catch (_) {}
+  }
+
   void clearError() {
     _error = null;
     notifyListeners();
   }
 
   void reset() {
-    _refreshTimer?.cancel();
     _socket?.dispose();
     _socket = null;
     _restaurant = null;
     _menu = null;
     _error = null;
     _currentSlug = null;
+    _branchId = null;
+    _isPosConnected = false;
+    _acceptingWebOrders = false;
     _isLoading = false;
     notifyListeners();
   }
@@ -94,28 +115,42 @@ class RestaurantMenuProvider extends ChangeNotifier {
     });
 
     // Backend emits this immediately on connect AND whenever POS connects/disconnects
-    _socket!.on('pos_connection_status', (_) {
-      // Re-fetch from server — the REST API now factors in isPosConnected
-      if (_currentSlug != null && !_isLoading) refresh();
+    _socket!.on('pos_connection_status', (data) {
+      if (data is Map) {
+        final payload = Map<String, dynamic>.from(data);
+        _isPosConnected = payload['isPosConnected'] as bool? ?? false;
+        notifyListeners();
+      }
     });
 
-    // Also listen for admin-toggled web-orders changes
-    _socket!.on('branch_web_orders_changed', (_) {
-      if (_currentSlug != null && !_isLoading) refresh();
+    // Listen for combined status changes (includes isPosConnected + acceptingWebOrders)
+    _socket!.on('web_orders_status_changed', (data) {
+      if (data is Map) {
+        final payload = Map<String, dynamic>.from(data);
+        final bid = payload['branchId'] as String?;
+        if (bid != null && _branchId != null && bid != _branchId) return;
+        _isPosConnected = payload['isPosConnected'] as bool? ?? _isPosConnected;
+        _acceptingWebOrders =
+            payload['acceptingWebOrders'] as bool? ?? _acceptingWebOrders;
+        notifyListeners();
+      }
     });
-  }
 
-  void _startRefreshTimer() {
-    _refreshTimer?.cancel();
-    // Periodic fallback so stale status doesn't persist if socket misses an event
-    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (_currentSlug != null && !_isLoading) refresh();
+    // Also listen for branch-specific web-orders toggle
+    _socket!.on('branch_web_orders_changed', (data) {
+      if (data is Map) {
+        final payload = Map<String, dynamic>.from(data);
+        final bid = payload['branchId'] as String?;
+        if (bid != null && _branchId != null && bid != _branchId) return;
+        _acceptingWebOrders =
+            payload['acceptingWebOrders'] as bool? ?? _acceptingWebOrders;
+        notifyListeners();
+      }
     });
   }
 
   @override
   void dispose() {
-    _refreshTimer?.cancel();
     _socket?.dispose();
     _socket = null;
     super.dispose();

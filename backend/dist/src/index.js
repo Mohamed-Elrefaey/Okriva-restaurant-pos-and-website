@@ -21,15 +21,25 @@ dotenv_1.default.config();
 const _rawCorsOrigin = process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:5000';
 const _allowedOrigins = _rawCorsOrigin.split(',').map((o) => o.trim()).filter(Boolean);
 const _corsOriginFn = (origin, callback) => {
-    if (!origin || _allowedOrigins.includes('*') || _allowedOrigins.includes(origin)) {
-        callback(null, true);
-    }
-    else {
-        callback(new Error(`CORS: origin ${origin} not allowed`));
-    }
+    // Allow requests with no origin (desktop apps, Postman, same-origin)
+    if (!origin)
+        return callback(null, true);
+    // Wildcard bypass
+    if (_allowedOrigins.includes('*'))
+        return callback(null, true);
+    // Explicit match
+    if (_allowedOrigins.includes(origin))
+        return callback(null, true);
+    // Allow any localhost port — covers Flutter dev server's random port assignment
+    if (/^https?:\/\/localhost(:\d+)?$/.test(origin))
+        return callback(null, true);
+    callback(new Error(`CORS: origin ${origin} not allowed`));
 };
 if (_allowedOrigins.includes('*')) {
     console.warn('⚠️  CORS_ORIGIN is set to wildcard (*). Restrict to specific origins before production deployment.');
+}
+else {
+    console.log(`✅ CORS_ORIGIN restricted to: ${_rawCorsOrigin}`);
 }
 const app = (0, express_1.default)();
 const httpServer = (0, http_1.createServer)(app);
@@ -337,9 +347,10 @@ app.use('/api/orders', requireAuth, orderRoutes);
 app.use('/api/printers', requireAuth, printerRoutes);
 app.use('/api/offline', requireAuth, offlineRoutes);
 app.use('/api/drivers', requireAuth, driverRoutes);
-// Bi-directional sync endpoints (push/pull/initial)
+// Sync endpoints — auth handled per-route (JWT for pull/status, API key for push).
+// Do NOT apply requireAuth globally here to allow branch API key auth on /buffer.
 const syncRoutes = require('./routes/sync').default;
-app.use('/api/sync', requireAuth, syncRoutes);
+app.use('/api/sync', syncRoutes);
 // Branch management (admin only)
 const branchRoutes = require('./routes/branches').default;
 app.use('/api/branches', branchRoutes);

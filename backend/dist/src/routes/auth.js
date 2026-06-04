@@ -7,6 +7,8 @@ const express_1 = require("express");
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const index_1 = require("../index");
+const auth_1 = require("../middleware/auth");
+const apiKeyAuth_1 = require("../middleware/apiKeyAuth");
 const router = (0, express_1.Router)();
 const JWT_SECRET = (() => {
     const s = process.env.JWT_SECRET;
@@ -194,5 +196,85 @@ router.post('/offline-login', async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+/**
+ * GET /api/auth/validate-user/:userId
+ * Device-level endpoint: validates if a user is still active on the server
+ * and returns their current pin_hash for local verification.
+ *
+ * Auth: JWT (device_branch_token stored after last login) OR API key.
+ * The branchId from auth token is used to scope the lookup.
+ *
+ * Response:
+ *   200 { active: true,  pinHash: string, name: string, role: string }
+ *   200 { active: false, reason: 'not_found'|'inactive' }
+ */
+router.get('/validate-user/:userId', _requireDeviceAuth, async (req, res) => {
+    try {
+        const branchId = req.branchId;
+        const { userId } = req.params;
+        if (!branchId) {
+            return res.status(400).json({ error: 'branchId مطلوب' });
+        }
+        const user = await index_1.prisma.user.findFirst({
+            where: { id: userId, branchId },
+            select: { id: true, name: true, role: true, pin: true, isActive: true },
+        });
+        if (!user) {
+            return res.json({ active: false, reason: 'not_found' });
+        }
+        if (!user.isActive) {
+            return res.json({ active: false, reason: 'inactive' });
+        }
+        res.json({
+            active: true,
+            pinHash: user.pin,
+            name: user.name,
+            role: user.role,
+        });
+    }
+    catch (error) {
+        console.error('validate-user error:', error);
+        res.status(500).json({ error: 'خطأ في التحقق من المستخدم' });
+    }
+});
+/**
+ * GET /api/auth/branch-users
+ * Returns active users for the device's branch — used to populate the login
+ * screen dropdown. pin_hash is NEVER included in this response.
+ *
+ * Auth: JWT (device_branch_token) OR API key.
+ */
+router.get('/branch-users', _requireDeviceAuth, async (req, res) => {
+    try {
+        const branchId = req.branchId;
+        if (!branchId) {
+            return res.status(400).json({ error: 'branchId مطلوب' });
+        }
+        const users = await index_1.prisma.user.findMany({
+            where: { branchId, isActive: true },
+            select: { id: true, name: true, role: true },
+            orderBy: [{ role: 'desc' }, { name: 'asc' }],
+        });
+        res.json(users);
+    }
+    catch (error) {
+        console.error('branch-users error:', error);
+        res.status(500).json({ error: 'خطأ في جلب المستخدمين' });
+    }
+});
+/**
+ * Flexible device-auth middleware: accepts either a JWT token
+ * (stored as device_branch_token after last login) or a branch API key.
+ */
+async function _requireDeviceAuth(req, res, next) {
+    const authHeader = req.headers.authorization ?? '';
+    const apiKeyHeader = req.headers['x-api-key'];
+    // Try API key first
+    if (apiKeyHeader || authHeader.toLowerCase().startsWith('apikey ')) {
+        return apiKeyAuth_1.requireApiKey(req, res, next);
+    }
+    // Fall back to JWT auth
+    return auth_1.requireAuth(req, res, next);
+}
 exports.default = router;
 //# sourceMappingURL=auth.js.map

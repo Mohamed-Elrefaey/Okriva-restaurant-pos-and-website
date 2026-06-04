@@ -20,6 +20,7 @@ class WebOrdersPanel extends StatefulWidget {
 
 class _WebOrdersPanelState extends State<WebOrdersPanel> {
   List<WebOrder> _webOrders = [];
+  final Set<String> _newCustomerOrderIds = {};
   bool _isLoading = false; // no initial spinner — list shows empty then populates
   Timer? _pollingTimer;
   bool _isMounted = false;
@@ -54,6 +55,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       debugPrint('✅ Order $orderId accepted - removing from panel');
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
+        _newCustomerOrderIds.remove(orderId);
       });
     };
     SocketService.onOrderAccepted(_onAcceptedHandler!);
@@ -65,6 +67,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       debugPrint('❌ Order $orderId rejected - removing from panel');
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
+        _newCustomerOrderIds.remove(orderId);
       });
     };
     SocketService.onOrderRejected(_onRejectedHandler!);
@@ -116,8 +119,28 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       }
       final orders = await api.getPendingWebOrders();
       if (_isMounted) {
+        final pending = orders.where((o) => o.isPending).toList();
+        final newIds = <String>{};
+        final restaurantId =
+            context.read<AuthProvider>().currentUser?.restaurantId;
+        if (restaurantId != null) {
+          for (final o in pending) {
+            if (o.customerPhone.isNotEmpty) {
+              final existing = await OfflineDatabaseService.getCustomer(
+                restaurantId,
+                o.customerPhone,
+              );
+              if (existing == null) {
+                newIds.add(o.id);
+              }
+            }
+          }
+        }
         setState(() {
-          _webOrders = orders.where((o) => o.isPending).toList();
+          _webOrders = pending;
+          _newCustomerOrderIds
+            ..clear()
+            ..addAll(newIds);
           _isLoading = false;
         });
       }
@@ -477,21 +500,22 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // ── Header: order number + type + total ──
               Row(
                 children: [
-                  Text(
-                    '#${order.orderNumber.split('-').last}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
+                  const Icon(Icons.shopping_cart, size: 16, color: Colors.orange),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'طلب جديد #${order.orderNumber.split('-').last}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
                       color: order.orderType == 'DELIVERY'
                           ? Colors.blue.withAlpha(26)
@@ -509,64 +533,200 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
                       ),
                     ),
                   ),
-                  const Spacer(),
-                  Text(
-                    '${order.total.toStringAsFixed(0)} ج.م',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: Colors.green,
-                    ),
-                  ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const Divider(height: 16),
+
+              // ── Customer info ──
               Row(
                 children: [
                   const Icon(Icons.person, size: 14, color: Colors.blue),
                   const SizedBox(width: 4),
-                  Text(
-                    order.customerName,
-                    style: const TextStyle(fontSize: 13),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(order.customerName, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                        ),
+                        if (_newCustomerOrderIds.contains(order.id)) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: Colors.red.withAlpha(26),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: Colors.red.withAlpha(77)),
+                            ),
+                            child: const Text(
+                              'عميل جديد',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.red,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
+                  if (order.customerPhone.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    Icon(Icons.phone, size: 14, color: Colors.grey[400]),
+                    const SizedBox(width: 4),
+                    Text(order.customerPhone, style: TextStyle(fontSize: 12, color: Colors.grey[700])),
+                  ],
                 ],
               ),
-              if (order.customerPhone.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    const Icon(Icons.phone, size: 14, color: Colors.green),
-                    const SizedBox(width: 4),
-                    Text(
-                      order.customerPhone,
-                      style: TextStyle(fontSize: 12, color: Colors.grey[700]),
-                    ),
-                  ],
-                ),
-              ],
-              if (order.deliveryAddress != null &&
-                  order.deliveryAddress!.isNotEmpty) ...[
+              if (order.deliveryAddress != null && order.deliveryAddress!.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Row(
                   children: [
                     const Icon(Icons.location_on, size: 14, color: Colors.red),
                     const SizedBox(width: 4),
                     Expanded(
-                      child: Text(
-                        order.deliveryAddress!,
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                      ),
+                      child: Text(order.deliveryAddress!, style: TextStyle(fontSize: 12, color: Colors.grey[600])),
                     ),
                   ],
                 ),
               ],
-              if (order.items.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  '${order.items.length} أصناف',
-                  style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+              if (order.notes != null && order.notes!.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(Icons.notes, size: 14, color: Colors.orange),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text('ملاحظات: ${order.notes!}', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                    ),
+                  ],
                 ),
               ],
+
+              // ── Products list ──
+              if (order.items.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.withAlpha(15),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('المنتجات:',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey[700])),
+                      const SizedBox(height: 4),
+                      ...order.items.map((item) => Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('• ', style: TextStyle(fontSize: 13)),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(child: Text(item.productName, style: const TextStyle(fontSize: 13))),
+                                      Text(
+                                        '${item.totalPrice.toStringAsFixed(0)} ج.م',
+                                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    children: [
+                                      Text(
+                                        'الكمية: ${item.quantity}',
+                                        style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                                      ),
+                                      if (item.sizeName != null && item.sizeName!.isNotEmpty) ...[
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          'الحجم: ${item.sizeName}',
+                                          style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  if (item.extras.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Wrap(
+                                        spacing: 4,
+                                        runSpacing: 2,
+                                        children: item.extras.map((e) => Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                          decoration: BoxDecoration(
+                                            color: Colors.amber.withAlpha(20),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            '+ ${e.extraName} ${e.totalPrice.toStringAsFixed(0)} ج.م',
+                                            style: TextStyle(fontSize: 10, color: Colors.brown[600]),
+                                          ),
+                                        )).toList(),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      )),
+                    ],
+                  ),
+                ),
+              ],
+
+              // ── Price summary ──
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.green.withAlpha(10),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('المجموع الفرعي:', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                        Text('${order.subtotal.toStringAsFixed(0)} ج.م',
+                            style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                      ],
+                    ),
+                    if (order.deliveryFee > 0) ...[
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('رسوم التوصيل:', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                          Text('${order.deliveryFee.toStringAsFixed(0)} ج.م',
+                              style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                        ],
+                      ),
+                    ],
+                    const Divider(height: 10, thickness: 1),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('الإجمالي:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        Text(
+                          '${order.total.toStringAsFixed(0)} ج.م',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.green),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              // ── Accept / Reject buttons ──
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,

@@ -33,8 +33,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _nameController.text = cart.customerName;
       _phoneController.text = cart.customerPhone;
       final checkout = context.read<CheckoutProvider>();
-      checkout.loadAvailableAreas(widget.restaurantSlug);
-      checkout.loadAcceptingBranches(widget.restaurantSlug);
+      debugPrint('CheckoutScreen: loading data for slug=${widget.restaurantSlug}');
+      checkout.loadAvailableAreas(widget.restaurantSlug, forceRefresh: true);
+      checkout.loadAcceptingBranches(widget.restaurantSlug, forceRefresh: true);
     });
   }
 

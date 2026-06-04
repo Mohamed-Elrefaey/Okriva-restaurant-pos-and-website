@@ -1,11 +1,18 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
 import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/providers/global_extras_provider.dart';
 import 'package:quickserve_shared/models/product_model.dart';
 import 'package:quickserve_shared/models/category_model.dart';
 import 'package:quickserve_shared/models/product_size_model.dart';
+import 'package:quickserve_shared/utils/url_helper.dart';
 import 'package:restaurant_system/services/local_data_service.dart';
+import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/catalog/catalog_server_sync.dart';
 
 class ProductFormScreen extends StatefulWidget {
   final Product? product;
@@ -27,6 +34,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   final _nameArController = TextEditingController();
   final _nameController = TextEditingController();
   final _descriptionController = TextEditingController();
+  final _imageUrlController = TextEditingController();
   String? _selectedCategoryId;
   ProductType _productType = ProductType.fixed;
   List<ProductSize> _sizes = [];
@@ -34,6 +42,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   bool _isLoading = false;
   bool _isActive = true;
   bool _isAvailable = true;
+  String? _localImagePath;
 
   @override
   void initState() {
@@ -45,6 +54,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       _nameArController.text = widget.product!.nameAr;
       _nameController.text = widget.product!.name;
       _descriptionController.text = widget.product!.description ?? '';
+      _imageUrlController.text = widget.product!.imageUrl ?? '';
       _selectedCategoryId = widget.product!.categoryId;
       _productType = widget.product!.type;
       _sizes = List.from(widget.product!.sizes);
@@ -71,7 +81,41 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _nameArController.dispose();
     _nameController.dispose();
     _descriptionController.dispose();
+    _imageUrlController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickImage() async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.image,
+      allowMultiple: false,
+    );
+    if (result != null && result.files.single.path != null) {
+      final path = result.files.single.path!;
+      setState(() {
+        _localImagePath = path;
+        _imageUrlController.text = path;
+      });
+      _uploadImage(path);
+    }
+  }
+
+  Future<void> _uploadImage(String path) async {
+    try {
+      final bytes = await File(path).readAsBytes();
+      final base64 = base64Encode(bytes);
+      final response = await http.post(
+        Uri.parse('${UrlHelper.getApiUrl()}/products/upload-image'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'image': base64, 'fileName': path.split('\\').last}),
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        setState(() {
+          _imageUrlController.text = data['url'] as String;
+        });
+      }
+    } catch (_) {}
   }
 
   Map<String, dynamic> _buildSizePayload(ProductSize s) {
@@ -127,6 +171,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       'description': _descriptionController.text.isNotEmpty
           ? _descriptionController.text
           : null,
+      'imageUrl': _imageUrlController.text.isNotEmpty
+          ? _imageUrlController.text
+          : null,
       'categoryId': _selectedCategoryId,
       'type': _productType == ProductType.weight ? 'WEIGHT' : 'FIXED',
       'isActive': _isActive,
@@ -140,6 +187,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     try {
       await LocalDataService.saveProduct(data, branchId: widget.branchId);
       await productsProvider.loadData(branchId: widget.branchId);
+      // Fire-and-forget server sync
+      final api = context.read<RestaurantApiService>();
+      if (widget.product != null) {
+        api.updateBranchProduct(widget.branchId, widget.product!.id, data).catchError((_) {});
+      } else {
+        api.createBranchProduct(widget.branchId, data).catchError((_) {});
+      }
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
       setState(() => _isLoading = false);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -218,6 +273,58 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                     labelText: 'الوصف',
                                     border: OutlineInputBorder()),
                                 maxLines: 3),
+                            const SizedBox(height: 12),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _imageUrlController,
+                                    decoration: InputDecoration(
+                                      labelText: 'رابط الصورة',
+                                      hintText: 'https://...',
+                                      border: const OutlineInputBorder(),
+                                      suffixIcon: _imageUrlController.text.isNotEmpty
+                                          ? IconButton(
+                                              icon: const Icon(Icons.clear),
+                                              onPressed: () => setState(() {
+                                                _imageUrlController.clear();
+                                                _localImagePath = null;
+                                              }),
+                                            )
+                                          : null,
+                                    ),
+                                    onChanged: (_) => setState(() {}),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  height: 48,
+                                  child: ElevatedButton.icon(
+                                    onPressed: _pickImage,
+                                    icon: const Icon(Icons.image, size: 18),
+                                    label: const Text('رفع', style: TextStyle(fontSize: 13)),
+                                    style: ElevatedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                if (_imageUrlController.text.isNotEmpty || _localImagePath != null)
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: SizedBox(
+                                      width: 48,
+                                      height: 48,
+                                      child: _localImagePath != null
+                                          ? Image.file(File(_localImagePath!), fit: BoxFit.cover)
+                                          : Image.network(_imageUrlController.text, fit: BoxFit.cover,
+                                              errorBuilder: (_, __, ___) =>
+                                                  Icon(Icons.broken_image, color: Colors.grey[400], size: 32)),
+                                    ),
+                                  ),
+                              ],
+                            ),
                             const SizedBox(height: 12),
                             DropdownButtonFormField<String>(
                                 value: categories.any(

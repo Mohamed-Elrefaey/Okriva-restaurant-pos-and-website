@@ -5,10 +5,10 @@ import 'package:quickserve_shared/models/order_model.dart';
 import 'package:quickserve_shared/models/product_model.dart';
 import 'package:quickserve_shared/models/product_size_model.dart';
 import 'package:quickserve_shared/models/global_extra_model.dart';
+import 'package:quickserve_shared/providers/orders_provider.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/utils/category_icons.dart';
 import 'package:restaurant_system/services/local_auth_service.dart';
-import 'package:restaurant_system/services/restaurant_api_service.dart';
 
 class EditOrderDialog extends StatefulWidget {
   final Order order;
@@ -80,16 +80,32 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
   Future<void> _saveChanges() async {
     setState(() => _isLoading = true);
     try {
-      final api = context.read<RestaurantApiService>();
-      final updatedData = {
-        'customerName': _nameController.text.trim(),
-        'customerPhone': _phoneController.text.trim(),
-        if (widget.order.type == 'DELIVERY')
-          'deliveryAddress': _addressController.text.trim(),
-        'items': _editableItems,
-      };
-      await api.updateOrder(widget.order.id, updatedData);
-      if (mounted) Navigator.pop(context, true);
+      final subtotal = _editableItems.fold<double>(
+          0, (s, i) => s + (i['totalPrice'] as double));
+      final total = subtotal + widget.order.deliveryFee;
+
+      final updated = await context.read<OrdersProvider>().updateOrder(
+        widget.order.id,
+        {
+          'customerName':    _nameController.text.trim(),
+          'customerPhone':   _phoneController.text.trim(),
+          if (widget.order.type == 'DELIVERY')
+            'deliveryAddress': _addressController.text.trim(),
+          'items':     _editableItems,
+          'subtotal':  subtotal,
+          'total':     total,
+          'deliveryFee': widget.order.deliveryFee,
+        },
+      );
+
+      if (!mounted) return;
+      if (updated == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('فشل حفظ الطلب'), backgroundColor: Colors.red),
+        );
+      } else {
+        Navigator.pop(context, true);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

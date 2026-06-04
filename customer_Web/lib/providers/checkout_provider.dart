@@ -69,29 +69,41 @@ class CheckoutProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadAvailableAreas(String restaurantSlug) async {
+  Future<void> loadAvailableAreas(String restaurantSlug, {bool forceRefresh = false}) async {
     if (_isLoadingAreas) return;
+    if (!forceRefresh && _availableAreas.isNotEmpty) {
+      debugPrint('CheckoutProvider: using cached areas (${_availableAreas.length})');
+      return;
+    }
     _isLoadingAreas = true;
     _error = null;
     notifyListeners();
     try {
       _availableAreas = await _api.getAllAreas(restaurantSlug);
+      debugPrint('CheckoutProvider: loaded ${_availableAreas.length} areas for $restaurantSlug');
     } catch (e) {
       _error = e.toString();
+      debugPrint('CheckoutProvider: load areas error: $e');
     }
     _isLoadingAreas = false;
     notifyListeners();
   }
 
-  Future<void> loadAcceptingBranches(String restaurantSlug) async {
-    if (_isLoadingBranches || _acceptingBranches.isNotEmpty) return;
+  Future<void> loadAcceptingBranches(String restaurantSlug, {bool forceRefresh = false}) async {
+    if (_isLoadingBranches) return;
+    if (!forceRefresh && _acceptingBranches.isNotEmpty) {
+      debugPrint('CheckoutProvider: using cached branches (${_acceptingBranches.length})');
+      return;
+    }
     _isLoadingBranches = true;
     _error = null;
     notifyListeners();
     try {
       _acceptingBranches = await _api.getAcceptingBranches(restaurantSlug);
+      debugPrint('CheckoutProvider: loaded ${_acceptingBranches.length} branches for $restaurantSlug');
     } catch (e) {
       _error = e.toString();
+      debugPrint('CheckoutProvider: load branches error: $e');
     }
     _isLoadingBranches = false;
     notifyListeners();

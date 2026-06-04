@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
+import 'local_auth_service.dart';
 
 class RestaurantApiService implements ApiService {
   String? _token;
@@ -107,6 +108,20 @@ class RestaurantApiService implements ApiService {
       debugPrint(
         '✅ Login successful for: ${authResponse.user.name} (role: ${authResponse.user.role})',
       );
+
+      // Save API key for offline-first device auth (never expires)
+      if (authResponse.apiKey != null && authResponse.apiKey!.isNotEmpty) {
+        final branchId = authResponse.user.branchId ??
+            authResponse.user.restaurantId ??
+            '';
+        if (branchId.isNotEmpty) {
+          LocalDatabase.saveBranchConfig(
+            branchId: branchId,
+            apiKey: authResponse.apiKey!,
+          );
+        }
+      }
+
       return authResponse;
     }
     debugPrint('❌ Login failed: ${response.body}');
@@ -1119,18 +1134,27 @@ class RestaurantApiService implements ApiService {
 
   Future<String?> _resolveRestaurantId() async {
     if (_cachedRestaurantId != null) return _cachedRestaurantId;
+
     final slug = UrlHelper.getRestaurantSlug();
-    if (slug.isEmpty) return null;
-    try {
-      final resp = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/by-slug/$slug'),
-        headers: {'Content-Type': 'application/json'},
-      );
-      if (resp.statusCode == 200) {
-        _cachedRestaurantId = jsonDecode(resp.body)['id'] as String?;
-        return _cachedRestaurantId;
-      }
-    } catch (_) {}
+    if (slug.isNotEmpty) {
+      try {
+        final resp = await http.get(
+          Uri.parse('${UrlHelper.getApiUrl()}/restaurants/by-slug/$slug'),
+          headers: {'Content-Type': 'application/json'},
+        );
+        if (resp.statusCode == 200) {
+          _cachedRestaurantId = jsonDecode(resp.body)['id'] as String?;
+          return _cachedRestaurantId;
+        }
+      } catch (_) {}
+    }
+
+    final deviceBranchId = await LocalAuthService.getDeviceBranchId();
+    if (deviceBranchId.isNotEmpty) {
+      _cachedRestaurantId = deviceBranchId;
+      return _cachedRestaurantId;
+    }
+
     return null;
   }
 
@@ -1307,6 +1331,106 @@ class RestaurantApiService implements ApiService {
       if (response.statusCode == 200) {
         return (jsonDecode(response.body) as List)
             .map((d) => DriverDelivery.fromJson(d))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  // ── Offers ─────────────────────────────────────────────────────────────────
+
+  @override
+  Future<List<Offer>> getOffers() async {
+    _ensureToken('getOffers');
+    try {
+      final response = await http.get(
+        Uri.parse('${UrlHelper.getApiUrl()}/offers'),
+        headers: _headers,
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return (data['offers'] as List)
+            .map((o) => Offer.fromJson(o))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  @override
+  Future<Offer?> createOffer(Map<String, dynamic> offerData) async {
+    _ensureToken('createOffer');
+    try {
+      final response = await http.post(
+        Uri.parse('${UrlHelper.getApiUrl()}/offers'),
+        headers: _headers,
+        body: jsonEncode(offerData),
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return Offer.fromJson(data['offer']);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  @override
+  Future<Offer?> updateOffer(String id, Map<String, dynamic> offerData) async {
+    _ensureToken('updateOffer');
+    try {
+      final response = await http.put(
+        Uri.parse('${UrlHelper.getApiUrl()}/offers/$id'),
+        headers: _headers,
+        body: jsonEncode(offerData),
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return Offer.fromJson(data['offer']);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  @override
+  Future<bool> deleteOffer(String id) async {
+    _ensureToken('deleteOffer');
+    try {
+      final response = await http.delete(
+        Uri.parse('${UrlHelper.getApiUrl()}/offers/$id'),
+        headers: _headers,
+      );
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<Offer?> toggleOffer(String id) async {
+    _ensureToken('toggleOffer');
+    try {
+      final response = await http.patch(
+        Uri.parse('${UrlHelper.getApiUrl()}/offers/$id/toggle'),
+        headers: _headers,
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return Offer.fromJson(data['offer']);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  @override
+  Future<List<Offer>> getCustomerOffers(String restaurantSlug) async {
+    try {
+      final response = await http.get(
+        Uri.parse('${UrlHelper.getApiUrl()}/customer/offers?restaurantSlug=$restaurantSlug'),
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return (data['offers'] as List)
+            .map((o) => Offer.fromJson(o))
             .toList();
       }
     } catch (_) {}

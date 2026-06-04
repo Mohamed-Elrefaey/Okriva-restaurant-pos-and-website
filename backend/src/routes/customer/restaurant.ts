@@ -139,6 +139,8 @@ router.get('/areas/all', async (req, res) => {
       orderBy: [{ branch: { isMain: 'desc' } }, { nameAr: 'asc' }],
     });
 
+    console.log(`🌍 Areas query: restaurant=${restaurant.nameAr}(${restaurant.id}), found=${areas.length} areas from ${new Set(areas.map(a => a.branchId)).size} branch(es)`);
+
     res.json(
       areas.map((a) => ({
         id: a.id,
@@ -161,6 +163,35 @@ router.get('/areas/all', async (req, res) => {
     );
   } catch (error: any) {
     console.error('Get all areas error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/customer/web-orders-status?branchId=X — Fresh status with no-cache
+router.get('/web-orders-status', async (req, res) => {
+  try {
+    const { branchId } = req.query;
+    if (!branchId) {
+      return res.status(400).json({ error: 'branchId مطلوب' });
+    }
+
+    const branch = await prisma.branch.findUnique({
+      where: { id: branchId as string },
+      select: { acceptingWebOrders: true },
+    });
+    const status = await prisma.branchStatus.findUnique({
+      where: { branchId: branchId as string },
+      select: { isPosConnected: true },
+    });
+
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({
+      branchId,
+      acceptingWebOrders: branch?.acceptingWebOrders ?? false,
+      isPosConnected: status?.isPosConnected ?? false,
+    });
+  } catch (error: any) {
+    console.error('Get web orders status error:', error);
     res.status(500).json({ error: error.message });
   }
 });

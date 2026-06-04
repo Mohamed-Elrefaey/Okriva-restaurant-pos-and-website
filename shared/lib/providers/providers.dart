@@ -8,7 +8,5 @@ export 'settings_provider.dart';
 export 'global_extras_provider.dart';
 export 'branch_provider.dart';
 export 'areas_provider.dart';
-export 'drivers_provider.dart';
 export 'categories_provider.dart';
-export 'product_data_source.dart';
 export 'time_settings_provider.dart';

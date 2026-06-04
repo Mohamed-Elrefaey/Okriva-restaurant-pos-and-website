@@ -14,6 +14,7 @@ export declare function guardBranch(req: AuthRequest, res: Response, branchId: s
     createdAt: Date;
     updatedAt: Date;
     slug: string;
+    apiKey: string | null;
     nameAr: string | null;
     isMain: boolean;
     acceptingWebOrders: boolean;

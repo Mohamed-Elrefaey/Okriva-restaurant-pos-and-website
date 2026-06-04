@@ -101,11 +101,29 @@ router.put('/:id', requireAdmin, async (req: AuthRequest, res) => {
 
 router.delete('/:id', requireAdmin, async (req: AuthRequest, res) => {
   try {
-    await prisma.category.update({
+    const category = await prisma.category.findFirst({
       where: { id: req.params.id, branchId: req.branchId! },
-      data: { isActive: false },
+      include: { _count: { select: { products: true } } },
     });
-    res.json({ success: true });
+    if (!category) {
+      return res.status(404).json({ error: 'التصنيف غير موجود' });
+    }
+    // Cascade: delete all products in this category first
+    const deletedProducts = await prisma.$transaction(async (tx) => {
+      const products = await tx.product.findMany({
+        where: { categoryId: category.id },
+        select: { id: true },
+      });
+      if (products.length > 0) {
+        const ids = products.map((p) => p.id);
+        await tx.productSize.deleteMany({ where: { productId: { in: ids } } });
+        // Implicit many-to-many (GlobalExtra ↔ Product) is auto-cascaded
+        await tx.product.deleteMany({ where: { id: { in: ids } } });
+      }
+      await tx.category.delete({ where: { id: category.id } });
+      return products.length;
+    });
+    res.json({ success: true, deletedProducts });
   } catch (error) {
     res.status(500).json({ error: 'خطأ في حذف التصنيف' });
   }

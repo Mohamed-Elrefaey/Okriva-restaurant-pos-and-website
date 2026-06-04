@@ -35,26 +35,21 @@ router.get('/info', async (req: AuthRequest, res) => {
 router.patch('/settings', requireAdmin, async (req: AuthRequest, res) => {
   try {
     const { acceptingWebOrders } = req.body;
-    const restaurant = await prisma.branch.update({
+    const branch = await prisma.branch.update({
       where: { id: req.branchId! },
       data: {
         ...(acceptingWebOrders !== undefined ? { acceptingWebOrders } : {}),
       },
-      select: {
-        id: true,
-        name: true,
-        nameAr: true,
-        slug: true,
-        isActive: true,
-        acceptingWebOrders: true,
-      },
+      include: { restaurant: { select: { slug: true } } },
     });
+
+    const restaurantSlug = branch.restaurant.slug;
 
     // Emit real-time event to POS and customer web clients
     const io = req.app.get('io');
     const eventData = {
-      restaurantSlug: restaurant.slug,
-      acceptingWebOrders: restaurant.acceptingWebOrders,
+      restaurantSlug,
+      acceptingWebOrders: branch.acceptingWebOrders,
       timestamp: new Date().toISOString(),
     };
 
@@ -63,11 +58,18 @@ router.patch('/settings', requireAdmin, async (req: AuthRequest, res) => {
     io.to(`admin_${req.branchId!}`).emit('web_orders_status_changed', eventData);
 
     // Notify any customer web clients viewing this restaurant
-    io.to(`restaurant_${restaurant.slug}`).emit('web_orders_status_changed', eventData);
+    io.to(`restaurant_${restaurantSlug}`).emit('web_orders_status_changed', eventData);
 
-    console.log(`📡 web_orders_status_changed emitted: acceptingWebOrders=${restaurant.acceptingWebOrders}`);
+    console.log(`📡 web_orders_status_changed emitted: acceptingWebOrders=${branch.acceptingWebOrders}`);
 
-    res.json({ restaurant });
+    res.json({
+      id: branch.id,
+      name: branch.name,
+      nameAr: branch.nameAr,
+      slug: branch.slug,
+      isActive: branch.isActive,
+      acceptingWebOrders: branch.acceptingWebOrders,
+    });
   } catch (error) {
     console.error('Restaurant settings error:', error);
     res.status(500).json({ error: 'خطأ في تحديث الإعدادات' });

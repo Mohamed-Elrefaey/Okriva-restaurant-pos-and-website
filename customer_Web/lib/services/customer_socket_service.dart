@@ -28,10 +28,12 @@ class CustomerSocketService {
 
     _socket = io.io(ApiConstants.socketUrl, <String, dynamic>{
       'transports': ['websocket'],
-      'autoConnect': true,
+      'autoConnect': false,
       'reconnection': true,
       'reconnectionAttempts': 10,
       'reconnectionDelay': 1000,
+      'reconnectionDelayMax': 5000,
+      'timeout': 20000,
       'query': query,
     });
 

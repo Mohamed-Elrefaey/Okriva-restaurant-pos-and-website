@@ -13,7 +13,7 @@ import 'package:quickserve_shared/widgets/menu/weight_selection_dialog.dart';
 import '../providers/restaurant_menu_provider.dart';
 import '../utils/customer_theme.dart';
 import '../widgets/cart_badge_button.dart';
-import '../widgets/app_bottom_nav.dart';
+import '../widgets/offer_carousel.dart';
 
 class RestaurantMenuScreen extends StatefulWidget {
   final String slug;
@@ -61,6 +61,11 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
 
   Future<void> _onAddToCart(
       BuildContext context, DisplayProduct product) async {
+    final provider = context.read<RestaurantMenuProvider>();
+    if (!provider.canOrder) {
+      _showSnack(context, 'المطعم لا يستقبل طلبات حالياً');
+      return;
+    }
     if (!product.isAvailable || product.branchPrices.isEmpty) {
       _showSnack(context, 'المنتج غير متوفر');
       return;
@@ -175,20 +180,17 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                   if (restaurant == null) {
                     return const Center(child: Text('جار التحميل...'));
                   }
-                  if (!restaurant.hasAnyAcceptingBranch) {
-                    return _buildSuspended(restaurant.displayName);
-                  }
                   return _buildMenuContent(context, provider);
                 },
               ),
             ),
-            Consumer<CartProvider>(
-              builder: (_, cart, __) {
-                if (cart.isEmpty) return const SizedBox.shrink();
+            Consumer2<RestaurantMenuProvider, CartProvider>(
+              builder: (_, provider, cart, __) {
+                if (cart.isEmpty || !provider.canOrder) return const SizedBox.shrink();
                 return _buildFloatingCartBar(context, cart);
               },
             ),
-            const AppBottomNav(currentIndex: 1),
+
           ],
         ),
       ),
@@ -389,6 +391,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
 
   Widget _buildMenuContent(
       BuildContext context, RestaurantMenuProvider provider) {
+    final canOrder = provider.canOrder;
     final categories = provider.categories
         .map((c) => {
               'id': c['id'] ?? '',
@@ -401,6 +404,8 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
 
     return Column(
       children: [
+        if (!canOrder) _buildOrdersPausedBanner(),
+        OfferCarousel(restaurantSlug: widget.slug),
         _buildSearchBar(),
         _buildCategoryPills(context, categories),
         Expanded(
@@ -415,13 +420,47 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                     ),
                   ),
                 )
-              : _buildProductGrid(filtered),
+              : _buildProductGrid(filtered, canOrder: canOrder),
         ),
       ],
     );
   }
 
-  Widget _buildProductGrid(List<DisplayProduct> products) {
+  Widget _buildOrdersPausedBanner() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: CustomerColors.tertiary.withAlpha(20),
+        borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+        border: Border.all(
+          color: CustomerColors.tertiary.withAlpha(50),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.pause_circle_outline_rounded,
+              size: 18, color: CustomerColors.tertiary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'الطلبات متوقفة حالياً — يمكنك تصفح القائمة فقط',
+              style: GoogleFonts.getFont(
+                CustomerFonts.bodyFont,
+                fontSize: CustomerFonts.bodySm,
+                fontWeight: FontWeight.w500,
+                color: CustomerColors.tertiary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProductGrid(List<DisplayProduct> products,
+      {bool canOrder = true}) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final crossAxisCount = constraints.maxWidth > 700 ? 3 : 2;
@@ -437,6 +476,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
           itemBuilder: (context, index) {
             return _ProductCard(
               product: products[index],
+              canOrder: canOrder,
               onAdd: () => _onAddToCart(context, products[index]),
               onTap: () => _onAddToCart(context, products[index]),
             );
@@ -578,22 +618,34 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                           SizedBox(
                             width: double.infinity,
                             height: 50,
-                            child: FilledButton.icon(
-                              onPressed: () {
-                                Navigator.pop(context);
-                                context.go(
-                                    '/restaurant/${widget.slug}/checkout');
+                            child: Consumer<RestaurantMenuProvider>(
+                              builder: (_, p, __) {
+                                final canCheckout = p.canOrder;
+                                return FilledButton.icon(
+                                  onPressed: canCheckout
+                                      ? () {
+                                          Navigator.pop(context);
+                                          context.go(
+                                              '/restaurant/${widget.slug}/checkout');
+                                        }
+                                      : () {
+                                          Navigator.pop(context);
+                                          _showSnack(context,
+                                              'المطعم لا يستقبل طلبات حالياً');
+                                        },
+                                  icon: Icon(canCheckout
+                                      ? Icons.shopping_cart_checkout_rounded
+                                      : Icons.block_rounded),
+                                  label: Text(
+                                    canCheckout ? 'إتمام الطلب' : 'الطلبات متوقفة',
+                                    style: GoogleFonts.getFont(
+                                      CustomerFonts.bodyFont,
+                                      fontSize: CustomerFonts.labelLg,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                );
                               },
-                              icon: const Icon(
-                                  Icons.shopping_cart_checkout_rounded),
-                              label: Text(
-                                'إتمام الطلب',
-                                style: GoogleFonts.getFont(
-                                  CustomerFonts.bodyFont,
-                                  fontSize: CustomerFonts.labelLg,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
                             ),
                           ),
                         ],
@@ -668,57 +720,6 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     );
   }
 
-  Widget _buildSuspended(String restaurantName) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: CustomerColors.tertiary.withAlpha(20),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.pause_circle_outline_rounded,
-                size: 80,
-                color: CustomerColors.tertiary,
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              restaurantName,
-              style: GoogleFonts.getFont(
-                CustomerFonts.displayFont,
-                fontSize: CustomerFonts.titleLg,
-                fontWeight: FontWeight.w700,
-                color: CustomerColors.onSurface,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'المطعم لا يستقبل طلبات أونلاين حالياً',
-              style: GoogleFonts.getFont(
-                CustomerFonts.bodyFont,
-                fontSize: CustomerFonts.bodyLg,
-                color: CustomerColors.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 32),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.arrow_back_rounded),
-              label: const Text('العودة للمطاعم'),
-              onPressed: () => context.go('/'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildError(RestaurantMenuProvider provider) {
     return Center(
       child: Padding(
@@ -766,11 +767,13 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
 
 class _ProductCard extends StatelessWidget {
   final DisplayProduct product;
+  final bool canOrder;
   final VoidCallback onAdd;
   final VoidCallback onTap;
 
   const _ProductCard({
     required this.product,
+    this.canOrder = true,
     required this.onAdd,
     required this.onTap,
   });
@@ -783,7 +786,7 @@ class _ProductCard extends StatelessWidget {
     final hasImage = product.imageUrl != null && product.imageUrl!.isNotEmpty;
 
     return GestureDetector(
-      onTap: onTap,
+      onTap: canOrder ? onTap : null,
       child: Container(
         decoration: BoxDecoration(
           color: CustomerColors.surfaceContainer,
@@ -856,18 +859,25 @@ class _ProductCard extends StatelessWidget {
                           ),
                         ),
                         GestureDetector(
-                          onTap: onAdd,
+                          onTap: canOrder ? onAdd : null,
                           child: Container(
                             width: 30,
                             height: 30,
                             decoration: BoxDecoration(
-                              color: CustomerColors.primary,
+                              color: canOrder
+                                  ? CustomerColors.primary
+                                  : CustomerColors.outlineVariant.withAlpha(80),
                               borderRadius:
                                   BorderRadius.circular(8),
                             ),
-                            child: const Icon(
-                              Icons.add_rounded,
-                              color: Colors.white,
+                            child: Icon(
+                              canOrder
+                                  ? Icons.add_rounded
+                                  : Icons.block_rounded,
+                              color: canOrder
+                                  ? Colors.white
+                                  : CustomerColors.onSurfaceVariant
+                                      .withAlpha(100),
                               size: 18,
                             ),
                           ),

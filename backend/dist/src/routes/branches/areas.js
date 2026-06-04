@@ -106,17 +106,12 @@ router.delete('/:areaId', auth_1.requireAdmin, async (req, res) => {
         const area = await index_1.prisma.area.findFirst({ where: { id: areaId, branchId } });
         if (!area)
             return res.status(404).json({ error: 'المنطقة غير موجودة في هذا الفرع' });
-        const orderCount = await index_1.prisma.order.count({ where: { areaId } });
-        const addressCount = await index_1.prisma.customerAddress.count({ where: { areaId } });
-        if (orderCount > 0 || addressCount > 0) {
-            await index_1.prisma.area.update({ where: { id: areaId }, data: { isActive: false } });
-            emitAreasUpdated(branchId);
-            return res.json({ success: true, softDelete: true, message: 'تم تعطيل المنطقة لوجود طلبات أو عناوين مرتبطة بها' });
-        }
+        await index_1.prisma.order.updateMany({ where: { areaId }, data: { areaId: null } });
+        await index_1.prisma.customerAddress.updateMany({ where: { areaId }, data: { areaId: null } });
         await index_1.prisma.area.delete({ where: { id: areaId } });
         console.log(`🗑️ Area deleted from branch ${branchId}: ${area.nameAr}`);
         emitAreasUpdated(branchId);
-        res.json({ success: true, hardDelete: true, message: 'تم حذف المنطقة بنجاح' });
+        res.json({ success: true, message: 'تم حذف المنطقة نهائياً' });
     }
     catch (e) {
         console.error('Delete area error:', e);

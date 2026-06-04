@@ -10,6 +10,8 @@ import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import '../../services/local_data_service.dart';
+import '../../services/restaurant_api_service.dart';
+import '../../services/catalog/catalog_server_sync.dart';
 
 class GlobalExtrasScreen extends StatefulWidget {
   const GlobalExtrasScreen({super.key});
@@ -423,7 +425,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
             onPressed: () async {
               if (nameArCtrl.text.isEmpty || priceCtrl.text.isEmpty) return;
               final price = double.tryParse(priceCtrl.text) ?? 0;
-              await LocalDataService.saveExtra({
+              final savedId = await LocalDataService.saveExtra({
                 'nameAr': nameArCtrl.text,
                 'name': nameArCtrl.text,
                 'price': price,
@@ -433,6 +435,10 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
                 context.read<GlobalExtrasProvider>().loadExtras(branchId);
               }
               Navigator.pop(ctx);
+              // Fire-and-forget server sync
+              final api = context.read<RestaurantApiService>();
+              api.createGlobalExtra(name: nameArCtrl.text, nameAr: nameArCtrl.text, price: price).catchError((_) {});
+              CatalogServerSync.pushCatalogToServer().catchError((_) {});
             },
             child: const Text('إضافة'),
           ),
@@ -482,6 +488,10 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
                 context.read<GlobalExtrasProvider>().loadExtras(branchId);
               }
               Navigator.pop(ctx);
+              // Fire-and-forget server sync
+              final api = context.read<RestaurantApiService>();
+              api.updateGlobalExtra(id: extra.id, name: nameArCtrl.text, nameAr: nameArCtrl.text, price: price).catchError((_) {});
+              CatalogServerSync.pushCatalogToServer().catchError((_) {});
             },
             child: const Text('حفظ'),
           ),
@@ -516,6 +526,9 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
       if (mounted) {
         context.read<GlobalExtrasProvider>().loadExtras(branchId);
       }
+      // Fire-and-forget server sync
+      context.read<RestaurantApiService>().deleteGlobalExtra(id).catchError((_) {});
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
     }
   }
 
@@ -531,6 +544,9 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
       if (mounted) {
         context.read<GlobalExtrasProvider>().loadExtras(branchId);
       }
+      // Fire-and-forget server sync
+      context.read<RestaurantApiService>().updateGlobalExtra(id: extra.id, isActive: true).catchError((_) {});
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

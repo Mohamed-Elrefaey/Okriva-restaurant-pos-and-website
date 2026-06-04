@@ -11,3 +11,4 @@ export 'session_model.dart';
 export 'web_order_model.dart';
 export 'driver_model.dart';
 export 'display_product.dart';
+export 'offer_model.dart';

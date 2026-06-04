@@ -207,32 +207,45 @@ router.patch('/settings/web-orders', requireAdmin, async (req: AuthRequest, res)
 
     console.log(`🔄 Updating web orders for restaurant: ${branchId} to: ${acceptingWebOrders}`);
 
-    const restaurant = await prisma.branch.update({
+    const branch = await prisma.branch.update({
       where: { id: branchId },
       data: { acceptingWebOrders },
+      include: { restaurant: { select: { slug: true } } }
     });
 
-    console.log(`✅ ${restaurant.name}: acceptingWebOrders = ${restaurant.acceptingWebOrders}`);
+    console.log(`✅ ${branch.name}: acceptingWebOrders = ${branch.acceptingWebOrders}`);
 
     // Emit to all clients scoped to this restaurant
     const io = req.app.get('io');
+    const restaurantSlug = branch.restaurant.slug;
+
+    // Fetch current POS connection status
+    const branchStatus = await prisma.branchStatus.findUnique({
+      where: { branchId },
+      select: { isPosConnected: true },
+    });
+    const isPosConnected = branchStatus?.isPosConnected ?? false;
+
     const eventData = {
-      restaurantSlug: restaurant.slug,
-      acceptingWebOrders: restaurant.acceptingWebOrders,
+      branchId,
+      restaurantSlug,
+      acceptingWebOrders: branch.acceptingWebOrders,
+      isPosConnected,
       timestamp: new Date().toISOString(),
     };
 
-    io.to(`restaurant_${restaurant.slug}`).emit('web_orders_status_changed', eventData);
+    io.to(`restaurant_${restaurantSlug}`).emit('web_orders_status_changed', eventData);
+    io.to(`branch:${branchId}:customers`).emit('web_orders_status_changed', eventData);
     io.to(`pos_${branchId}`).emit('web_orders_status_changed', eventData);
     io.to(`admin_${branchId}`).emit('web_orders_status_changed', eventData);
 
-    console.log(`📡 Emitted to restaurant_${restaurant.slug}, pos_${branchId}, admin_${branchId}`);
+    console.log(`📡 Emitted to restaurant_${restaurantSlug}, pos_${branchId}, admin_${branchId}`);
 
     res.json({
       success: true,
-      acceptingWebOrders: restaurant.acceptingWebOrders,
-      branchId: restaurant.id,
-      restaurantName: restaurant.name,
+      acceptingWebOrders: branch.acceptingWebOrders,
+      branchId: branch.id,
+      restaurantName: branch.name,
     });
   } catch (error: any) {
     console.error('Update web orders error:', error);
@@ -255,32 +268,44 @@ router.patch('/toggle-web-orders', requireAuth, async (req: AuthRequest, res) =>
 
     console.log(`🔄 Toggling web orders for restaurant ${branchId} to: ${acceptingWebOrders}`);
 
-    const restaurant = await prisma.branch.update({
+    const branch = await prisma.branch.update({
       where: { id: branchId },
       data: {
         acceptingWebOrders,
         updatedAt: new Date()
-      }
+      },
+      include: { restaurant: { select: { slug: true } } }
     });
 
+    const restaurantSlug = branch.restaurant.slug;
     const io = req.app.get('io');
+
+    // Fetch current POS connection status
+    const branchStatus = await prisma.branchStatus.findUnique({
+      where: { branchId },
+      select: { isPosConnected: true },
+    });
+    const isPosConnected = branchStatus?.isPosConnected ?? false;
+
     const eventData = {
-      acceptingWebOrders: restaurant.acceptingWebOrders,
+      acceptingWebOrders: branch.acceptingWebOrders,
       branchId,
-      restaurantSlug: restaurant.slug,
+      restaurantSlug,
+      isPosConnected,
       timestamp: new Date().toISOString(),
     };
 
     io.to(`pos_${branchId}`).emit('web_orders_status_changed', eventData);
     io.to(`admin_${branchId}`).emit('web_orders_status_changed', eventData);
-    io.to(`restaurant_${restaurant.slug}`).emit('web_orders_status_changed', eventData);
+    io.to(`restaurant_${restaurantSlug}`).emit('web_orders_status_changed', eventData);
+    io.to(`branch:${branchId}:customers`).emit('web_orders_status_changed', eventData);
 
-    console.log(`✅ Web orders status updated to: ${restaurant.acceptingWebOrders ? 'مفعل' : 'متوقف'}`);
+    console.log(`✅ Web orders status updated to: ${branch.acceptingWebOrders ? 'مفعل' : 'متوقف'}`);
 
     res.json({
       success: true,
-      acceptingWebOrders: restaurant.acceptingWebOrders,
-      message: restaurant.acceptingWebOrders
+      acceptingWebOrders: branch.acceptingWebOrders,
+      message: branch.acceptingWebOrders
         ? 'تم تفعيل استقبال الطلبات من الموقع الإلكتروني'
         : 'تم إيقاف استقبال الطلبات من الموقع الإلكتروني'
     });

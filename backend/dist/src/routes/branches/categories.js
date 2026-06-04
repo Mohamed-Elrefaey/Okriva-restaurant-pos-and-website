@@ -215,14 +215,14 @@ router.post('/', auth_1.requireAdmin, async (req, res) => {
         const { branchId } = req.params;
         if (!await (0, _branchGuard_1.guardBranch)(req, res, branchId))
             return;
-        const { name, nameAr, sortOrder, isActive, details } = req.body;
+        const { name, nameAr, sortOrder, isActive } = req.body;
         if (!nameAr)
             return res.status(400).json({ error: 'اسم الفئة مطلوب' });
         const existing = await index_1.prisma.category.findFirst({ where: { branchId, nameAr } });
         if (existing)
             return res.status(400).json({ error: 'هذه الفئة موجودة بالفعل في هذا الفرع' });
         const category = await index_1.prisma.category.create({
-            data: { branchId, name: name || nameAr, nameAr, sortOrder: sortOrder ?? 0, isActive: isActive ?? true, details },
+            data: { branchId, name: name || nameAr, nameAr, sortOrder: sortOrder ?? 0, isActive: isActive ?? true },
         });
         console.log(`✅ Category created in branch ${branchId}: ${category.nameAr}`);
         res.status(201).json(category);

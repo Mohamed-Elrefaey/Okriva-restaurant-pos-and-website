@@ -675,4 +675,19 @@ router.patch('/:id/complete', async (req: any, res) => {
   }
 });
 
+router.delete('/:id', async (req: AuthRequest, res) => {
+  try {
+    const { id } = req.params;
+    const webOrder = await prisma.webOrder.findUnique({ where: { id } });
+    if (!webOrder) {
+      return res.status(404).json({ error: 'الطلب غير موجود' });
+    }
+    await prisma.webOrder.delete({ where: { id } });
+    res.json({ success: true, message: 'تم حذف الطلب من الويب' });
+  } catch (error) {
+    console.error('Delete web order error:', error);
+    res.status(500).json({ error: 'خطأ في حذف طلب الويب' });
+  }
+});
+
 export default router;

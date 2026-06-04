@@ -1,0 +1,18 @@
+
+> backend@1.0.0 dev
+> ts-node-dev --respawn --transpile-only src/index.ts
+
+[INFO] 18:57:03 ts-node-dev ver. 2.0.0 (using ts-node ver. 10.9.2, typescript ver. 5.9.3)
+✅ CORS_ORIGIN restricted to: http://localhost:3000,http://localhost:5000,http://localhost:8080
+Error: listen EADDRINUSE: address already in use :::5000
+    at Server.setupListenHandle [as _listen2] (node:net:2008:16)
+    at listenInCluster (node:net:2065:12)
+    at Server.listen (node:net:2170:7)
+    at Object.<anonymous> (D:\تظبيط السيستم\pos resturant - Copy\backend\src\index.ts:479:12)
+    at Module.<anonymous> (node:internal/modules/cjs/loader:1830:14)
+    at Module._compile (D:\تظبيط السيستم\pos resturant - Copy\backend\node_modules\source-map-support\source-map-support.js:568:25)
+    at Module.m._compile (C:\Users\moham\AppData\Local\Temp\ts-node-dev-hook-4506237179508906.js:69:33)
+    at node:internal/modules/cjs/loader:1961:10
+    at require.extensions..jsx.require.extensions..js (C:\Users\moham\AppData\Local\Temp\ts-node-dev-hook-4506237179508906.js:114:20)
+    at require.extensions.<computed> (C:\Users\moham\AppData\Local\Temp\ts-node-dev-hook-4506237179508906.js:71:20)
+[ERROR] 18:57:04 Error: listen EADDRINUSE: address already in use :::5000

@@ -2,6 +2,8 @@ import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../index';
+import { requireAuth, AuthRequest } from '../middleware/auth';
+import { requireApiKey, ApiKeyRequest } from '../middleware/apiKeyAuth';
 
 const router = Router();
 const JWT_SECRET = (() => {
@@ -140,6 +142,7 @@ router.post('/login', async (req: any, res) => {
         username: user.username,
         role: user.role,
         phone: user.phone,
+        pin: user.pin,           // bcrypt hash — used by device for offline PIN cache
         isActive: user.isActive,
         createdAt: user.createdAt,
         restaurantId: branch.id, // backward compat: stores branchId here
@@ -150,8 +153,11 @@ router.post('/login', async (req: any, res) => {
         name: branch.name,
         nameAr: branch.nameAr,
         slug: branch.slug,
+        apiKey: branch.apiKey ?? undefined,
         restaurantId: branch.restaurantId,
         restaurantSlug: branch.restaurant.slug,
+        restaurantName: branch.restaurant?.name ?? branch.name,
+        restaurantNameAr: branch.restaurant?.nameAr ?? branch.nameAr,
       },
     });
   } catch (error) {
@@ -203,5 +209,94 @@ router.post('/offline-login', async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+
+/**
+ * GET /api/auth/validate-user/:userId
+ * Device-level endpoint: validates if a user is still active on the server
+ * and returns their current pin_hash for local verification.
+ *
+ * Auth: JWT (device_branch_token stored after last login) OR API key.
+ * The branchId from auth token is used to scope the lookup.
+ *
+ * Response:
+ *   200 { active: true,  pinHash: string, name: string, role: string }
+ *   200 { active: false, reason: 'not_found'|'inactive' }
+ */
+router.get('/validate-user/:userId', _requireDeviceAuth as any, async (req: any, res) => {
+  try {
+    const branchId = req.branchId as string;
+    const { userId } = req.params as { userId: string };
+
+    if (!branchId) {
+      return res.status(400).json({ error: 'branchId مطلوب' });
+    }
+
+    const user = await prisma.user.findFirst({
+      where: { id: userId, branchId },
+      select: { id: true, name: true, role: true, pin: true, isActive: true },
+    });
+
+    if (!user) {
+      return res.json({ active: false, reason: 'not_found' });
+    }
+    if (!user.isActive) {
+      return res.json({ active: false, reason: 'inactive' });
+    }
+
+    res.json({
+      active: true,
+      pinHash: user.pin,
+      name: user.name,
+      role: user.role,
+    });
+  } catch (error) {
+    console.error('validate-user error:', error);
+    res.status(500).json({ error: 'خطأ في التحقق من المستخدم' });
+  }
+});
+
+/**
+ * GET /api/auth/branch-users
+ * Returns active users for the device's branch — used to populate the login
+ * screen dropdown. pin_hash is NEVER included in this response.
+ *
+ * Auth: JWT (device_branch_token) OR API key.
+ */
+router.get('/branch-users', _requireDeviceAuth as any, async (req: any, res) => {
+  try {
+    const branchId = req.branchId as string;
+    if (!branchId) {
+      return res.status(400).json({ error: 'branchId مطلوب' });
+    }
+
+    const users = await prisma.user.findMany({
+      where: { branchId, isActive: true },
+      select: { id: true, name: true, role: true },
+      orderBy: [{ role: 'desc' }, { name: 'asc' }],
+    });
+
+    res.json(users);
+  } catch (error) {
+    console.error('branch-users error:', error);
+    res.status(500).json({ error: 'خطأ في جلب المستخدمين' });
+  }
+});
+
+/**
+ * Flexible device-auth middleware: accepts either a JWT token
+ * (stored as device_branch_token after last login) or a branch API key.
+ */
+async function _requireDeviceAuth(req: any, res: any, next: any): Promise<void> {
+  const authHeader = req.headers.authorization as string | undefined ?? '';
+  const apiKeyHeader = req.headers['x-api-key'] as string | undefined;
+
+  // Try API key first
+  if (apiKeyHeader || authHeader.toLowerCase().startsWith('apikey ')) {
+    return (requireApiKey as any)(req, res, next);
+  }
+
+  // Fall back to JWT auth
+  return (requireAuth as any)(req, res, next);
+}
 
 export default router;

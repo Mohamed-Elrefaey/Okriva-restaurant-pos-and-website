@@ -437,11 +437,11 @@ class UnifiedCartState extends State<UnifiedCart> {
             suffixIcon: isKnownCustomer
                 ? Tooltip(
                     message: 'الاسم مسجل مسبقاً ولا يمكن تغييره',
-                    child: Icon(Icons.lock, size: 14, color: Colors.orange[700]),
+                    child:
+                        Icon(Icons.lock, size: 14, color: Colors.orange[700]),
                   )
                 : null,
             filled: isKnownCustomer,
-            fillColor: isKnownCustomer ? Colors.grey.shade200 : null,
           ),
           style: TextStyle(
             fontSize: 13,
@@ -525,8 +525,7 @@ class UnifiedCartState extends State<UnifiedCart> {
             GestureDetector(
               onTap: () => _showAddressSelector(cart),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
                   color: Colors.blue.withAlpha(26),
                   borderRadius: BorderRadius.circular(4),
@@ -668,8 +667,8 @@ class UnifiedCartState extends State<UnifiedCart> {
               children: [
                 Row(children: [
                   const Text('إضافة عنوان جديد',
-                      style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold)),
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   const Spacer(),
                   IconButton(
                     icon: const Icon(Icons.close),
@@ -759,8 +758,7 @@ class UnifiedCartState extends State<UnifiedCart> {
                   title: const Text('تعيين كعنوان افتراضي',
                       style: TextStyle(fontSize: 13)),
                   value: isDefault,
-                  onChanged: (v) =>
-                      setModalState(() => isDefault = v ?? false),
+                  onChanged: (v) => setModalState(() => isDefault = v ?? false),
                   dense: true,
                   controlAffinity: ListTileControlAffinity.leading,
                   contentPadding: EdgeInsets.zero,
@@ -934,7 +932,8 @@ class UnifiedCartState extends State<UnifiedCart> {
             suffixIcon: areaLocked
                 ? Tooltip(
                     message: 'المنطقة مربوطة بالعنوان المحدد',
-                    child: Icon(Icons.link, size: 14, color: Colors.orange[700]),
+                    child:
+                        Icon(Icons.link, size: 14, color: Colors.orange[700]),
                   )
                 : null,
           ),
@@ -1010,7 +1009,6 @@ class UnifiedCartState extends State<UnifiedCart> {
       },
     );
   }
-
 
   void _onPhoneChanged(String value, CartProvider cart) {
     _isUserEditing = true;

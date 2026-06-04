@@ -964,6 +964,14 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
         'updatedAt': DateTime.now().toIso8601String(),
       })).toList();
     }
+    // In-memory dedup in case DB still has duplicates
+    final seen = <String>{};
+    final deduped = <Driver>[];
+    for (final d in drivers) {
+      final key = '${d.name}|${d.phone}';
+      if (seen.add(key)) deduped.add(d);
+    }
+    drivers = deduped;
     if (!mounted) return;
     setState(() {
       _drivers = drivers;
@@ -979,7 +987,7 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
         'name': _nameCtrl.text.trim(),
         'phone': _phoneCtrl.text.trim(),
         'isActive': true,
-      });
+      }, restaurantId: widget.branchId);
       _nameCtrl.clear();
       _phoneCtrl.clear();
       if (!mounted) return;
