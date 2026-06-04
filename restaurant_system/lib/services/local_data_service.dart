@@ -84,8 +84,25 @@ class LocalDataService {
 
   // ── Areas ─────────────────────────────────────────────────────────────────
 
-  static Future<List<Map<String, dynamic>>> getAreas() async =>
-      OfflineDatabaseService.getAllAreas(await _rid());
+  /// Returns all areas regardless of which UUID was used to store them.
+  /// Areas may be stored with the restaurant UUID (admin-created / BackgroundSync)
+  /// or a branch UUID (older sync paths). Query covers both to prevent empty screens.
+  static Future<List<Map<String, dynamic>>> getAreas() async {
+    final restaurantId = await _rid();
+    final db = await LocalDatabase.database;
+    final branchRows = await db.query('branch', columns: ['id']);
+    final ids = <String>{
+      if (restaurantId.isNotEmpty) restaurantId,
+      for (final r in branchRows)
+        if ((r['id'] as String?)?.isNotEmpty == true) r['id'] as String,
+    };
+    if (ids.isEmpty) return [];
+    final placeholders = List.filled(ids.length, '?').join(',');
+    return db.rawQuery(
+      'SELECT * FROM area WHERE restaurant_id IN ($placeholders) ORDER BY name_ar ASC',
+      ids.toList(),
+    );
+  }
 
   static Future<String> saveArea(Map<String, dynamic> data) async {
     final rid = await _rid();
@@ -158,8 +175,25 @@ class LocalDataService {
 
   // ── Drivers ───────────────────────────────────────────────────────────────
 
-  static Future<List<Map<String, dynamic>>> getDrivers() async =>
-      OfflineDatabaseService.getAllDrivers(await _rid());
+  /// Returns all drivers regardless of which UUID was used to store them.
+  /// SyncService._mergeDrivers saves with restaurant_id = branchId (server
+  /// returns branchId), so we must query across all known IDs to avoid empty screens.
+  static Future<List<Map<String, dynamic>>> getDrivers() async {
+    final restaurantId = await _rid();
+    final db = await LocalDatabase.database;
+    final branchRows = await db.query('branch', columns: ['id']);
+    final ids = <String>{
+      if (restaurantId.isNotEmpty) restaurantId,
+      for (final r in branchRows)
+        if ((r['id'] as String?)?.isNotEmpty == true) r['id'] as String,
+    };
+    if (ids.isEmpty) return [];
+    final placeholders = List.filled(ids.length, '?').join(',');
+    return db.rawQuery(
+      'SELECT * FROM driver WHERE restaurant_id IN ($placeholders) ORDER BY name ASC',
+      ids.toList(),
+    );
+  }
 
   /// Saves or updates a driver. When the data has no `id`, checks for an
   /// existing driver with the same phone number to prevent duplicates.
