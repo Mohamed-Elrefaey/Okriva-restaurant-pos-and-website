@@ -3,8 +3,9 @@ import { prisma } from '../index';
 
 const router = Router();
 
-// Simple JSON status — replaces the old multi-restaurant HTML dashboard
-router.get('/', (_req, res) => {
+// Simple JSON status — moved off '/' so the customer web app (served by the
+// backend) owns the root path. Available at GET /status.
+router.get('/status', (_req, res) => {
   res.json({
     service: 'QuickServe API',
     status:  'running',

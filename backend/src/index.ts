@@ -495,10 +495,21 @@ app.use('/uploads', express.static(path.join(__dirname, '../public/uploads')));
 
 // Catch-all: serve customer web index.html for client-side routing (non-API GET paths)
 app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api/')) {
+  // Let API, Socket.IO and uploads fall through to their own handlers / 404.
+  if (
+    req.path.startsWith('/api/') ||
+    req.path.startsWith('/socket.io/') ||
+    req.path.startsWith('/uploads/')
+  ) {
     return next();
   }
-  res.sendFile(path.join(customerWebPath, 'index.html'));
+  res.sendFile(path.join(customerWebPath, 'index.html'), (err) => {
+    if (err) {
+      res
+        .status(404)
+        .send('Web app not built yet. Run: flutter build web (in customer_Web)');
+    }
+  });
 });
 
 // Error handler
