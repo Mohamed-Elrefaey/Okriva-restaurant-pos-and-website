@@ -4,8 +4,7 @@ import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
-import 'package:restaurant_system/services/local_database.dart';
-import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/local_data_service.dart';
 
 class AreasScreen extends StatefulWidget {
   const AreasScreen({super.key});
@@ -55,45 +54,21 @@ class _AreasScreenState extends State<AreasScreen> {
   }
 
   Future<void> _loadAreas() async {
-    final branchId = context.read<BranchProvider>().currentBranchId;
-    if (branchId == null) return;
-
-    final restaurantId = await LocalDatabase.resolveRestaurantId();
-    final rows = restaurantId != null
-        ? await LocalDatabase.getLocalAreas(restaurantId)
-        : <Map<String, dynamic>>[];
-
+    final rows = await LocalDataService.getAreas();
     if (!mounted) return;
     setState(() {
-      if (rows.isNotEmpty) {
-        _areas = rows.map((r) => Area(
-          id: r['id'] as String? ?? '',
-          name: r['name'] as String? ?? '',
-          nameAr: r['name_ar'] as String? ?? r['name'] as String? ?? '',
-          deliveryFee: (r['delivery_fee'] as num?)?.toDouble() ?? 0,
-          minOrder: (r['min_order'] as num?)?.toDouble() ?? 0,
-          estimatedTime: (r['estimated_time'] as int?) ?? 30,
-          isActive: (r['is_active'] as int?) == 1,
-        )).toList();
-        _applyFilter();
-      }
+      _areas = rows.map((r) => Area(
+        id: r['id'] as String? ?? '',
+        name: r['name'] as String? ?? '',
+        nameAr: r['name_ar'] as String? ?? r['name'] as String? ?? '',
+        deliveryFee: (r['delivery_fee'] as num?)?.toDouble() ?? 0,
+        minOrder: (r['min_order'] as num?)?.toDouble() ?? 0,
+        estimatedTime: (r['estimated_time'] as int?) ?? 30,
+        isActive: (r['is_active'] as int?) == 1,
+      )).toList();
+      _applyFilter();
       _isLoading = false;
     });
-
-    _refreshAreasInBackground(branchId);
-  }
-
-  Future<void> _refreshAreasInBackground(String branchId) async {
-    try {
-      final api = context.read<RestaurantApiService>();
-      final areas = await api.getBranchAreas(branchId)
-          .timeout(const Duration(seconds: 5));
-      if (!mounted) return;
-      setState(() {
-        _areas = areas;
-        _applyFilter();
-      });
-    } catch (_) {}
   }
 
   void _applyFilter() {
@@ -230,21 +205,9 @@ class _AreasScreenState extends State<AreasScreen> {
                           ],
                         ],
                       ),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'رسوم التوصيل: ${area.deliveryFee.toStringAsFixed(0)} ج.م  |  الحد الأدنى: ${area.minOrder.toStringAsFixed(0)} ج.م',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          Text(
-                            'الوقت المتوقع: ${area.estimatedTime} دقيقة',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                        ],
+                      subtitle: Text(
+                        'رسوم التوصيل: ${area.deliveryFee.toStringAsFixed(0)} ج.م  |  الحد الأدنى: ${area.minOrder.toStringAsFixed(0)} ج.م',
+                        style: const TextStyle(fontSize: 12),
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -324,38 +287,33 @@ class _AreasScreenState extends State<AreasScreen> {
   }
 
   void _toggleActive(Area area) async {
-    final branchId = context.read<BranchProvider>().currentBranchId;
-    if (branchId == null) return;
     try {
-      final api = context.read<RestaurantApiService>();
-      await api.updateBranchArea(branchId, area.id, {'isActive': !area.isActive});
+      await LocalDataService.saveArea({
+        'id': area.id,
+        'name': area.name,
+        'nameAr': area.nameAr,
+        'deliveryFee': area.deliveryFee,
+        'minOrder': area.minOrder,
+        'estimatedTime': area.estimatedTime,
+        'isActive': !area.isActive,
+      });
       await _loadAreas();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('خطأ: $e'),
-            backgroundColor: AppTheme.errorColor,
-          ),
+          SnackBar(content: Text('خطأ: $e'), backgroundColor: AppTheme.errorColor),
         );
       }
     }
   }
 
-  void _showAreaDialog(BuildContext context, {Area? area, required String branchId}) {
-    final nameController = TextEditingController(
-      text: area?.name ?? area?.nameAr ?? '',
-    );
-    final nameArController = TextEditingController(text: area?.nameAr ?? '');
-    final nameEnController = TextEditingController(text: area?.nameEn ?? '');
+  void _showAreaDialog(BuildContext context, {Area? area, String branchId = ''}) {
+    final nameArController = TextEditingController(text: area?.nameAr ?? area?.name ?? '');
     final feeController = TextEditingController(
-      text: area?.deliveryFee.toString() ?? '',
+      text: area != null ? area.deliveryFee.toStringAsFixed(0) : '',
     );
     final minOrderController = TextEditingController(
-      text: area?.minOrder.toString() ?? '0',
-    );
-    final timeController = TextEditingController(
-      text: area?.estimatedTime.toString() ?? '30',
+      text: area != null ? area.minOrder.toStringAsFixed(0) : '0',
     );
     final formKey = GlobalKey<FormState>();
 
@@ -366,81 +324,47 @@ class _AreasScreenState extends State<AreasScreen> {
         content: Form(
           key: formKey,
           child: SizedBox(
-            width: 450,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: nameArController,
-                    decoration: const InputDecoration(
-                      labelText: 'الاسم (عربي) *',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) =>
-                        v == null || v.trim().isEmpty ? 'مطلوب' : null,
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: nameArController,
+                  decoration: const InputDecoration(
+                    labelText: 'الاسم *',
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'الاسم (إنجليزي)',
-                      border: OutlineInputBorder(),
-                    ),
+                  validator: (v) =>
+                      v == null || v.trim().isEmpty ? 'مطلوب' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: feeController,
+                  decoration: const InputDecoration(
+                    labelText: 'رسوم التوصيل *',
+                    prefixText: 'ج.م ',
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: nameEnController,
-                    decoration: const InputDecoration(
-                      labelText: 'الاسم (إنجليزي - اختياري)',
-                      border: OutlineInputBorder(),
-                    ),
+                  keyboardType: TextInputType.number,
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) return 'مطلوب';
+                    if (double.tryParse(v.trim()) == null ||
+                        double.parse(v.trim()) < 0)
+                      return 'قيمة غير صحيحة';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: minOrderController,
+                  decoration: const InputDecoration(
+                    labelText: 'الحد الأدنى للطلب',
+                    prefixText: 'ج.م ',
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: feeController,
-                    decoration: const InputDecoration(
-                      labelText: 'رسوم التوصيل *',
-                      prefixText: 'ج.م ',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.number,
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) return 'مطلوب';
-                      if (double.tryParse(v.trim()) == null ||
-                          double.parse(v.trim()) < 0)
-                        return 'قيمة غير صحيحة';
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: minOrderController,
-                    decoration: const InputDecoration(
-                      labelText: 'الحد الأدنى للطلب',
-                      prefixText: 'ج.م ',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.number,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: timeController,
-                    decoration: const InputDecoration(
-                      labelText: 'الوقت المتوقع (دقائق)',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.number,
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) return 'مطلوب';
-                      if (int.tryParse(v.trim()) == null ||
-                          int.parse(v.trim()) <= 0)
-                        return 'قيمة غير صحيحة';
-                      return null;
-                    },
-                  ),
-                ],
-              ),
+                  keyboardType: TextInputType.number,
+                ),
+              ],
             ),
           ),
         ),
@@ -452,37 +376,24 @@ class _AreasScreenState extends State<AreasScreen> {
           ElevatedButton(
             onPressed: () async {
               if (!formKey.currentState!.validate()) return;
-              final api = context.read<RestaurantApiService>();
+              final nameAr = nameArController.text.trim();
               final data = {
-                'name': nameController.text.trim().isNotEmpty
-                    ? nameController.text.trim()
-                    : nameArController.text.trim(),
-                'nameAr': nameArController.text.trim(),
-                'nameEn': nameEnController.text.trim().isNotEmpty
-                    ? nameEnController.text.trim()
-                    : null,
+                if (area != null) 'id': area.id,
+                'name': nameAr,
+                'nameAr': nameAr,
                 'deliveryFee': double.tryParse(feeController.text.trim()) ?? 0,
-                'minOrder':
-                    double.tryParse(minOrderController.text.trim()) ?? 0,
-                'estimatedTime': int.tryParse(timeController.text.trim()) ?? 30,
+                'minOrder': double.tryParse(minOrderController.text.trim()) ?? 0,
+                'estimatedTime': area?.estimatedTime ?? 30,
+                'isActive': area?.isActive ?? true,
               };
               try {
-                if (area != null) {
-                  await api.updateBranchArea(branchId, area.id, data);
-                } else {
-                  await api.createBranchArea(branchId, data);
-                }
+                await LocalDataService.saveArea(data);
                 await _loadAreas();
-                if (ctx.mounted) {
-                  Navigator.pop(ctx);
-                }
+                if (ctx.mounted) Navigator.pop(ctx);
               } catch (e) {
                 if (ctx.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('خطأ: $e'),
-                      backgroundColor: AppTheme.errorColor,
-                    ),
+                    SnackBar(content: Text('خطأ: $e'), backgroundColor: AppTheme.errorColor),
                   );
                 }
               }
@@ -508,10 +419,8 @@ class _AreasScreenState extends State<AreasScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor),
             onPressed: () async {
-              final branchId = context.read<BranchProvider>().currentBranchId ?? '';
-              final api = context.read<RestaurantApiService>();
               try {
-                await api.deleteBranchArea(branchId, areaId);
+                await LocalDataService.deleteArea(areaId);
                 await _loadAreas();
               } catch (_) {}
               if (ctx.mounted) Navigator.pop(ctx);
