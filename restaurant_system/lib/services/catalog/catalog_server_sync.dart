@@ -47,19 +47,30 @@ class CatalogServerSync {
     final branchId = await _resolveBranchId(restaurantId);
     if (branchId.isEmpty) return;
 
-    // Use API key (never expires) instead of JWT Bearer token (8h expiry).
-    // Fall back to JWT token if API key is not available.
+    // Send BOTH credentials when available:
+    //   • X-Api-Key   — the branch key (never expires), preferred by the server.
+    //   • Authorization: Bearer — the admin JWT, used by the server as a
+    //     fallback when the stored API key is missing or stale.
+    // Sending both means a fresh install that hasn't cached the API key yet
+    // (only a JWT) still syncs, and a stale key never blocks the push.
     final apiKey = await _getApiKey(branchId);
-    String? token;
-    final headers = <String, String>{'Content-Type': 'application/json'};
+    final token  = await _getToken();
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'X-Branch-Id': branchId,
+    };
 
     if (apiKey != null && apiKey.isNotEmpty) {
       headers['X-Api-Key'] = apiKey;
-      headers['X-Branch-Id'] = branchId;
-    } else {
-      token = await _getToken();
-      if (token == null || token.isEmpty) return;
+    }
+    if (token != null && token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
+    }
+
+    if (!headers.containsKey('X-Api-Key') &&
+        !headers.containsKey('Authorization')) {
+      debugPrint('CatalogServerSync: no credentials (api key or JWT) — skipping');
+      return;
     }
 
     // Gather catalog data from local SQLite.
@@ -160,19 +171,28 @@ class CatalogServerSync {
   ///
   /// Local data is still gathered with LocalDataService.allKnownIds() (a
   /// broadened query), so it is found regardless of which id it was stored under.
+  ///
+  /// The server id is persisted under several keys depending on the login path:
+  ///   • SharedPreferences `device_branch_id` (set on every successful login)
+  ///   • SharedPreferences `branch_id`        (set by saveBranchConfig)
+  ///   • SQLite preference  `device_branch_id`
+  /// Check all of them before falling back to the local branch table.
   static Future<String> _resolveBranchId(String restaurantId) async {
-    // 1. SQLite preference (survives logout / SharedPreferences wipe).
-    try {
-      final fromDb =
-          await OfflineDatabaseService.getPreference('device_branch_id');
-      if (fromDb != null && fromDb.isNotEmpty) return fromDb;
-    } catch (_) {}
-
-    // 2. SharedPreferences (set first during login).
+    // 1. SharedPreferences — the server branch id lives here in practice.
     try {
       final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString('branch_id');
-      if (saved != null && saved.isNotEmpty) return saved;
+      for (final key in const ['device_branch_id', 'branch_id', 'main_branch_id']) {
+        final v = prefs.getString(key);
+        if (v != null && v.isNotEmpty) return v;
+      }
+    } catch (_) {}
+
+    // 2. SQLite preferences (survive logout / SharedPreferences wipe).
+    try {
+      for (final key in const ['device_branch_id', 'branch_id']) {
+        final v = await OfflineDatabaseService.getPreference(key);
+        if (v != null && v.isNotEmpty) return v;
+      }
     } catch (_) {}
 
     // 3. Fallback: the local branch table (may hold a device UUID; the server
