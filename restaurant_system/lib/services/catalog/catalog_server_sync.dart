@@ -79,76 +79,46 @@ class CatalogServerSync {
     };
     const timeout = Duration(seconds: 15);
 
-    // Push categories
-    if (categories.isNotEmpty) {
-      await http
-          .post(
-            Uri.parse('$baseUrl/branches/$branchId/categories/bulk-sync'),
-            headers: headers,
-            body: jsonEncode({'items': categories}),
-          )
-          .timeout(timeout);
-    }
-
-    // Push products
-    if (products.isNotEmpty) {
-      await http
-          .post(
-            Uri.parse('$baseUrl/branches/$branchId/products/bulk-sync'),
-            headers: headers,
-            body: jsonEncode({'items': products}),
-          )
-          .timeout(timeout);
-    }
-
-    // Push extras
-    if (extras.isNotEmpty) {
-      await http
-          .post(
-            Uri.parse('$baseUrl/global-extras/bulk-sync'),
-            headers: headers,
-            body: jsonEncode({'items': extras, 'restaurantId': restaurantId}),
-          )
-          .timeout(timeout);
-    }
-
-    // Push areas
-    if (areas.isNotEmpty) {
-      await http
-          .post(
-            Uri.parse('$baseUrl/branches/$branchId/areas/bulk-sync'),
-            headers: headers,
-            body: jsonEncode({'items': areas}),
-          )
-          .timeout(timeout);
-    }
-
-    // Push drivers
-    if (drivers.isNotEmpty) {
-      await http
-          .post(
-            Uri.parse('$baseUrl/branches/$branchId/drivers/bulk-sync'),
-            headers: headers,
-            body: jsonEncode({'items': drivers}),
-          )
-          .timeout(timeout);
-    }
-
-    // Push branches so the customer web sees all local branches
-    if (branches.isNotEmpty) {
-      await http
-          .post(
-            Uri.parse('$baseUrl/branches/bulk-sync'),
-            headers: headers,
-            body: jsonEncode({'items': branches}),
-          )
-          .timeout(timeout);
-    }
+    await _post('$baseUrl/branches/$branchId/categories/bulk-sync',
+        headers, {'items': categories}, timeout);
+    await _post('$baseUrl/branches/$branchId/products/bulk-sync',
+        headers, {'items': products}, timeout);
+    await _post('$baseUrl/global-extras/bulk-sync',
+        headers, {'items': extras, 'restaurantId': restaurantId}, timeout);
+    await _post('$baseUrl/branches/$branchId/areas/bulk-sync',
+        headers, {'items': areas}, timeout);
+    await _post('$baseUrl/branches/$branchId/drivers/bulk-sync',
+        headers, {'items': drivers}, timeout);
+    await _post('$baseUrl/branches/bulk-sync',
+        headers, {'items': branches}, timeout);
 
     debugPrint('CatalogServerSync: pushed ${categories.length} categories, '
         '${products.length} products, ${extras.length} extras, '
         '${areas.length} areas, ${drivers.length} drivers, '
         '${branches.length} branches to server');
+  }
+
+  /// POST helper — skips empty item lists, logs non-2xx responses so silent
+  /// failures (expired token, wrong branchId, server error) are visible in
+  /// the console instead of being swallowed.
+  static Future<void> _post(
+    String url,
+    Map<String, String> headers,
+    Map<String, dynamic> body,
+    Duration timeout,
+  ) async {
+    final items = body['items'];
+    if (items is List && items.isEmpty) return;
+    try {
+      final resp = await http
+          .post(Uri.parse(url), headers: headers, body: jsonEncode(body))
+          .timeout(timeout);
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        debugPrint('CatalogServerSync: ❌ POST $url → ${resp.statusCode}: ${resp.body.substring(0, resp.body.length.clamp(0, 200))}');
+      }
+    } catch (e) {
+      debugPrint('CatalogServerSync: ❌ POST $url → $e');
+    }
   }
 
   static Future<String> _resolveBranchId(String restaurantId) async {
