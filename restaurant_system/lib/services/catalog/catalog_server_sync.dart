@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
 import '../local_database.dart';
+import '../local_auth_service.dart';
+import '../local_data_service.dart'; // broadened ID queries for areas/drivers
 
 /// Fire-and-forget background push of catalog data to server.
 ///
@@ -48,16 +50,21 @@ class CatalogServerSync {
     final branchId = await _resolveBranchId(restaurantId);
     if (branchId.isEmpty) return;
 
-    // Gather catalog data from local SQLite
+    // Gather catalog data from local SQLite.
+    // Areas and drivers use LocalDataService (broadened IN-clause across all known
+    // branch/restaurant UUIDs) so data is found regardless of which ID was used
+    // when it was originally saved — critical after branchId migrations.
     final categories = await OfflineDatabaseService.getAllCategories(restaurantId);
-    final products = await OfflineDatabaseService.getAllProducts(restaurantId);
-    final extras = await OfflineDatabaseService.getAllGlobalExtras(restaurantId);
+    final products   = await OfflineDatabaseService.getAllProducts(restaurantId);
+    final extras     = await OfflineDatabaseService.getAllGlobalExtras(restaurantId);
+    final areas      = await LocalDataService.getAreas();    // broadened query
+    final drivers    = await LocalDataService.getDrivers();  // broadened query
 
     final headers = {
       'Content-Type': 'application/json',
       'Authorization': 'Bearer $token',
     };
-    const timeout = Duration(seconds: 10);
+    const timeout = Duration(seconds: 15);
 
     // Push categories
     if (categories.isNotEmpty) {
@@ -92,8 +99,31 @@ class CatalogServerSync {
           .timeout(timeout);
     }
 
+    // Push areas
+    if (areas.isNotEmpty) {
+      await http
+          .post(
+            Uri.parse('$baseUrl/branches/$branchId/areas/bulk-sync'),
+            headers: headers,
+            body: jsonEncode({'items': areas}),
+          )
+          .timeout(timeout);
+    }
+
+    // Push drivers
+    if (drivers.isNotEmpty) {
+      await http
+          .post(
+            Uri.parse('$baseUrl/branches/$branchId/drivers/bulk-sync'),
+            headers: headers,
+            body: jsonEncode({'items': drivers}),
+          )
+          .timeout(timeout);
+    }
+
     debugPrint('CatalogServerSync: pushed ${categories.length} categories, '
-        '${products.length} products, ${extras.length} extras to server');
+        '${products.length} products, ${extras.length} extras, '
+        '${areas.length} areas, ${drivers.length} drivers to server');
   }
 
   static Future<String> _resolveBranchId(String restaurantId) async {
@@ -121,10 +151,13 @@ class CatalogServerSync {
 
   static Future<String?> _getToken() async {
     try {
-      final token = await OfflineDatabaseService.getPreference('auth_token');
-      return token;
-    } catch (_) {
-      return null;
-    }
+      final fromAuth = await LocalAuthService.getDeviceToken();
+      if (fromAuth != null && fromAuth.isNotEmpty) return fromAuth;
+    } catch (_) {}
+    try {
+      final fromDb = await OfflineDatabaseService.getPreference('auth_token');
+      if (fromDb != null && fromDb.isNotEmpty) return fromDb;
+    } catch (_) {}
+    return null;
   }
 }

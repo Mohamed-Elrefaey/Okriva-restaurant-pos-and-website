@@ -35,11 +35,19 @@ import 'services/local_database.dart';
 import 'services/sync/sync_scheduler.dart';
 import 'services/sync_service.dart';
 import 'services/background_sync_service.dart';
+import 'services/catalog/catalog_server_sync.dart';
 import 'screens/admin/dashboard_screen.dart';
 import 'screens/admin/orders_screen.dart';
 import 'screens/admin/products_screen.dart';
 import 'screens/admin/categories_screen.dart';
 import 'screens/admin/users_screen.dart';
+import 'screens/admin/reports_screen.dart';
+import 'screens/admin/customers_screen.dart';
+import 'screens/admin/areas_screen.dart';
+import 'screens/admin/drivers_screen.dart';
+import 'screens/admin/global_extras_screen.dart';
+import 'screens/admin/expenses_screen.dart';
+import 'screens/admin/offers_screen.dart';
 import 'screens/admin/settings_screen.dart';
 import 'screens/admin/reports_screen.dart';
 import 'screens/admin/customers_screen.dart';
@@ -444,6 +452,11 @@ class AdminLayoutState extends State<AdminLayout> {
       } catch (e) {
         debugPrint('SyncScheduler start failed (non-critical): $e');
       }
+
+      // Push catalog (categories, products, areas, drivers) to server so the
+      // customer web checkout always has up-to-date areas and branches data.
+      // Fire-and-forget — never blocks startup or shows an error.
+      CatalogServerSync.pushCatalogToServer().catchError((_) {});
     });
   }
 
@@ -459,6 +472,7 @@ class AdminLayoutState extends State<AdminLayout> {
     _NavItem(Icons.delivery_dining, 'السائقين'),
     _NavItem(Icons.add_box, 'إضافات عامة'),
     _NavItem(Icons.money_off, 'المصروفات'),
+    _NavItem(Icons.local_offer, 'العروض'),
     _NavItem(Icons.settings, 'الإعدادات'),
   ];
 
@@ -474,6 +488,7 @@ class AdminLayoutState extends State<AdminLayout> {
     DriversScreen(),
     GlobalExtrasScreen(),
     ExpensesScreen(),
+    OffersScreen(),
     SettingsScreen(),
   ];
 
@@ -522,6 +537,7 @@ class AdminLayoutState extends State<AdminLayout> {
             onPressed: () async {
               final navigator = Navigator.of(context);
               final authProvider = context.read<AuthProvider>();
+              SocketService.disconnect();
               SyncScheduler.stop();
               await LocalAuthService.logout();
               await authProvider.logout();
@@ -769,7 +785,14 @@ class _PosLayoutState extends State<PosLayout> {
     await pos.loadWebOrdersStatus();
     await pos.checkActiveShift(branchId);
     _startConnectivityWatcher();
-    if (rid.isNotEmpty) pos.connectSocket(rid);
+    // Socket needs the server-side branch ID (from JWT), not the local SQLite ID.
+    // Priority: 1) device_branch_id from server (saved by refreshDeviceTokenIfOnline)
+    //           2) local branchId fallback
+    String socketBranchId = await LocalAuthService.getDeviceBranchId();
+    if (socketBranchId.isEmpty) {
+      socketBranchId = auth.currentUser?.branchId ?? branchId;
+    }
+    if (socketBranchId.isNotEmpty) pos.connectSocket(socketBranchId);
     _checkPrinterStatus();
     _schedulePrinterCheck();
     _loadLogoIntoSettings();
@@ -789,6 +812,12 @@ class _PosLayoutState extends State<PosLayout> {
       branchId: branchId,
     );
     SyncScheduler.start();
+
+    // Start the 5-min background catalog sync (pushes local catalog to server
+    // so the Customer Web always has up-to-date menu data).
+    final api = context.read<RestaurantApiService>();
+    BackgroundSyncService.configure(api);
+    BackgroundSyncService.startPeriodicSync();
   }
 
   /// Loads time settings from local SQLite and applies them.
@@ -1333,6 +1362,7 @@ class _PosLayoutState extends State<PosLayout> {
             onPressed: () async {
               final navigator = Navigator.of(context);
               final authProvider = context.read<AuthProvider>();
+              SocketService.disconnect();
               SyncService.stop();
               BackgroundSyncService.stop();
               SyncScheduler.stop();
