@@ -3,6 +3,7 @@ import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:uuid/uuid.dart';
 
 import 'local_database.dart';
+import 'catalog/catalog_server_sync.dart';
 
 /// Single service for all local CRUD operations.
 ///
@@ -17,6 +18,12 @@ import 'local_database.dart';
 /// Call [saveCategory] / [saveProduct] with the branchId from BranchAwareScaffold.
 class LocalDataService {
   static const _uuid = Uuid();
+
+  /// Fire-and-forget push of the full local catalog to the server.
+  /// Called after every local save/delete so the Customer Web stays up to date.
+  static void _syncCatalog() {
+    CatalogServerSync.pushCatalogToServer().catchError((_) {});
+  }
 
   // ── Restaurant ID resolution ──────────────────────────────────────────────
 
@@ -36,12 +43,15 @@ class LocalDataService {
         ? data['id'] as String
         : _uuid.v4();
     await OfflineDatabaseService.upsertCategory({...data, 'id': id}, key);
+    _syncCatalog();
     debugPrint('LocalDataService: saved category $id (key=$key)');
     return id;
   }
 
-  static Future<void> deleteCategory(String id) =>
-      OfflineDatabaseService.deleteCategory(id);
+  static Future<void> deleteCategory(String id) {
+    _syncCatalog();
+    return OfflineDatabaseService.deleteCategory(id);
+  }
 
   // ── Products ──────────────────────────────────────────────────────────────
 
@@ -57,12 +67,15 @@ class LocalDataService {
         ? data['id'] as String
         : _uuid.v4();
     await OfflineDatabaseService.upsertProduct({...data, 'id': id}, key);
+    _syncCatalog();
     debugPrint('LocalDataService: saved product $id (key=$key)');
     return id;
   }
 
-  static Future<void> deleteProduct(String id) =>
-      OfflineDatabaseService.deleteProduct(id);
+  static Future<void> deleteProduct(String id) {
+    _syncCatalog();
+    return OfflineDatabaseService.deleteProduct(id);
+  }
 
   // ── Global Extras ─────────────────────────────────────────────────────────
 
@@ -75,12 +88,15 @@ class LocalDataService {
         ? data['id'] as String
         : _uuid.v4();
     await OfflineDatabaseService.upsertGlobalExtra({...data, 'id': id}, rid);
+    _syncCatalog();
     debugPrint('LocalDataService: saved extra $id');
     return id;
   }
 
-  static Future<void> deleteExtra(String id) =>
-      OfflineDatabaseService.deleteGlobalExtra(id);
+  static Future<void> deleteExtra(String id) {
+    _syncCatalog();
+    return OfflineDatabaseService.deleteGlobalExtra(id);
+  }
 
   // ── Areas ─────────────────────────────────────────────────────────────────
 
@@ -88,6 +104,11 @@ class LocalDataService {
   /// Includes: restaurantId from restaurant table, all branch.id rows,
   /// and current_session.branch_id (the server-validated UUID — always correct
   /// after login even when the branch table is empty or not yet synced).
+  ///
+  /// Public so CatalogServerSync can use the same broadened query when reading
+  /// categories / products / extras — which may be stored under any of these
+  /// IDs depending on which session originally saved them.
+  static Future<Set<String>> allKnownIds() async => _allKnownIds();
   static Future<Set<String>> _allKnownIds() async {
     final restaurantId = await _rid();
     final db = await LocalDatabase.database;
@@ -139,12 +160,15 @@ class LocalDataService {
         ? data['id'] as String
         : _uuid.v4();
     await OfflineDatabaseService.upsertArea({...data, 'id': id}, rid);
+    _syncCatalog();
     debugPrint('LocalDataService: saved area $id');
     return id;
   }
 
-  static Future<void> deleteArea(String id) =>
-      OfflineDatabaseService.deleteArea(id);
+  static Future<void> deleteArea(String id) {
+    _syncCatalog();
+    return OfflineDatabaseService.deleteArea(id);
+  }
 
   // ── Customers ─────────────────────────────────────────────────────────────
 
@@ -220,6 +244,7 @@ class LocalDataService {
     }
 
     await OfflineDatabaseService.saveDriver({...data, 'id': id}, rid);
+    _syncCatalog();
     debugPrint('LocalDataService: saved driver $id (phone=$phone)');
     return id;
   }
@@ -239,8 +264,10 @@ class LocalDataService {
     return null;
   }
 
-  static Future<void> deleteDriver(String id) =>
-      OfflineDatabaseService.deleteDriver(id);
+  static Future<void> deleteDriver(String id) {
+    _syncCatalog();
+    return OfflineDatabaseService.deleteDriver(id);
+  }
 
   // ── Users ─────────────────────────────────────────────────────────────────
 
@@ -253,10 +280,13 @@ class LocalDataService {
         ? data['id'] as String
         : _uuid.v4();
     await OfflineDatabaseService.upsertUser({...data, 'id': id}, rid);
+    _syncCatalog();
     debugPrint('LocalDataService: saved user $id');
     return id;
   }
 
-  static Future<void> deleteUser(String id) =>
-      OfflineDatabaseService.deleteUser(id);
+  static Future<void> deleteUser(String id) {
+    _syncCatalog();
+    return OfflineDatabaseService.deleteUser(id);
+  }
 }

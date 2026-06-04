@@ -52,18 +52,23 @@ class CatalogServerSync {
 
     // Gather catalog data from local SQLite.
     //
-    // Categories, products and extras are stored with the *branchId* (server
-    // cuid) in their restaurant_id column — not the restaurant row's own id.
-    // CatalogService.syncFromServer passes branchId as the restaurantId arg to
-    // syncCategories/syncProducts/syncGlobalExtras, so we must read them back
-    // the same way.  Using restaurantId here returns 0 rows.
+    // Categories, products and extras may be stored under any of several IDs
+    // depending on which session originally saved them:
+    //   • cashier session  → uses the local UUID created at device setup
+    //   • admin session    → uses the server-validated cuid stored by login
+    //   • CatalogService   → uses whatever branchId the server returned
     //
-    // Areas and drivers use LocalDataService (broadened IN-clause across all
-    // known branch/restaurant UUIDs) so data is found regardless of which ID
-    // was used when originally saved — critical after branchId migrations.
-    final categories = await OfflineDatabaseService.getAllCategories(branchId);
-    final products   = await OfflineDatabaseService.getAllProducts(branchId);
-    final extras     = await OfflineDatabaseService.getAllGlobalExtras(branchId);
+    // Using a single branchId (even the "correct" one from the branch table)
+    // returns 0 rows when the data was written under a different ID.  We use
+    // LocalDataService.allKnownIds() — the same broadened IN-clause strategy
+    // that LocalDataService.getAreas() already uses — to find data regardless
+    // of which ID was originally used.
+    //
+    // Areas and drivers already use LocalDataService directly (same approach).
+    final knownIds = await LocalDataService.allKnownIds();
+    final categories = await _queryByKnownIds('category', knownIds);
+    final products   = await _queryByKnownIds('product', knownIds);
+    final extras     = await _queryByKnownIds('global_extra', knownIds);
     final areas      = await LocalDataService.getAreas();    // broadened query
     final drivers    = await LocalDataService.getDrivers();  // broadened query
     final branches   = await _getLocalBranches();
@@ -166,6 +171,24 @@ class CatalogServerSync {
       return all.isNotEmpty ? (all.first['id'] as String? ?? '') : restaurantId;
     } catch (_) {
       return restaurantId;
+    }
+  }
+
+  /// Query [table] for all rows whose restaurant_id is in [knownIds].
+  /// Mirrors the broadened-IN-clause strategy in LocalDataService.getAreas()
+  /// so we find data regardless of which session originally stored it.
+  static Future<List<Map<String, dynamic>>> _queryByKnownIds(
+      String table, Set<String> knownIds) async {
+    if (knownIds.isEmpty) return [];
+    try {
+      final db = await LocalDatabase.database;
+      final placeholders = List.filled(knownIds.length, '?').join(',');
+      return db.rawQuery(
+        'SELECT * FROM "$table" WHERE restaurant_id IN ($placeholders)',
+        knownIds.toList(),
+      );
+    } catch (_) {
+      return [];
     }
   }
 
