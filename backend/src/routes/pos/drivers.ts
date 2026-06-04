@@ -51,4 +51,33 @@ router.delete('/:id', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
+// POST /api/pos/drivers/bulk
+router.post('/bulk', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { items } = req.body;
+    if (!items?.length) return res.json({ count: 0 });
+    const results = await prisma.$transaction(
+      items.map((item: any) => {
+        const bId = item.branch_id || item.branchId || req.branchId!;
+        return prisma.driver.upsert({
+          where: { id: item.id },
+          create: {
+            id: item.id,
+            branchId: bId,
+            name: item.name || item.name_ar || 'سائق',
+            phone: item.phone || null,
+            isActive: item.is_active ?? item.isActive ?? true,
+          },
+          update: {
+            name: item.name || item.name_ar || 'سائق',
+            phone: item.phone || null,
+            isActive: item.is_active ?? item.isActive ?? true,
+          },
+        });
+      })
+    );
+    res.json({ count: results.length });
+  } catch (e: any) { res.status(500).json({ error: e.message, details: e.meta }); }
+});
+
 export default router;

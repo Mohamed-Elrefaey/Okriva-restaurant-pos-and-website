@@ -43,10 +43,14 @@ app.use(express.urlencoded({ limit: '10mb', extended: true }));
 import menuRoutes from './routes/public/menu';
 import checkoutRoutes from './routes/public/checkout';
 import orderStatusRoutes from './routes/public/order-status';
+import customerRoutes from './routes/public/customer';
+import webOrderRoutes from './routes/public/web_orders';
 
 app.use('/api/menu', menuRoutes);
 app.use('/api/checkout', checkoutRoutes);
 app.use('/api/order-status', orderStatusRoutes);
+app.use('/api/customer', customerRoutes);
+app.use('/api/web-orders', webOrderRoutes);
 
 // ── POS routes (JWT or API key auth) ─────────────────────────────────────────
 import posAuthRoutes from './routes/pos/auth';
@@ -60,6 +64,7 @@ import posExpenseRoutes from './routes/pos/expenses';
 import posReportRoutes from './routes/pos/reports';
 import posUserRoutes from './routes/pos/users';
 import posBranchRoutes from './routes/pos/branches';
+import posRestaurantRoutes from './routes/pos/restaurants';
 import posSyncRoutes from './routes/pos/sync';
 
 app.use('/api/pos/auth', posAuthRoutes);
@@ -73,6 +78,7 @@ app.use('/api/pos/expenses', posExpenseRoutes);
 app.use('/api/pos/reports', posReportRoutes);
 app.use('/api/pos/users', posUserRoutes);
 app.use('/api/pos/branches', posBranchRoutes);
+app.use('/api/pos/restaurants', posRestaurantRoutes);
 app.use('/api/pos/sync', posSyncRoutes);
 
 // ── Admin routes ─────────────────────────────────────────────────────────────

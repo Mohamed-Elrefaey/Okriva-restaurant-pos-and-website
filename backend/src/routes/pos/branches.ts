@@ -27,4 +27,37 @@ router.put('/:id', requireAdmin, async (req: AuthRequest, res) => {
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
+// POST /api/pos/branches/bulk
+router.post('/bulk', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { items } = req.body;
+    if (!items?.length) return res.json({ count: 0 });
+    const results = await prisma.$transaction(
+      items.map((item: any) => {
+        const rid = item.restaurant_id || item.restaurantId || req.restaurantId!;
+        return prisma.branch.upsert({
+          where: { id: item.id },
+          create: {
+            id: item.id,
+            restaurantId: rid,
+            name: item.name || item.name_ar || 'فرع',
+            address: item.address || null,
+            phone: item.phone || null,
+            isMain: item.is_main ?? item.isMain ?? false,
+            isActive: item.is_active ?? item.isActive ?? true,
+          },
+          update: {
+            name: item.name || item.name_ar || 'فرع',
+            address: item.address || null,
+            phone: item.phone || null,
+            isMain: item.is_main ?? item.isMain ?? false,
+            isActive: item.is_active ?? item.isActive ?? true,
+          },
+        });
+      })
+    );
+    res.json({ count: results.length });
+  } catch (e: any) { res.status(500).json({ error: e.message, details: e.meta }); }
+});
+
 export default router;
