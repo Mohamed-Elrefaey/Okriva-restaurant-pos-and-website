@@ -84,18 +84,47 @@ class LocalDataService {
 
   // ── Areas ─────────────────────────────────────────────────────────────────
 
-  /// Returns all areas regardless of which UUID was used to store them.
-  /// Areas may be stored with the restaurant UUID (admin-created / BackgroundSync)
-  /// or a branch UUID (older sync paths). Query covers both to prevent empty screens.
-  static Future<List<Map<String, dynamic>>> getAreas() async {
+  /// Collects every restaurant_id/branch_id that data may be stored under.
+  /// Includes: restaurantId from restaurant table, all branch.id rows,
+  /// and current_session.branch_id (the server-validated UUID — always correct
+  /// after login even when the branch table is empty or not yet synced).
+  static Future<Set<String>> _allKnownIds() async {
     final restaurantId = await _rid();
     final db = await LocalDatabase.database;
-    final branchRows = await db.query('branch', columns: ['id']);
-    final ids = <String>{
-      if (restaurantId.isNotEmpty) restaurantId,
-      for (final r in branchRows)
-        if ((r['id'] as String?)?.isNotEmpty == true) r['id'] as String,
-    };
+    final ids = <String>{if (restaurantId.isNotEmpty) restaurantId};
+    // branch table rows
+    try {
+      final branchRows = await db.query('branch', columns: ['id']);
+      for (final r in branchRows) {
+        final id = r['id'] as String?;
+        if (id != null && id.isNotEmpty) ids.add(id);
+      }
+    } catch (_) {}
+    // current_session.branch_id — set during login, always the server UUID
+    try {
+      final session = await db.query('current_session',
+          columns: ['branch_id'], limit: 1);
+      if (session.isNotEmpty) {
+        final id = session.first['branch_id'] as String?;
+        if (id != null && id.isNotEmpty) ids.add(id);
+      }
+    } catch (_) {}
+    // local_users.branch_id as additional fallback
+    try {
+      final users = await db.query('local_users',
+          columns: ['branch_id'], limit: 5);
+      for (final r in users) {
+        final id = r['branch_id'] as String?;
+        if (id != null && id.isNotEmpty) ids.add(id);
+      }
+    } catch (_) {}
+    return ids;
+  }
+
+  /// Returns all areas regardless of which UUID was used to store them.
+  static Future<List<Map<String, dynamic>>> getAreas() async {
+    final db  = await LocalDatabase.database;
+    final ids = await _allKnownIds();
     if (ids.isEmpty) return [];
     final placeholders = List.filled(ids.length, '?').join(',');
     return db.rawQuery(
@@ -120,29 +149,14 @@ class LocalDataService {
   // ── Customers ─────────────────────────────────────────────────────────────
 
   /// Returns all customers visible to the admin screen.
-  ///
-  /// Customers may have been saved with either the restaurant UUID (correct) or
-  /// a branch UUID (legacy: when BranchProvider.restaurantId was null the cart
-  /// fell back to currentBranchId). Querying by both avoids empty results.
   static Future<List<Map<String, dynamic>>> getCustomers({
     String? search,
   }) async {
-    final restaurantId = await _rid();
-    final db = await LocalDatabase.database;
-
-    // Collect all IDs that customers may have been stored under.
-    final branchRows = await db.query('branch', columns: ['id']);
-    final ids = <String>{
-      if (restaurantId.isNotEmpty) restaurantId,
-      for (final r in branchRows)
-        if ((r['id'] as String?)?.isNotEmpty == true) r['id'] as String,
-    };
-
+    final db  = await LocalDatabase.database;
+    final ids = await _allKnownIds();
     if (ids.isEmpty) return [];
-
     final placeholders = List.filled(ids.length, '?').join(',');
     final args = ids.toList();
-
     if (search != null && search.isNotEmpty) {
       return db.rawQuery(
         'SELECT * FROM customer '
@@ -176,17 +190,9 @@ class LocalDataService {
   // ── Drivers ───────────────────────────────────────────────────────────────
 
   /// Returns all drivers regardless of which UUID was used to store them.
-  /// SyncService._mergeDrivers saves with restaurant_id = branchId (server
-  /// returns branchId), so we must query across all known IDs to avoid empty screens.
   static Future<List<Map<String, dynamic>>> getDrivers() async {
-    final restaurantId = await _rid();
-    final db = await LocalDatabase.database;
-    final branchRows = await db.query('branch', columns: ['id']);
-    final ids = <String>{
-      if (restaurantId.isNotEmpty) restaurantId,
-      for (final r in branchRows)
-        if ((r['id'] as String?)?.isNotEmpty == true) r['id'] as String,
-    };
+    final db  = await LocalDatabase.database;
+    final ids = await _allKnownIds();
     if (ids.isEmpty) return [];
     final placeholders = List.filled(ids.length, '?').join(',');
     return db.rawQuery(
