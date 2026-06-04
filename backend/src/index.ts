@@ -57,7 +57,7 @@ app.use(cors({
   // Cache-Control / Pragma are sent by the customer web on no-cache GETs
   // (areas/all, branches/accepting). Omitting them fails the CORS preflight,
   // which surfaces in Dio/Flutter web as "XMLHttpRequest onError".
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Restaurant-ID', 'X-Restaurant-Slug', 'X-Branch-ID', 'Cache-Control', 'Pragma'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Restaurant-ID', 'X-Restaurant-Slug', 'X-Branch-ID', 'X-Api-Key', 'Cache-Control', 'Pragma'],
 }));
 
 // ── Login rate limiter (in-memory, resets on restart) ──────────────────────
@@ -200,6 +200,110 @@ app.get('/api/restaurants/by-slug/:slug', async (req: any, res) => {
     res.json(branch);
   } catch (error) {
     res.status(500).json({ error: 'خطأ في جلب بيانات الفرع' });
+  }
+});
+
+// ── Public restaurant slug endpoints (no auth) ─────────────────────────────
+// Return ALL active data across all branches (single restaurant assumption).
+// GET /api/restaurants/:slug/categories
+app.get('/api/restaurants/:slug/categories', async (req: any, res) => {
+  try {
+    const categories = await prisma.category.findMany({
+      where: { isActive: true },
+      orderBy: { sortOrder: 'asc' },
+      select: { id: true, name: true, nameAr: true, imageUrl: true, sortOrder: true },
+    });
+    console.log(`Categories for ${req.params.slug}: ${categories.length}`);
+    return res.json(categories);
+  } catch (e: any) {
+    console.error('Categories error:', e);
+    return res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// GET /api/restaurants/:slug/products
+app.get('/api/restaurants/:slug/products', async (req: any, res) => {
+  try {
+    const { categoryId } = req.query;
+    const where: any = { isActive: true };
+    if (categoryId && typeof categoryId === 'string') {
+      where.categoryId = categoryId;
+    }
+    const products = await prisma.product.findMany({
+      where,
+      include: { sizes: true, category: { select: { id: true, name: true, nameAr: true } } },
+      orderBy: [{ nameAr: 'asc' as const }],
+    });
+    const mapped = products.map((p: any) => ({
+      id: p.id, category_id: p.categoryId, categoryId: p.categoryId,
+      name: p.name, nameAr: p.nameAr, price: p.price, basePrice: p.basePrice,
+      image_url: p.imageUrl, imageUrl: p.imageUrl,
+      description: p.description, descriptionAr: p.descriptionAr,
+      sort_order: p.sortOrder, sortOrder: p.sortOrder,
+      is_active: p.isActive ? 1 : 0, is_available: p.isAvailable ? 1 : 0,
+      type: p.type, prepTime: p.prepTime,
+      category_name: p.category?.nameAr || p.category?.name || '',
+      sizes: p.sizes.map((s: any) => ({
+        id: s.id, name: s.name, nameAr: s.nameAr, price: s.price, isDefault: s.isDefault,
+      })),
+    }));
+    console.log(`Products for ${req.params.slug}: ${mapped.length}`);
+    return res.json(mapped);
+  } catch (e: any) {
+    console.error('Products error:', e);
+    return res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// GET /api/restaurants/:slug/extras
+app.get('/api/restaurants/:slug/extras', async (req: any, res) => {
+  try {
+    const extras = await prisma.globalExtra.findMany({
+      where: { isActive: true },
+      orderBy: { name: 'asc' },
+    });
+    return res.json(extras.map((e: any) => ({
+      id: e.id, name: e.name, nameAr: e.nameAr, price: e.price, is_active: e.isActive ? 1 : 0,
+    })));
+  } catch (e: any) {
+    console.error('Extras error:', e);
+    return res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// GET /api/restaurants/:slug/areas
+app.get('/api/restaurants/:slug/areas', async (req: any, res) => {
+  try {
+    const areas = await prisma.area.findMany({
+      where: { isActive: true },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, nameAr: true, deliveryFee: true, minOrder: true },
+    });
+    return res.json(areas.map((a: any) => ({
+      id: a.id, name: a.name, nameAr: a.nameAr,
+      delivery_fee: a.deliveryFee, deliveryFee: a.deliveryFee,
+      min_order: a.minOrder, minOrder: a.minOrder,
+    })));
+  } catch (e: any) {
+    console.error('Areas error:', e);
+    return res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// GET /api/restaurants/:slug/branches
+app.get('/api/restaurants/:slug/branches', async (req: any, res) => {
+  try {
+    const restaurant = await prisma.restaurant.findUnique({ where: { slug: req.params.slug } });
+    if (!restaurant) return res.status(404).json({ error: 'المطعم غير موجود' });
+    const branches = await prisma.branch.findMany({
+      where: { restaurantId: restaurant.id, isActive: true },
+      select: { id: true, name: true, nameAr: true, address: true, phone: true, isMain: true },
+      orderBy: { isMain: 'desc' },
+    });
+    return res.json(branches);
+  } catch (e: any) {
+    console.error('Branches error:', e);
+    return res.status(500).json({ error: 'Server error' });
   }
 });
 

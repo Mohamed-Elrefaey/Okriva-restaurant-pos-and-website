@@ -3,6 +3,7 @@ import multer from 'multer';
 import * as XLSX from 'xlsx';
 import { prisma } from '../../index';
 import { requireAdmin, AuthRequest } from '../../middleware/auth';
+import { deviceAdminAuth } from '../../middleware/apiKeyAuth';
 import { guardBranch, resolveSyncBranch } from './_branchGuard';
 
 const router = Router({ mergeParams: true });
@@ -133,7 +134,7 @@ router.post('/upload', requireAdmin, upload.single('file'), async (req: AuthRequ
 });
 
 // ── Bulk-sync: POS pushes its local product catalog to the server ─────────────
-router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
+router.post('/bulk-sync', deviceAdminAuth, async (req: AuthRequest, res) => {
   try {
     const { branchId } = req.params;
     const { items } = req.body as { items: Record<string, unknown>[] };

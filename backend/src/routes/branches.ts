@@ -2,6 +2,7 @@
 import crypto from 'crypto';
 import { prisma } from '../index';
 import { requireAdmin, AuthRequest } from '../middleware/auth';
+import { deviceAdminAuth } from '../middleware/apiKeyAuth';
 
 const router = Router();
 
@@ -45,7 +46,7 @@ router.get('/', requireAdmin, async (req: any, res) => {
  * or none at all.  We derive one from nameAr/name and append the branch id
  * suffix if it would collide with a different branch.
  */
-router.post('/bulk-sync', requireAdmin, async (req: any, res) => {
+router.post('/bulk-sync', deviceAdminAuth, async (req: any, res) => {
   try {
     const restaurantId: string = req.restaurantId;
     if (!restaurantId) return res.status(401).json({ error: 'غير مصرح' });

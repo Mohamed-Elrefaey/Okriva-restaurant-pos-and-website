@@ -42,13 +42,24 @@ class CatalogServerSync {
     final baseUrl = UrlHelper.getApiUrl();
     if (baseUrl.isEmpty) return;
 
-    // Get auth token (best-effort)
-    final token = await _getToken();
-    if (token == null || token.isEmpty) return;
-
     // Determine branchId — try the branch table first, fall back to restaurantId
     final branchId = await _resolveBranchId(restaurantId);
     if (branchId.isEmpty) return;
+
+    // Use API key (never expires) instead of JWT Bearer token (8h expiry).
+    // Fall back to JWT token if API key is not available.
+    final apiKey = await _getApiKey(branchId);
+    String? token;
+    final headers = <String, String>{'Content-Type': 'application/json'};
+
+    if (apiKey != null && apiKey.isNotEmpty) {
+      headers['X-Api-Key'] = apiKey;
+      headers['X-Branch-Id'] = branchId;
+    } else {
+      token = await _getToken();
+      if (token == null || token.isEmpty) return;
+      headers['Authorization'] = 'Bearer $token';
+    }
 
     // Gather catalog data from local SQLite.
     //
@@ -73,10 +84,6 @@ class CatalogServerSync {
     final drivers    = await LocalDataService.getDrivers();  // broadened query
     final branches   = await _getLocalBranches();
 
-    final headers = {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer $token',
-    };
     const timeout = Duration(seconds: 15);
 
     await _post('$baseUrl/branches/$branchId/categories/bulk-sync',
@@ -96,6 +103,24 @@ class CatalogServerSync {
         '${products.length} products, ${extras.length} extras, '
         '${areas.length} areas, ${drivers.length} drivers, '
         '${branches.length} branches to server');
+  }
+
+  /// Get the branch API key from the local DB (never expires).
+  static Future<String?> _getApiKey(String branchId) async {
+    try {
+      final db = await LocalDatabase.database;
+      final rows = await db.query('branch',
+        columns: ['api_key'],
+        where: 'id = ?',
+        whereArgs: [branchId],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        final key = rows.first['api_key'] as String?;
+        if (key != null && key.isNotEmpty) return key;
+      }
+    } catch (_) {}
+    return null;
   }
 
   /// POST helper — skips empty item lists, logs non-2xx responses so silent

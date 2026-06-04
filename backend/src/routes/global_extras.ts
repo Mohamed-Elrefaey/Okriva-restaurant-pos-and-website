@@ -123,7 +123,8 @@ router.delete('/:id', requireAdmin, async (req: AuthRequest, res) => {
 });
 
 // ── Bulk-sync: POS pushes its local extras catalog to the server ──────────────
-router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
+import { deviceAdminAuth } from '../middleware/apiKeyAuth';
+router.post('/bulk-sync', deviceAdminAuth, async (req: AuthRequest, res) => {
   try {
     const { items, restaurantId } = req.body as {
       items: Record<string, unknown>[];
