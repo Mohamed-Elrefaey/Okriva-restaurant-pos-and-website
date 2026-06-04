@@ -17,14 +17,17 @@ dotenv.config();
 const _rawCorsOrigin = process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:5000';
 const _allowedOrigins = _rawCorsOrigin.split(',').map((o) => o.trim()).filter(Boolean);
 const _corsOriginFn = (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-  // Allow requests with no origin (desktop apps, Postman, same-origin)
+  // Allow requests with no origin (desktop apps, Postman, curl, same-origin)
   if (!origin) return callback(null, true);
   // Wildcard bypass
   if (_allowedOrigins.includes('*')) return callback(null, true);
   // Explicit match
   if (_allowedOrigins.includes(origin)) return callback(null, true);
-  // Allow any localhost port — covers Flutter dev server's random port assignment
+  // Allow ANY localhost / 127.0.0.1 port — covers Flutter web dev server's
+  // random port assignment (52709, 58512, ...). Without this the browser
+  // blocks every request and the menu shows "لا توجد منتجات".
   if (/^https?:\/\/localhost(:\d+)?$/.test(origin)) return callback(null, true);
+  if (/^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) return callback(null, true);
   callback(new Error(`CORS: origin ${origin} not allowed`));
 };
 
