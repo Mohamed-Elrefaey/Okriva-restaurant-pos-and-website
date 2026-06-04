@@ -19,7 +19,8 @@ class CustomerThemeProvider extends ChangeNotifier {
     } else if (saved == 'light') {
       _themeMode = ThemeMode.light;
     } else {
-      _themeMode = ThemeMode.system;
+      // Default to the dark brand look (matches the customer-site design).
+      _themeMode = ThemeMode.dark;
     }
     notifyListeners();
   }
@@ -44,14 +45,24 @@ class CustomerThemeProvider extends ChangeNotifier {
 }
 
 class CustomerTheme {
-  static const Color primaryGreen = Color(0xFF4CAF50);
-  static const Color primaryGreenDark = Color(0xFF66BB6A);
-  static const Color accentAmber = Color(0xFFFFC107);
+  // ── Brand palette (dark restaurant site) ──────────────────────────────────
+  static const Color accentRed = Color(0xFFE63946);     // primary accent
+  static const Color accentRedDark = Color(0xFFD62836);  // pressed / darker
+  static const Color bgDark = Color(0xFF111111);          // scaffold background
+  static const Color surfaceDark = Color(0xFF1A1A1A);     // cards / app bar
+  static const Color surfaceInput = Color(0xFF2A2A2A);    // text fields
+  static const Color borderDark = Color(0xFF2A2A2A);
+
+  // Backwards-compat aliases (other widgets may still reference these names).
+  static const Color primaryGreen = accentRed;
+  static const Color primaryGreenDark = accentRed;
+  static const Color accentAmber = accentRed;
 
   static ThemeData getLightTheme() {
     final cs = ColorScheme.fromSeed(
-      seedColor: primaryGreen,
+      seedColor: accentRed,
       brightness: Brightness.light,
+      primary: accentRed,
     );
     return ThemeData(
       useMaterial3: true,
@@ -62,11 +73,11 @@ class CustomerTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         color: Colors.white,
       ),
-      appBarTheme: AppBarTheme(
-        backgroundColor: cs.primary,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: accentRed,
         foregroundColor: Colors.white,
         elevation: 0,
-        centerTitle: false,
+        centerTitle: true,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -81,14 +92,14 @@ class CustomerTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: cs.primary, width: 2),
+          borderSide: const BorderSide(color: accentRed, width: 2),
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: cs.primary,
+          backgroundColor: accentRed,
           foregroundColor: Colors.white,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -98,6 +109,8 @@ class CustomerTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          backgroundColor: accentRed,
+          foregroundColor: Colors.white,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
@@ -105,7 +118,7 @@ class CustomerTheme {
       ),
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        selectedColor: cs.primary,
+        selectedColor: accentRed,
         labelStyle: const TextStyle(fontSize: 13),
       ),
     );
@@ -113,45 +126,57 @@ class CustomerTheme {
 
   static ThemeData getDarkTheme() {
     final cs = ColorScheme.fromSeed(
-      seedColor: primaryGreenDark,
+      seedColor: accentRed,
       brightness: Brightness.dark,
+      primary: accentRed,
+      secondary: accentRed,
+      surface: surfaceDark,
     );
     return ThemeData(
       useMaterial3: true,
       colorScheme: cs,
-      scaffoldBackgroundColor: const Color(0xFF121212),
+      scaffoldBackgroundColor: bgDark,
       cardTheme: CardThemeData(
-        elevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        color: const Color(0xFF1E1E1E),
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        color: surfaceDark,
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFF1E1E1E),
+        backgroundColor: surfaceDark,
         foregroundColor: Colors.white,
         elevation: 0,
-        centerTitle: false,
+        centerTitle: true,
       ),
+      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+        backgroundColor: surfaceDark,
+        selectedItemColor: accentRed,
+        unselectedItemColor: Colors.grey,
+        type: BottomNavigationBarType.fixed,
+        elevation: 0,
+      ),
+      dividerTheme: const DividerThemeData(color: borderDark, thickness: 1),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xFF2C2C2C),
+        fillColor: surfaceInput,
+        hintStyle: const TextStyle(color: Colors.grey),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade700),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade700),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: cs.primary, width: 2),
+          borderSide: const BorderSide(color: accentRed, width: 1.5),
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: cs.primary,
+          backgroundColor: accentRed,
           foregroundColor: Colors.white,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -161,15 +186,36 @@ class CustomerTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          backgroundColor: accentRed,
+          foregroundColor: Colors.white,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
         ),
       ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: accentRed,
+          side: const BorderSide(color: accentRed),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+        ),
+      ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        backgroundColor: accentRed,
+        foregroundColor: Colors.white,
+      ),
       chipTheme: ChipThemeData(
+        backgroundColor: surfaceInput,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        selectedColor: cs.primary,
+        selectedColor: accentRed,
         labelStyle: const TextStyle(fontSize: 13),
+        side: BorderSide.none,
+      ),
+      snackBarTheme: const SnackBarThemeData(
+        backgroundColor: accentRed,
+        contentTextStyle: TextStyle(color: Colors.white),
       ),
     );
   }
