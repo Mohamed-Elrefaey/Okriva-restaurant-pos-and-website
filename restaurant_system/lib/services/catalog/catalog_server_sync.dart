@@ -51,12 +51,19 @@ class CatalogServerSync {
     if (branchId.isEmpty) return;
 
     // Gather catalog data from local SQLite.
-    // Areas and drivers use LocalDataService (broadened IN-clause across all known
-    // branch/restaurant UUIDs) so data is found regardless of which ID was used
-    // when it was originally saved — critical after branchId migrations.
-    final categories = await OfflineDatabaseService.getAllCategories(restaurantId);
-    final products   = await OfflineDatabaseService.getAllProducts(restaurantId);
-    final extras     = await OfflineDatabaseService.getAllGlobalExtras(restaurantId);
+    //
+    // Categories, products and extras are stored with the *branchId* (server
+    // cuid) in their restaurant_id column — not the restaurant row's own id.
+    // CatalogService.syncFromServer passes branchId as the restaurantId arg to
+    // syncCategories/syncProducts/syncGlobalExtras, so we must read them back
+    // the same way.  Using restaurantId here returns 0 rows.
+    //
+    // Areas and drivers use LocalDataService (broadened IN-clause across all
+    // known branch/restaurant UUIDs) so data is found regardless of which ID
+    // was used when originally saved — critical after branchId migrations.
+    final categories = await OfflineDatabaseService.getAllCategories(branchId);
+    final products   = await OfflineDatabaseService.getAllProducts(branchId);
+    final extras     = await OfflineDatabaseService.getAllGlobalExtras(branchId);
     final areas      = await LocalDataService.getAreas();    // broadened query
     final drivers    = await LocalDataService.getDrivers();  // broadened query
 

@@ -301,7 +301,7 @@ class _CartPanelState extends State<CartPanel> {
         orderData: orderData,
         localId: localId,
         cashierName: cashierName,
-      ).catchError((e) => debugPrint('⚠️ خطأ طباعة المطبخ المحلي: $e'));
+      ).catchError((e) { debugPrint('⚠️ خطأ طباعة المطبخ المحلي: $e'); });
 
       // ── الخطوة 2b: إرسال الطلب للفرع الرئيسي عبر Socket.io ──
       BranchSyncService.emitNewOrder({
