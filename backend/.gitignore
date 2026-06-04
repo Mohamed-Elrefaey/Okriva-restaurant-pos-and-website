@@ -1,6 +1,8 @@
 node_modules/
 dist/
+*.log
 .env
+.env.local
 prisma/dev.db
 prisma/dev.db-journal
-*.log
+prisma/migrations/dev.db

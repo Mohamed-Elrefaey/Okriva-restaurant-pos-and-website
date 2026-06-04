@@ -1,3 +1,6 @@
+// QuickServe — single restaurant, multi-branch catalog.
+// Storage: SQLite for dev. Switch the provider for production.
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -7,241 +10,100 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// ═══════════════════════════════════════════════
-// RESTAURANT — one record only
-// ═══════════════════════════════════════════════
 model Restaurant {
   id        String   @id @default(cuid())
   name      String
-  nameAr    String?
+  nameAr    String
   slug      String   @unique
-  logo      String?
-  phone     String?
-  address   String?
-  isActive  Boolean  @default(true)
+  logoUrl   String?
+  phones    String? // JSON-encoded array of phone strings
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  branches    Branch[]
-  categories  Category[]
-  extras      Extra[]
-  users       User[]
+  branches Branch[]
 }
 
-// ═══════════════════════════════════════════════
-// BRANCH — one or many per restaurant
-// ═══════════════════════════════════════════════
 model Branch {
-  id           String   @id @default(cuid())
-  restaurantId String
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id])
-  name         String
-  address      String?
-  phone        String?
-  isMain       Boolean  @default(false)
-  isActive     Boolean  @default(true)
-  acceptingWebOrders Boolean @default(true)
-  apiKey       String   @unique @default(cuid())
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                 String  @id @default(cuid())
+  name               String
+  nameAr             String
+  restaurantId       String
+  isActive           Boolean @default(true)
+  acceptingWebOrders Boolean @default(false)
 
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  categories   Category[]
   products     Product[]
   areas        Area[]
   drivers      Driver[]
-  customers    Customer[]
-  shifts       CashierShift[]
-  orders       Order[]
-  expenses     Expense[]
+  globalExtras GlobalExtra[]
+
+  @@index([restaurantId])
 }
 
-// ═══════════════════════════════════════════════
-// CATALOG — categories and extras per restaurant
-//           products per branch (own prices)
-// ═══════════════════════════════════════════════
 model Category {
-  id           String   @id @default(cuid())
-  restaurantId String
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id])
-  name         String
-  imageUrl     String?
-  sortOrder    Int      @default(0)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id       String  @id @default(cuid())
+  name     String
+  nameAr   String
+  branchId String
 
-  products     Product[]
+  branch   Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@index([branchId])
 }
 
 model Product {
-  id          String   @id @default(cuid())
-  branchId    String
-  branch      Branch   @relation(fields: [branchId], references: [id])
-  categoryId  String?
-  category    Category? @relation(fields: [categoryId], references: [id])
-  name        String
-  price       Float
-  imageUrl    String?
-  description String?
-  sortOrder   Int      @default(0)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  sizes       ProductSize[]
-}
-
-model ProductSize {
-  id        String  @id @default(cuid())
-  productId String
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  name      String
-  price     Float
-}
-
-model Extra {
-  id           String   @id @default(cuid())
-  restaurantId String
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id])
-  name         String
-  price        Float    @default(0)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-}
-
-// ═══════════════════════════════════════════════
-// DELIVERY
-// ═══════════════════════════════════════════════
-model Area {
   id          String  @id @default(cuid())
-  branchId    String
-  branch      Branch  @relation(fields: [branchId], references: [id])
   name        String
-  deliveryFee Float   @default(0)
-  minOrder    Float   @default(0)
+  nameAr      String
+  price       Float
+  branchId    String
+  categoryId  String
   isActive    Boolean @default(true)
-  createdAt   DateTime @default(now())
+  isAvailable Boolean @default(true)
 
-  orders      Order[]
+  branch   Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@index([branchId])
+  @@index([categoryId])
+}
+
+model Area {
+  id          String @id @default(cuid())
+  name        String
+  nameAr      String
+  branchId    String
+  deliveryFee Float  @default(0)
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@index([branchId])
 }
 
 model Driver {
-  id        String  @id @default(cuid())
-  branchId  String
-  branch    Branch  @relation(fields: [branchId], references: [id])
-  name      String
-  phone     String?
-  isActive  Boolean @default(true)
-  createdAt DateTime @default(now())
+  id       String  @id @default(cuid())
+  name     String
+  phone    String?
+  branchId String
+  isActive Boolean @default(true)
 
-  orders    Order[]
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@index([branchId])
 }
 
-// ═══════════════════════════════════════════════
-// CUSTOMERS
-// ═══════════════════════════════════════════════
-model Customer {
-  id        String  @id @default(cuid())
-  branchId  String
-  branch    Branch  @relation(fields: [branchId], references: [id])
-  name      String
-  phone     String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+model GlobalExtra {
+  id       String  @id @default(cuid())
+  name     String
+  nameAr   String
+  price    Float
+  branchId String
+  isActive Boolean @default(true)
 
-  addresses CustomerAddress[]
-  orders    Order[]
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  @@unique([branchId, phone])
-}
-
-model CustomerAddress {
-  id         String   @id @default(cuid())
-  customerId String
-  customer   Customer @relation(fields: [customerId], references: [id])
-  address    String
-  areaId     String
-  areaName   String
-  isDefault  Boolean  @default(false)
-  createdAt  DateTime @default(now())
-}
-
-// ═══════════════════════════════════════════════
-// USERS (POS login)
-// ═══════════════════════════════════════════════
-model User {
-  id           String   @id @default(cuid())
-  restaurantId String
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id])
-  branchId     String?
-  name         String
-  role         String   // 'admin' | 'cashier'
-  pinHash      String
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-}
-
-// ═══════════════════════════════════════════════
-// SHIFTS & ORDERS
-// ═══════════════════════════════════════════════
-model CashierShift {
-  id        String   @id @default(cuid())
-  branchId  String
-  branch    Branch   @relation(fields: [branchId], references: [id])
-  cashierId String?
-  shiftName String?
-  startedAt DateTime @default(now())
-  endedAt   DateTime?
-  endReason String?
-
-  orders    Order[]
-  expenses  Expense[]
-}
-
-model Order {
-  id            String   @id @default(cuid())
-  branchId      String
-  branch        Branch   @relation(fields: [branchId], references: [id])
-  shiftId       String?
-  shift         CashierShift? @relation(fields: [shiftId], references: [id])
-  customerId    String?
-  customer      Customer? @relation(fields: [customerId], references: [id])
-  driverId      String?
-  driver        Driver?   @relation(fields: [driverId], references: [id])
-  areaId        String?
-  area          Area?     @relation(fields: [areaId], references: [id])
-
-  offlineId     String?
-  orderNumber   String
-  source        String   @default("cashier") // cashier | web
-  orderType     String   @default("dine_in") // dine_in | pickup | delivery
-  status        String   @default("accepted")
-  paymentStatus String   @default("unpaid")
-
-  customerName  String?
-  customerPhone String?
-  address       String?
-  areaName      String?
-
-  items         String   @default("[]") // JSON
-  subtotal      Float    @default(0)
-  deliveryFee   Float    @default(0)
-  total         Float
-
-  notes         String?
-  isDeleted     Boolean  @default(false)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-}
-
-model Expense {
-  id        String   @id @default(cuid())
-  branchId  String
-  branch    Branch   @relation(fields: [branchId], references: [id])
-  shiftId   String?
-  shift     CashierShift? @relation(fields: [shiftId], references: [id])
-  name      String
-  amount    Float
-  category  String?
-  createdAt DateTime @default(now())
+  @@index([branchId])
 }

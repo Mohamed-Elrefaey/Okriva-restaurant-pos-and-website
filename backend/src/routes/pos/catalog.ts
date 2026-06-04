@@ -1,265 +1,199 @@
 import { Router } from 'express';
-import { prisma } from '../../index';
-import { requireAuth, AuthRequest } from '../../middleware/posAuth';
+import { PrismaClient } from '@prisma/client';
+import { requireAuth, AuthRequest } from '../../middleware/auth';
 
+const prisma = new PrismaClient();
 const router = Router();
 
-// ---- CATEGORIES ----
+router.use(requireAuth);
 
-router.get('/categories', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const categories = await prisma.category.findMany({
-      where: { restaurantId: req.restaurantId, isActive: true },
-      orderBy: { sortOrder: 'asc' },
-    });
-    res.json(categories);
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
-});
-
-router.post('/categories', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const category = await prisma.category.create({
-      data: {
-        restaurantId: req.restaurantId!,
-        name: req.body.name,
-        sortOrder: req.body.sortOrder ?? 0,
-      },
-    });
-    res.status(201).json(category);
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
-});
-
-router.put('/categories/:id', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const category = await prisma.category.update({
-      where: { id: req.params.id },
-      data: req.body,
-    });
-    res.json(category);
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
-});
-
-router.delete('/categories/:id', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    await prisma.category.delete({ where: { id: req.params.id } });
-    res.json({ success: true });
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
-});
-
-router.post('/categories/bulk', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const { items } = req.body;
-    if (!items?.length) return res.json({ count: 0 });
-
-    const bool = (v: any) => v == true || v == 1;
-    const results = await prisma.$transaction(
-      items.map((item: any) => {
-        const sid = item.restaurant_id || item.restaurantId;
-        return prisma.category.upsert({
-          where: { id: item.id },
-          create: {
-            id: item.id,
-            restaurantId: sid || req.restaurantId!,
-            name: item.name,
-            imageUrl: item.image_url || item.imageUrl || null,
-            sortOrder: item.order_index ?? item.sortOrder ?? 0,
-            isActive: bool(item.is_active ?? item.isActive ?? true),
-          },
-          update: {
-            name: item.name,
-            imageUrl: item.image_url || item.imageUrl || null,
-            sortOrder: item.order_index ?? item.sortOrder ?? 0,
-            isActive: bool(item.is_active ?? item.isActive ?? true),
-          },
-        });
-      })
-    );
-    res.json({ count: results.length });
-  } catch (e: any) { res.status(500).json({ error: e.message, details: e.meta }); }
-});
-
-// ---- PRODUCTS ----
-
-router.get('/products', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const { branchId, categoryId } = req.query;
-    const bId = (branchId as string) || req.branchId;
-    const where: any = { branchId: bId, isActive: true };
-    if (categoryId) where.categoryId = categoryId as string;
-    const products = await prisma.product.findMany({
-      where,
-      include: { sizes: true, category: true },
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    });
-    res.json(products);
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
-});
-
-router.post('/products', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const { name, price, categoryId, branchId, sizes, sortOrder } = req.body;
-    const product = await prisma.product.create({
-      data: {
-        name,
-        price: price ?? 0,
-        categoryId,
-        branchId: branchId || req.branchId!,
-        sortOrder: sortOrder ?? 0,
-        sizes: sizes ? { create: sizes.map((s: any) => ({ name: s.name, price: s.price })) } : undefined,
-      },
-      include: { sizes: true },
-    });
-    res.status(201).json(product);
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
-});
-
-router.put('/products/:id', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const { sizes, ...data } = req.body;
-    const product = await prisma.product.update({
-      where: { id: req.params.id },
-      data,
-      include: { sizes: true },
-    });
-    if (sizes) {
-      await prisma.productSize.deleteMany({ where: { productId: req.params.id } });
-      await prisma.productSize.createMany({
-        data: sizes.map((s: any) => ({ productId: req.params.id, name: s.name, price: s.price })),
-      });
-    }
-    res.json(await prisma.product.findUnique({
-      where: { id: req.params.id },
-      include: { sizes: true },
-    }));
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
-});
-
-router.delete('/products/:id', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    await prisma.product.delete({ where: { id: req.params.id } });
-    res.json({ success: true });
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
-});
-
-router.post('/products/bulk', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const { items } = req.body;
-    if (!items?.length) return res.json({ count: 0 });
-
-    // Get valid branch IDs for this restaurant
-    const branches = await prisma.branch.findMany({
-      where: { restaurantId: req.restaurantId, isActive: true },
+/**
+ * Resolve the active branch the JWT user is operating on.  Falls back to the
+ * first active branch so the POS can sync before the JWT carries a branchId.
+ */
+async function activeBranchId(req: AuthRequest): Promise<string | null> {
+  if (req.user?.branchId) {
+    const hit = await prisma.branch.findFirst({
+      where: { id: req.user.branchId, isActive: true },
       select: { id: true },
     });
-    const validBranchIds = new Set(branches.map(b => b.id));
-    const defaultBranchId = req.branchId || branches[0]?.id;
-    if (!defaultBranchId) {
-      return res.status(400).json({ error: 'No branch found' });
+    if (hit) return hit.id;
+  }
+  const any = await prisma.branch.findFirst({
+    where: { isActive: true },
+    select: { id: true },
+  });
+  return any?.id ?? null;
+}
+
+function pickString(v: unknown, fallback = ''): string {
+  return typeof v === 'string' ? v : fallback;
+}
+function pickNumber(v: unknown, fallback = 0): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+function pickBool(v: unknown, fallback = true): boolean {
+  if (typeof v === 'boolean') return v;
+  if (v === 0 || v === '0' || v === 'false') return false;
+  if (v === 1 || v === '1' || v === 'true')  return true;
+  return fallback;
+}
+
+// POST /api/pos/catalog/categories
+router.post('/categories', async (req: AuthRequest, res) => {
+  try {
+    const branchId = await activeBranchId(req);
+    if (!branchId) return res.status(400).json({ error: 'No active branch' });
+
+    const items = ((req.body ?? {}).items ?? []) as any[];
+    let upserted = 0;
+    for (const it of items) {
+      const id = pickString(it.id);
+      if (!id) continue;
+      const name   = pickString(it.name   ?? it.nameAr);
+      const nameAr = pickString(it.nameAr ?? it.name);
+      if (!name && !nameAr) continue;
+      await prisma.category.upsert({
+        where:  { id },
+        create: { id, name: name || nameAr, nameAr: nameAr || name, branchId },
+        update: { name: name || nameAr, nameAr: nameAr || name, branchId },
+      });
+      upserted++;
     }
-
-    const bool = (v: any) => v == true || v == 1;
-    const results = await prisma.$transaction(
-      items.map((item: any) => {
-        const catId = item.category_id || item.categoryId;
-        const rawBId = item.branch_id || item.branchId || defaultBranchId;
-        const bId = validBranchIds.has(rawBId) ? rawBId : defaultBranchId;
-        return prisma.product.upsert({
-          where: { id: item.id },
-          create: {
-            id: item.id,
-            branchId: bId,
-            categoryId: catId || null,
-            name: item.name || item.name_ar || 'منتج',
-            price: item.price ?? 0,
-            imageUrl: item.image_url || item.imageUrl || null,
-            description: item.description || null,
-            sortOrder: item.sort_order ?? item.sortOrder ?? 0,
-            isActive: bool(item.is_active ?? item.isActive ?? true),
-          },
-          update: {
-            name: item.name || item.name_ar || 'منتج',
-            price: item.price ?? 0,
-            imageUrl: item.image_url || item.imageUrl || null,
-            description: item.description || null,
-            sortOrder: item.sort_order ?? item.sortOrder ?? 0,
-            isActive: bool(item.is_active ?? item.isActive ?? true),
-          },
-        });
-      })
-    );
-    res.json({ count: results.length });
-  } catch (e: any) { res.status(500).json({ error: e.message, details: e.meta }); }
+    return res.json({ success: true, count: upserted });
+  } catch (err: any) {
+    console.error('POS sync categories:', err);
+    return res.status(500).json({ error: err.message });
+  }
 });
 
-// ---- EXTRAS ----
-
-router.get('/extras', requireAuth, async (req: AuthRequest, res) => {
+// POST /api/pos/catalog/products — skips orphan categoryIds rather than 500-ing
+router.post('/products', async (req: AuthRequest, res) => {
   try {
-    const extras = await prisma.extra.findMany({
-      where: { restaurantId: req.restaurantId, isActive: true },
-    });
-    res.json(extras);
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+    const branchId = await activeBranchId(req);
+    if (!branchId) return res.status(400).json({ error: 'No active branch' });
+
+    const items = ((req.body ?? {}).items ?? []) as any[];
+    let upserted = 0;
+    let skipped  = 0;
+    for (const it of items) {
+      const id = pickString(it.id);
+      if (!id) continue;
+
+      const categoryId = pickString(it.categoryId ?? it.category_id);
+      if (!categoryId) { skipped++; continue; }
+
+      // Ensure the category exists on the server (rebind it to this branch).
+      const cat = await prisma.category.findUnique({ where: { id: categoryId } });
+      if (!cat) { skipped++; continue; }
+
+      const name        = pickString(it.name   ?? it.nameAr);
+      const nameAr      = pickString(it.nameAr ?? it.name);
+      const price       = pickNumber(it.price);
+      const isActive    = pickBool(it.isActive    ?? it.is_active,    true);
+      const isAvailable = pickBool(it.isAvailable ?? it.is_available, true);
+
+      await prisma.product.upsert({
+        where:  { id },
+        create: { id, name: name || nameAr, nameAr: nameAr || name, price, branchId, categoryId, isActive, isAvailable },
+        update: { name: name || nameAr, nameAr: nameAr || name, price, branchId, categoryId, isActive, isAvailable },
+      });
+      upserted++;
+    }
+    return res.json({ success: true, count: upserted, skipped });
+  } catch (err: any) {
+    console.error('POS sync products:', err);
+    return res.status(500).json({ error: err.message });
+  }
 });
 
-router.post('/extras', requireAuth, async (req: AuthRequest, res) => {
+// POST /api/pos/catalog/areas
+router.post('/areas', async (req: AuthRequest, res) => {
   try {
-    const extra = await prisma.extra.create({
-      data: {
-        restaurantId: req.restaurantId!,
-        name: req.body.name,
-        price: req.body.price ?? 0,
-      },
-    });
-    res.status(201).json(extra);
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+    const branchId = await activeBranchId(req);
+    if (!branchId) return res.status(400).json({ error: 'No active branch' });
+
+    const items = ((req.body ?? {}).items ?? []) as any[];
+    let upserted = 0;
+    for (const it of items) {
+      const id = pickString(it.id);
+      if (!id) continue;
+      const name   = pickString(it.name   ?? it.nameAr);
+      const nameAr = pickString(it.nameAr ?? it.name);
+      if (!name && !nameAr) continue;
+      const deliveryFee = pickNumber(it.deliveryFee ?? it.delivery_fee);
+      await prisma.area.upsert({
+        where:  { id },
+        create: { id, name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
+        update: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
+      });
+      upserted++;
+    }
+    return res.json({ success: true, count: upserted });
+  } catch (err: any) {
+    console.error('POS sync areas:', err);
+    return res.status(500).json({ error: err.message });
+  }
 });
 
-router.put('/extras/:id', requireAuth, async (req: AuthRequest, res) => {
+// POST /api/pos/catalog/drivers
+router.post('/drivers', async (req: AuthRequest, res) => {
   try {
-    const extra = await prisma.extra.update({
-      where: { id: req.params.id },
-      data: req.body,
-    });
-    res.json(extra);
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+    const branchId = await activeBranchId(req);
+    if (!branchId) return res.status(400).json({ error: 'No active branch' });
+
+    const items = ((req.body ?? {}).items ?? []) as any[];
+    let upserted = 0;
+    for (const it of items) {
+      const id = pickString(it.id);
+      if (!id) continue;
+      const name  = pickString(it.name);
+      if (!name) continue;
+      const phone    = pickString(it.phone) || null;
+      const isActive = pickBool(it.isActive ?? it.is_active, true);
+      await prisma.driver.upsert({
+        where:  { id },
+        create: { id, name, phone, branchId, isActive },
+        update: { name, phone, branchId, isActive },
+      });
+      upserted++;
+    }
+    return res.json({ success: true, count: upserted });
+  } catch (err: any) {
+    console.error('POS sync drivers:', err);
+    return res.status(500).json({ error: err.message });
+  }
 });
 
-router.delete('/extras/:id', requireAuth, async (req: AuthRequest, res) => {
+// POST /api/pos/catalog/extras
+router.post('/extras', async (req: AuthRequest, res) => {
   try {
-    await prisma.extra.delete({ where: { id: req.params.id } });
-    res.json({ success: true });
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
-});
+    const branchId = await activeBranchId(req);
+    if (!branchId) return res.status(400).json({ error: 'No active branch' });
 
-router.post('/extras/bulk', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const { items, restaurantId } = req.body;
-    if (!items?.length) return res.json({ count: 0 });
-    const rid = restaurantId || req.restaurantId!;
-    const bool = (v: any) => v == true || v == 1;
-    const results = await prisma.$transaction(
-      items.map((item: any) => {
-        const sid = item.restaurant_id || item.restaurantId;
-        return prisma.extra.upsert({
-          where: { id: item.id },
-          create: {
-            id: item.id,
-            restaurantId: sid || rid,
-            name: item.name || item.name_ar || 'إضافي',
-            price: item.price ?? 0,
-            isActive: bool(item.is_active ?? item.isActive ?? true),
-          },
-          update: {
-            name: item.name || item.name_ar || 'إضافي',
-            price: item.price ?? 0,
-            isActive: bool(item.is_active ?? item.isActive ?? true),
-          },
-        });
-      })
-    );
-    res.json({ count: results.length });
-  } catch (e: any) { res.status(500).json({ error: e.message, details: e.meta }); }
+    const items = ((req.body ?? {}).items ?? []) as any[];
+    let upserted = 0;
+    for (const it of items) {
+      const id = pickString(it.id);
+      if (!id) continue;
+      const name   = pickString(it.name   ?? it.nameAr);
+      const nameAr = pickString(it.nameAr ?? it.name);
+      if (!name && !nameAr) continue;
+      const price    = pickNumber(it.price);
+      const isActive = pickBool(it.isActive ?? it.is_active, true);
+      await prisma.globalExtra.upsert({
+        where:  { id },
+        create: { id, name: name || nameAr, nameAr: nameAr || name, price, branchId, isActive },
+        update: { name: name || nameAr, nameAr: nameAr || name, price, branchId, isActive },
+      });
+      upserted++;
+    }
+    return res.json({ success: true, count: upserted });
+  } catch (err: any) {
+    console.error('POS sync extras:', err);
+    return res.status(500).json({ error: err.message });
+  }
 });
 
 export default router;

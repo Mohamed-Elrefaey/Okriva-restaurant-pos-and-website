@@ -1,0 +1,46 @@
+import { Router } from 'express';
+import { PrismaClient } from '@prisma/client';
+import { requireAuth, AuthRequest } from '../../middleware/auth';
+import { emitWebOrdersStatusChanged } from '../../socket';
+
+const prisma = new PrismaClient();
+const router = Router();
+
+router.use(requireAuth);
+
+/**
+ * POST /api/pos/branches/status
+ * Body: { acceptingWebOrders: boolean }
+ * Toggles the JWT-resolved branch (or the first active branch).
+ */
+router.post('/status', async (req: AuthRequest, res) => {
+  try {
+    const accepting = Boolean((req.body ?? {}).acceptingWebOrders);
+    let branchId = req.user?.branchId ?? '';
+
+    if (!branchId) {
+      const b = await prisma.branch.findFirst({
+        where:   { isActive: true },
+        select:  { id: true },
+        orderBy: { name: 'asc' },
+      });
+      branchId = b?.id ?? '';
+    }
+    if (!branchId) return res.status(400).json({ error: 'No active branch' });
+
+    const updated = await prisma.branch.update({
+      where: { id: branchId },
+      data:  { acceptingWebOrders: accepting },
+      select: { id: true, name: true, nameAr: true, acceptingWebOrders: true },
+    });
+
+    emitWebOrdersStatusChanged(updated.id, updated.acceptingWebOrders);
+    console.log(`📣 web orders for ${updated.name}: ${updated.acceptingWebOrders ? 'ON' : 'OFF'}`);
+    return res.json(updated);
+  } catch (err: any) {
+    console.error('POS toggle web-orders:', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+export default router;
