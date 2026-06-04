@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../providers/restaurants_provider.dart';
 import '../utils/customer_theme.dart';
 import '../widgets/restaurant_card.dart';
+import '../widgets/app_bottom_nav.dart';
 
 class RestaurantsListScreen extends StatefulWidget {
   const RestaurantsListScreen({super.key});
@@ -25,72 +27,147 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final themeProvider = context.watch<CustomerThemeProvider>();
-
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('المطاعم'),
-        centerTitle: false,
-        actions: [
-          IconButton(
-            icon: Icon(
-              themeProvider.isDark ? Icons.light_mode : Icons.dark_mode,
-            ),
-            onPressed: themeProvider.toggleTheme,
-            tooltip: 'تغيير المظهر',
-          ),
-        ],
-      ),
-      body: Consumer<RestaurantsProvider>(
-        builder: (context, provider, _) {
-          if (provider.isLoading) {
-            return _buildLoadingGrid();
-          }
-          if (provider.error != null) {
-            return _buildError(provider);
-          }
-          final restaurants = _showOnlyAccepting
-              ? provider.acceptingRestaurants
-              : provider.restaurants;
-
-          return Column(
-            children: [
-              _buildFilterBar(context, theme, provider),
-              Expanded(
-                child: restaurants.isEmpty
-                    ? _buildEmpty()
-                    : _buildGrid(restaurants),
+      backgroundColor: CustomerColors.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildHeader(),
+            Expanded(
+              child: Consumer<RestaurantsProvider>(
+                builder: (context, provider, _) {
+                  if (provider.isLoading) {
+                    return _buildLoadingGrid();
+                  }
+                  if (provider.error != null) {
+                    return _buildError(provider);
+                  }
+                  final restaurants = _showOnlyAccepting
+                      ? provider.acceptingRestaurants
+                      : provider.restaurants;
+                  if (restaurants.isEmpty) {
+                    return _buildEmpty();
+                  }
+                  return _buildGrid(restaurants);
+                },
               ),
-            ],
-          );
-        },
+            ),
+            _buildFilterBar(),
+            const AppBottomNav(currentIndex: 0),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildFilterBar(
-      BuildContext context, ThemeData theme, RestaurantsProvider provider) {
+  Widget _buildHeader() {
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        CustomerSpacing.gutter,
+        CustomerSpacing.gutter,
+        CustomerSpacing.gutter,
+        8,
+      ),
+      decoration: BoxDecoration(
+        color: CustomerColors.surfaceContainerLow,
+        border: Border(
+          bottom: BorderSide(
+            color: CustomerColors.outlineVariant.withAlpha(30),
+            width: 0.5,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: CustomerColors.primary.withAlpha(30),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.restaurant_menu_rounded,
+                  color: CustomerColors.primary,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                'QuickServe',
+                style: GoogleFonts.getFont(
+                  CustomerFonts.displayFont,
+                  fontSize: CustomerFonts.titleLg,
+                  fontWeight: FontWeight.w700,
+                  color: CustomerColors.onSurface,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'اطلب طعامك المفضل أونلاين',
+            style: GoogleFonts.getFont(
+              CustomerFonts.bodyFont,
+              fontSize: CustomerFonts.bodyMd,
+              fontWeight: FontWeight.w400,
+              color: CustomerColors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterBar() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      color: theme.scaffoldBackgroundColor,
+      decoration: BoxDecoration(
+        color: CustomerColors.surfaceContainerLow,
+        border: Border(
+          top: BorderSide(
+            color: CustomerColors.outlineVariant.withAlpha(20),
+            width: 0.5,
+          ),
+        ),
+      ),
       child: Row(
         children: [
-          Text(
-            '${provider.restaurants.length} مطعم',
-            style: TextStyle(color: Colors.grey[600], fontSize: 13),
+          Consumer<RestaurantsProvider>(
+            builder: (_, provider, __) => Text(
+              '${provider.restaurants.length} مطعم',
+              style: GoogleFonts.getFont(
+                CustomerFonts.bodyFont,
+                fontSize: CustomerFonts.bodySm,
+                fontWeight: FontWeight.w400,
+                color: CustomerColors.onSurfaceVariant.withAlpha(150),
+              ),
+            ),
           ),
           const Spacer(),
           FilterChip(
-            label: const Text('يستقبل طلبات فقط'),
+            label: Text(
+              'يستقبل طلبات فقط',
+              style: GoogleFonts.getFont(
+                CustomerFonts.bodyFont,
+                fontSize: CustomerFonts.labelSm,
+                fontWeight:
+                    _showOnlyAccepting ? FontWeight.w600 : FontWeight.w500,
+                color: _showOnlyAccepting
+                    ? CustomerColors.onPrimary
+                    : CustomerColors.onSurfaceVariant,
+              ),
+            ),
             selected: _showOnlyAccepting,
             onSelected: (v) => setState(() => _showOnlyAccepting = v),
-            selectedColor: theme.colorScheme.primary,
-            checkmarkColor: Colors.white,
-            labelStyle: TextStyle(
-              color: _showOnlyAccepting ? Colors.white : null,
-              fontSize: 12,
-            ),
+            selectedColor: CustomerColors.primary,
+            checkmarkColor: CustomerColors.onPrimary,
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
         ],
       ),
@@ -109,7 +186,7 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
           padding: const EdgeInsets.all(16),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: crossAxisCount,
-            childAspectRatio: 0.85,
+            childAspectRatio: 0.80,
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
           ),
@@ -127,36 +204,72 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
   }
 
   Widget _buildLoadingGrid() {
-    return GridView.builder(
-      padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        childAspectRatio: 0.85,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-      ),
-      itemCount: 6,
-      itemBuilder: (_, __) => Card(
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            Expanded(child: Container(color: Colors.grey[200])),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                children: [
-                  Container(
-                    height: 14,
-                    color: Colors.grey[200],
-                    margin: const EdgeInsets.only(bottom: 8),
-                  ),
-                  Container(height: 10, color: Colors.grey[200], width: 80),
-                ],
-              ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final crossAxisCount = constraints.maxWidth > 900
+            ? 4
+            : constraints.maxWidth > 600
+                ? 3
+                : 2;
+        return GridView.builder(
+          padding: const EdgeInsets.all(16),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            childAspectRatio: 0.80,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+          ),
+          itemCount: 6,
+          itemBuilder: (_, __) => Container(
+            decoration: BoxDecoration(
+              color: CustomerColors.surfaceContainer,
+              borderRadius:
+                  BorderRadius.circular(CustomerSpacing.radiusMd),
             ),
-          ],
-        ),
-      ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: CustomerColors.shimmerBase,
+                      borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(CustomerSpacing.radiusMd)),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        height: 12,
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: CustomerColors.shimmerBase,
+                          borderRadius:
+                              BorderRadius.circular(4),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        height: 10,
+                        width: 80,
+                        decoration: BoxDecoration(
+                          color: CustomerColors.shimmerBase,
+                          borderRadius:
+                              BorderRadius.circular(4),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -167,21 +280,28 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.wifi_off, size: 64, color: Colors.grey),
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: CustomerColors.error.withAlpha(20),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(Icons.wifi_off_rounded,
+                  size: 48, color: CustomerColors.error.withAlpha(180)),
+            ),
             const SizedBox(height: 16),
             Text(
               'حدث خطأ في تحميل المطاعم',
-              style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+              style: GoogleFonts.getFont(
+                CustomerFonts.bodyFont,
+                fontSize: CustomerFonts.titleSm,
+                fontWeight: FontWeight.w600,
+                color: CustomerColors.onSurface,
+              ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              provider.error ?? '',
-              style: TextStyle(fontSize: 12, color: Colors.grey[400]),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
             FilledButton.icon(
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(Icons.refresh_rounded),
               label: const Text('إعادة المحاولة'),
               onPressed: () => provider.loadRestaurants(),
             ),
@@ -193,23 +313,42 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
 
   Widget _buildEmpty() {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.restaurant_menu, size: 80, color: Colors.grey[300]),
-          const SizedBox(height: 16),
-          Text(
-            'لا توجد مطاعم متاحة',
-            style: TextStyle(fontSize: 18, color: Colors.grey[500]),
-          ),
-          if (_showOnlyAccepting) ...[
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () => setState(() => _showOnlyAccepting = false),
-              child: const Text('عرض جميع المطاعم'),
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: CustomerColors.outlineVariant.withAlpha(30),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.restaurant_menu_rounded,
+                size: 64,
+                color: CustomerColors.onSurfaceVariant.withAlpha(100),
+              ),
             ),
+            const SizedBox(height: 16),
+            Text(
+              'لا توجد مطاعم متاحة',
+              style: GoogleFonts.getFont(
+                CustomerFonts.bodyFont,
+                fontSize: CustomerFonts.titleSm,
+                fontWeight: FontWeight.w600,
+                color: CustomerColors.onSurface,
+              ),
+            ),
+            if (_showOnlyAccepting) ...[
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () => setState(() => _showOnlyAccepting = false),
+                child: const Text('عرض جميع المطاعم'),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

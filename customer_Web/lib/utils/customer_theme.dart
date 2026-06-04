@@ -1,221 +1,308 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:google_fonts/google_fonts.dart';
 
-class CustomerThemeProvider extends ChangeNotifier {
-  ThemeMode _themeMode = ThemeMode.system;
+class CustomerColors {
+  CustomerColors._();
 
-  ThemeMode get themeMode => _themeMode;
-  bool get isDark => _themeMode == ThemeMode.dark;
+  static const Color bg = Color(0xFF131313);
+  static const Color surfaceContainerLowest = Color(0xFF0E0E0E);
+  static const Color surfaceContainerLow = Color(0xFF1C1B1B);
+  static const Color surfaceContainer = Color(0xFF201F1F);
+  static const Color surfaceContainerHigh = Color(0xFF2A2A2A);
+  static const Color surfaceContainerHighest = Color(0xFF353534);
+  static const Color onSurface = Color(0xFFE5E2E1);
+  static const Color onSurfaceVariant = Color(0xFFE4BEBA);
 
-  CustomerThemeProvider() {
-    _loadTheme();
-  }
+  static const Color primary = Color(0xFFD32F2F);
+  static const Color onPrimary = Color(0xFFFFFFFF);
+  static const Color primaryContainer = Color(0xFFD32F2F);
+  static const Color onPrimaryContainer = Color(0xFFFFF2F0);
 
-  Future<void> _loadTheme() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString('theme_mode');
-    if (saved == 'dark') {
-      _themeMode = ThemeMode.dark;
-    } else if (saved == 'light') {
-      _themeMode = ThemeMode.light;
-    } else {
-      // Default to the dark brand look (matches the customer-site design).
-      _themeMode = ThemeMode.dark;
-    }
-    notifyListeners();
-  }
+  static const Color tertiary = Color(0xFFE9C349);
+  static const Color onTertiary = Color(0xFF1C1B1B);
+  static const Color tertiaryContainer = Color(0xFFE9C349);
+  static const Color onTertiaryContainer = Color(0xFF1C1B1B);
 
-  Future<void> setThemeMode(ThemeMode mode) async {
-    _themeMode = mode;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-        'theme_mode',
-        mode == ThemeMode.dark
-            ? 'dark'
-            : mode == ThemeMode.light
-                ? 'light'
-                : 'system');
-    notifyListeners();
-  }
+  static const Color secondary = Color(0xFF88D982);
+  static const Color onSecondary = Color(0xFF1C1B1B);
 
-  void toggleTheme() {
-    setThemeMode(
-        _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light);
-  }
+  static const Color error = Color(0xFFE53935);
+
+  static const Color outline = Color(0xFFAB8985);
+  static const Color outlineVariant = Color(0xFF5B403D);
+
+  static const Color shimmerBase = Color(0xFF2A2A2A);
+  static const Color shimmerHighlight = Color(0xFF353534);
+}
+
+class CustomerFonts {
+  CustomerFonts._();
+
+  static const double displayLg = 48;
+  static const double displayMd = 36;
+  static const double displaySm = 30;
+  static const double headlineLg = 32;
+  static const double headlineMd = 28;
+  static const double headlineSm = 24;
+  static const double titleLg = 22;
+  static const double titleMd = 20;
+  static const double titleSm = 18;
+  static const double bodyLg = 16;
+  static const double bodyMd = 14;
+  static const double bodySm = 12;
+  static const double labelLg = 14;
+  static const double labelMd = 12;
+  static const double labelSm = 11;
+
+  static String get bodyFont => 'Plus Jakarta Sans';
+  static String get displayFont => 'Be Vietnam Pro';
+}
+
+class CustomerSpacing {
+  CustomerSpacing._();
+
+  static const double marginDesktop = 64;
+  static const double marginMobile = 16;
+  static const double containerMax = 1280;
+  static const double gutter = 24;
+
+  static const double radiusSm = 6;
+  static const double radiusMd = 10;
+  static const double radiusLg = 18;
+  static const double radiusXl = 24;
+}
+
+TextStyle _beVietnamPro(double size, FontWeight weight, Color color,
+    {double? height}) {
+  return GoogleFonts.getFont(
+    CustomerFonts.displayFont,
+    fontSize: size,
+    fontWeight: weight,
+    color: color,
+    height: height,
+  );
+}
+
+TextStyle _plusJakartaSans(double size, FontWeight weight, Color color,
+    {double? height}) {
+  return GoogleFonts.getFont(
+    CustomerFonts.bodyFont,
+    fontSize: size,
+    fontWeight: weight,
+    color: color,
+    height: height,
+  );
 }
 
 class CustomerTheme {
-  // ── Brand palette (dark restaurant site) ──────────────────────────────────
-  static const Color accentRed = Color(0xFFE63946);     // primary accent
-  static const Color accentRedDark = Color(0xFFD62836);  // pressed / darker
-  static const Color bgDark = Color(0xFF111111);          // scaffold background
-  static const Color surfaceDark = Color(0xFF1A1A1A);     // cards / app bar
-  static const Color surfaceInput = Color(0xFF2A2A2A);    // text fields
-  static const Color borderDark = Color(0xFF2A2A2A);
-
-  // Backwards-compat aliases (other widgets may still reference these names).
-  static const Color primaryGreen = accentRed;
-  static const Color primaryGreenDark = accentRed;
-  static const Color accentAmber = accentRed;
-
-  static ThemeData getLightTheme() {
-    final cs = ColorScheme.fromSeed(
-      seedColor: accentRed,
-      brightness: Brightness.light,
-      primary: accentRed,
-    );
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: cs,
-      scaffoldBackgroundColor: const Color(0xFFF5F5F5),
-      cardTheme: CardThemeData(
-        elevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        color: Colors.white,
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: accentRed,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade300),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade300),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: accentRed, width: 2),
-        ),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: accentRed,
-          foregroundColor: Colors.white,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          elevation: 0,
-        ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: accentRed,
-          foregroundColor: Colors.white,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-        ),
-      ),
-      chipTheme: ChipThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        selectedColor: accentRed,
-        labelStyle: const TextStyle(fontSize: 13),
-      ),
-    );
-  }
-
   static ThemeData getDarkTheme() {
-    final cs = ColorScheme.fromSeed(
-      seedColor: accentRed,
-      brightness: Brightness.dark,
-      primary: accentRed,
-      secondary: accentRed,
-      surface: surfaceDark,
+    final colorScheme = ColorScheme.dark(
+      primary: CustomerColors.primary,
+      onPrimary: CustomerColors.onPrimary,
+      primaryContainer: CustomerColors.primaryContainer,
+      onPrimaryContainer: CustomerColors.onPrimaryContainer,
+      secondary: CustomerColors.secondary,
+      onSecondary: CustomerColors.onSecondary,
+      tertiary: CustomerColors.tertiary,
+      onTertiary: CustomerColors.onTertiary,
+      tertiaryContainer: CustomerColors.tertiaryContainer,
+      onTertiaryContainer: CustomerColors.onTertiaryContainer,
+      error: CustomerColors.error,
+      surface: CustomerColors.surfaceContainerLow,
+      onSurface: CustomerColors.onSurface,
+      onSurfaceVariant: CustomerColors.onSurfaceVariant,
+      outline: CustomerColors.outline,
+      outlineVariant: CustomerColors.outlineVariant,
     );
+
     return ThemeData(
       useMaterial3: true,
-      colorScheme: cs,
-      scaffoldBackgroundColor: bgDark,
-      cardTheme: CardThemeData(
-        elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        color: surfaceDark,
+      brightness: Brightness.dark,
+      colorScheme: colorScheme,
+      scaffoldBackgroundColor: CustomerColors.bg,
+      fontFamily: CustomerFonts.bodyFont,
+      textTheme: TextTheme(
+        displayLarge: _beVietnamPro(
+            CustomerFonts.displayLg, FontWeight.w700, CustomerColors.onSurface),
+        displayMedium: _beVietnamPro(
+            CustomerFonts.displayMd, FontWeight.w700, CustomerColors.onSurface),
+        displaySmall: _beVietnamPro(
+            CustomerFonts.displaySm, FontWeight.w600, CustomerColors.onSurface),
+        headlineLarge: _beVietnamPro(CustomerFonts.headlineLg, FontWeight.w700,
+            CustomerColors.onSurface),
+        headlineMedium: _beVietnamPro(CustomerFonts.headlineMd, FontWeight.w600,
+            CustomerColors.onSurface),
+        headlineSmall: _beVietnamPro(CustomerFonts.headlineSm, FontWeight.w600,
+            CustomerColors.onSurface),
+        titleLarge: _plusJakartaSans(
+            CustomerFonts.titleLg, FontWeight.w700, CustomerColors.onSurface),
+        titleMedium: _plusJakartaSans(
+            CustomerFonts.titleMd, FontWeight.w600, CustomerColors.onSurface),
+        titleSmall: _plusJakartaSans(
+            CustomerFonts.titleSm, FontWeight.w600, CustomerColors.onSurface),
+        bodyLarge: _plusJakartaSans(
+            CustomerFonts.bodyLg, FontWeight.w400, CustomerColors.onSurface),
+        bodyMedium: _plusJakartaSans(
+            CustomerFonts.bodyMd, FontWeight.w400, CustomerColors.onSurface),
+        bodySmall: _plusJakartaSans(
+            CustomerFonts.bodySm, FontWeight.w400, CustomerColors.onSurfaceVariant),
+        labelLarge: _plusJakartaSans(
+            CustomerFonts.labelLg, FontWeight.w600, CustomerColors.onSurface),
+        labelMedium: _plusJakartaSans(
+            CustomerFonts.labelMd, FontWeight.w500, CustomerColors.onSurfaceVariant),
+        labelSmall: _plusJakartaSans(
+            CustomerFonts.labelSm, FontWeight.w500, CustomerColors.onSurfaceVariant),
       ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: surfaceDark,
-        foregroundColor: Colors.white,
+      appBarTheme: AppBarTheme(
+        backgroundColor: CustomerColors.surfaceContainerLow,
+        foregroundColor: CustomerColors.onSurface,
         elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: true,
+        titleTextStyle: _plusJakartaSans(
+            CustomerFonts.titleMd, FontWeight.w700, CustomerColors.onSurface),
       ),
-      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: surfaceDark,
-        selectedItemColor: accentRed,
-        unselectedItemColor: Colors.grey,
+      bottomNavigationBarTheme: BottomNavigationBarThemeData(
+        backgroundColor: CustomerColors.surfaceContainerLow,
+        selectedItemColor: CustomerColors.primary,
+        unselectedItemColor: CustomerColors.onSurfaceVariant.withAlpha(120),
         type: BottomNavigationBarType.fixed,
         elevation: 0,
+        selectedLabelStyle: _plusJakartaSans(
+            CustomerFonts.labelSm, FontWeight.w600, CustomerColors.primary),
+        unselectedLabelStyle: _plusJakartaSans(
+            CustomerFonts.labelSm, FontWeight.w500, CustomerColors.onSurfaceVariant),
       ),
-      dividerTheme: const DividerThemeData(color: borderDark, thickness: 1),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd)),
+        color: CustomerColors.surfaceContainer,
+        surfaceTintColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: surfaceInput,
-        hintStyle: const TextStyle(color: Colors.grey),
+        fillColor: CustomerColors.surfaceContainerHigh,
+        hintStyle: _plusJakartaSans(
+            CustomerFonts.bodyMd, FontWeight.w400, CustomerColors.onSurfaceVariant.withAlpha(140)),
+        labelStyle: _plusJakartaSans(
+            CustomerFonts.bodyMd, FontWeight.w400, CustomerColors.onSurfaceVariant),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide: BorderSide(color: CustomerColors.outline.withAlpha(80)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide: BorderSide(color: CustomerColors.outline.withAlpha(80)),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: accentRed, width: 1.5),
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide:
+              BorderSide(color: CustomerColors.primary, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide: BorderSide(color: CustomerColors.error),
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: accentRed,
-          foregroundColor: Colors.white,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          backgroundColor: CustomerColors.primary,
+          foregroundColor: CustomerColors.onPrimary,
           elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm)),
+          textStyle: _plusJakartaSans(
+              CustomerFonts.labelLg, FontWeight.w600, CustomerColors.onPrimary),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: accentRed,
-          foregroundColor: Colors.white,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          backgroundColor: CustomerColors.primary,
+          foregroundColor: CustomerColors.onPrimary,
+          elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm)),
+          textStyle: _plusJakartaSans(
+              CustomerFonts.labelLg, FontWeight.w600, CustomerColors.onPrimary),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: accentRed,
-          side: const BorderSide(color: accentRed),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          foregroundColor: CustomerColors.primary,
+          side: BorderSide(color: CustomerColors.primary),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm)),
+          textStyle: _plusJakartaSans(
+              CustomerFonts.labelLg, FontWeight.w600, CustomerColors.primary),
         ),
       ),
-      floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        backgroundColor: accentRed,
-        foregroundColor: Colors.white,
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: CustomerColors.primary,
+        foregroundColor: CustomerColors.onPrimary,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd)),
+      ),
+      dividerTheme: DividerThemeData(
+        color: CustomerColors.outlineVariant.withAlpha(80),
+        thickness: 1,
+        space: 1,
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: surfaceInput,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        selectedColor: accentRed,
-        labelStyle: const TextStyle(fontSize: 13),
+        backgroundColor: CustomerColors.surfaceContainerHigh,
+        selectedColor: CustomerColors.primary,
+        labelStyle: _plusJakartaSans(
+            CustomerFonts.labelSm, FontWeight.w500, CustomerColors.onSurface),
+        secondaryLabelStyle: _plusJakartaSans(
+            CustomerFonts.labelSm, FontWeight.w500, CustomerColors.onPrimary),
         side: BorderSide.none,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CustomerSpacing.radiusXl)),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       ),
-      snackBarTheme: const SnackBarThemeData(
-        backgroundColor: accentRed,
-        contentTextStyle: TextStyle(color: Colors.white),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: CustomerColors.surfaceContainerHigh,
+        contentTextStyle: _plusJakartaSans(
+            CustomerFonts.bodyMd, FontWeight.w500, CustomerColors.onSurface),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm)),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: CustomerColors.surfaceContainer,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+              top: Radius.circular(CustomerSpacing.radiusLg)),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: CustomerColors.surfaceContainer,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd)),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: CustomerColors.surfaceContainerHigh,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd)),
+      ),
+      dropdownMenuTheme: DropdownMenuThemeData(
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: CustomerColors.surfaceContainerHigh,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+            borderSide: BorderSide(color: CustomerColors.outline.withAlpha(80)),
+          ),
+        ),
       ),
     );
   }

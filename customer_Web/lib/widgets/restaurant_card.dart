@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../services/customer_api_service.dart';
+import '../utils/customer_theme.dart';
 
 class RestaurantCard extends StatelessWidget {
   final RestaurantSummary restaurant;
@@ -14,76 +16,104 @@ class RestaurantCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final isAccepting = restaurant.acceptingWebOrders;
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        decoration: BoxDecoration(
+          color: CustomerColors.surfaceContainer,
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
+          border: Border.all(
+            color: isAccepting
+                ? CustomerColors.outlineVariant.withAlpha(60)
+                : CustomerColors.outlineVariant.withAlpha(30),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Logo / hero image
             Container(
               height: 120,
-              color: isAccepting
-                  ? theme.colorScheme.primary.withAlpha(20)
-                  : Colors.grey.withAlpha(30),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: isAccepting
+                      ? [
+                          CustomerColors.primary.withAlpha(30),
+                          CustomerColors.surfaceContainerLowest,
+                        ]
+                      : [
+                          CustomerColors.outlineVariant.withAlpha(30),
+                          CustomerColors.surfaceContainerLowest,
+                        ],
+                ),
+              ),
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  _buildLogoWidget(theme, isAccepting),
+                  _buildLogo(),
                   Positioned(
-                    top: 8,
-                    left: 8,
-                    child: _buildStatusBadge(context, isAccepting),
+                    top: 10,
+                    left: 10,
+                    child: _buildStatusBadge(isAccepting),
                   ),
+                  if (isAccepting)
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: CustomerColors.primary.withAlpha(30),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Icon(
+                          Icons.arrow_back_rounded,
+                          size: 14,
+                          color: CustomerColors.primary,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
-            // Info section
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     restaurant.displayName,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+                    style: GoogleFonts.getFont(
+                      CustomerFonts.displayFont,
+                      fontSize: CustomerFonts.titleSm,
+                      fontWeight: FontWeight.w700,
+                      color: CustomerColors.onSurface,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  if (restaurant.name != restaurant.displayName) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      restaurant.name,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: Colors.grey[600],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 4),
                   Row(
                     children: [
                       Icon(Icons.store_outlined,
-                          size: 14, color: Colors.grey[500]),
+                          size: 12,
+                          color:
+                              CustomerColors.onSurfaceVariant.withAlpha(150)),
                       const SizedBox(width: 4),
                       Text(
                         '${restaurant.branchCount} ${restaurant.branchCount == 1 ? 'فرع' : 'فروع'}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: Colors.grey[600],
+                        style: GoogleFonts.getFont(
+                          CustomerFonts.bodyFont,
+                          fontSize: CustomerFonts.bodySm,
+                          fontWeight: FontWeight.w400,
+                          color: CustomerColors.onSurfaceVariant.withAlpha(150),
                         ),
                       ),
-                      const Spacer(),
-                      if (isAccepting)
-                        Icon(Icons.arrow_forward_ios,
-                            size: 12,
-                            color: theme.colorScheme.primary),
                     ],
                   ),
                 ],
@@ -95,18 +125,16 @@ class RestaurantCard extends StatelessWidget {
     );
   }
 
-  Widget _buildLogoWidget(ThemeData theme, bool isAccepting) {
+  Widget _buildLogo() {
     final logoUrl = restaurant.logoUrl;
     if (logoUrl != null) {
       if (logoUrl.startsWith('http://') || logoUrl.startsWith('https://')) {
         return Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(16),
           child: Image.network(
             logoUrl,
             fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => _defaultIcon(theme, isAccepting),
-            loadingBuilder: (_, child, progress) =>
-                progress == null ? child : const Center(child: CircularProgressIndicator()),
+            errorBuilder: (_, __, ___) => _defaultIcon(),
           ),
         );
       }
@@ -114,47 +142,56 @@ class RestaurantCard extends StatelessWidget {
         try {
           final bytes = base64Decode(logoUrl.split(',').last);
           return Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(16),
             child: Image.memory(bytes, fit: BoxFit.contain),
           );
         } catch (_) {}
       }
     }
-    return _defaultIcon(theme, isAccepting);
+    return _defaultIcon();
   }
 
-  Widget _defaultIcon(ThemeData theme, bool isAccepting) {
+  Widget _defaultIcon() {
     return Icon(
-      Icons.restaurant,
+      Icons.restaurant_rounded,
       size: 48,
-      color: isAccepting
-          ? theme.colorScheme.primary.withAlpha(100)
-          : Colors.grey.withAlpha(80),
+      color: CustomerColors.primary.withAlpha(80),
     );
   }
 
-  Widget _buildStatusBadge(BuildContext context, bool isAccepting) {
+  Widget _buildStatusBadge(bool isAccepting) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: isAccepting ? Colors.green : Colors.red,
+        color: isAccepting
+            ? CustomerColors.secondary.withAlpha(30)
+            : CustomerColors.error.withAlpha(30),
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isAccepting
+              ? CustomerColors.secondary.withAlpha(80)
+              : CustomerColors.error.withAlpha(80),
+          width: 0.5,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            isAccepting ? Icons.check_circle : Icons.cancel,
+            isAccepting ? Icons.check_circle_rounded : Icons.cancel_rounded,
             size: 10,
-            color: Colors.white,
+            color:
+                isAccepting ? CustomerColors.secondary : CustomerColors.error,
           ),
           const SizedBox(width: 4),
           Text(
             isAccepting ? 'يستقبل طلبات' : 'متوقف',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
+            style: GoogleFonts.getFont(
+              CustomerFonts.bodyFont,
+              fontSize: 9,
+              fontWeight: FontWeight.w600,
+              color:
+                  isAccepting ? CustomerColors.secondary : CustomerColors.error,
             ),
           ),
         ],

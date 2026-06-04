@@ -1,15 +1,12 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import 'package:quickserve_shared/models/display_product.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
-import 'package:quickserve_shared/widgets/cart/cart_item_row.dart';
 import '../providers/checkout_provider.dart';
-import '../providers/restaurant_menu_provider.dart';
 import '../services/customer_api_service.dart';
+import '../utils/customer_theme.dart';
 
-// Egyptian mobile numbers: 01 followed by 9 digits (carriers 0,1,2,5)
 final _egyptPhoneRegex = RegExp(r'^01[0125][0-9]{8}$');
 
 class CheckoutScreen extends StatefulWidget {
@@ -35,7 +32,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final cart = context.read<CartProvider>();
       _nameController.text = cart.customerName;
       _phoneController.text = cart.customerPhone;
-
       final checkout = context.read<CheckoutProvider>();
       checkout.loadAvailableAreas(widget.restaurantSlug);
       checkout.loadAcceptingBranches(widget.restaurantSlug);
@@ -51,13 +47,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     super.dispose();
   }
 
-  // ── Order submission ────────────────────────────────────────────────────────
-
   Future<void> _placeOrder() async {
     if (!_formKey.currentState!.validate()) return;
-
     final checkout = context.read<CheckoutProvider>();
-
     if (checkout.isDelivery && checkout.selectedArea == null) {
       _showSnack('يرجى اختيار منطقة التوصيل');
       return;
@@ -70,14 +62,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _showSnack('يرجى إدخال العنوان المفصل');
       return;
     }
-
     final availability = await checkout.validateCart();
     if (!mounted) return;
     if (availability == null) {
       _showSnack(checkout.error ?? 'تعذر التحقق من الطلب');
       return;
     }
-
     if (!availability.available) {
       if (availability.unavailableProducts.isNotEmpty) {
         await _showUnavailableDialog(availability, checkout);
@@ -86,30 +76,29 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _showSnack(availability.message ?? 'بعض المنتجات غير متوفرة');
       return;
     }
-
     final order = await checkout.placeOrder(
       restaurantSlug: widget.restaurantSlug,
       customerName: _nameController.text.trim(),
       customerPhone: _phoneController.text.trim(),
-      deliveryAddress: checkout.isDelivery ? _addressController.text.trim() : null,
+      deliveryAddress:
+          checkout.isDelivery ? _addressController.text.trim() : null,
       notes: _notesController.text.trim(),
     );
-
     if (!mounted) return;
-
     if (order != null) {
       context.read<CartProvider>().clearCart();
       context.go('/order/${order.id}?slug=${widget.restaurantSlug}');
     } else {
-      final err = checkout.error ?? 'حدث خطأ في تقديم الطلب';
-      debugPrint('❌ Order failed: $err');
-      _showSnack(err);
+      _showSnack(checkout.error ?? 'حدث خطأ في تقديم الطلب');
     }
   }
 
   void _showSnack(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
     );
   }
 
@@ -118,13 +107,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final names =
         availability.unavailableProducts.map((p) => p['name'] ?? '').toList();
     final isDelivery = checkout.isDelivery;
-
     final action = await showDialog<String>(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('منتجات غير متوفرة'),
+          backgroundColor: CustomerColors.surfaceContainer,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
+          ),
+          title: Text(
+            'منتجات غير متوفرة',
+            style: GoogleFonts.getFont(
+              CustomerFonts.displayFont,
+              fontSize: CustomerFonts.titleMd,
+              fontWeight: FontWeight.w700,
+              color: CustomerColors.onSurface,
+            ),
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -133,16 +134,30 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 isDelivery
                     ? 'المنتجات التالية غير متوفرة في منطقة التوصيل المختارة:'
                     : 'المنتجات التالية غير متوفرة في الفرع المختار:',
+                style: GoogleFonts.getFont(
+                  CustomerFonts.bodyFont,
+                  fontSize: CustomerFonts.bodyMd,
+                  color: CustomerColors.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 8),
               ...names.map((n) => Padding(
                     padding: const EdgeInsets.only(right: 8, bottom: 4),
                     child: Row(
                       children: [
-                        const Icon(Icons.remove_circle,
-                            size: 14, color: Colors.red),
+                        Icon(Icons.remove_circle_rounded,
+                            size: 14, color: CustomerColors.error),
                         const SizedBox(width: 6),
-                        Expanded(child: Text(n)),
+                        Expanded(
+                          child: Text(
+                            n,
+                            style: GoogleFonts.getFont(
+                              CustomerFonts.bodyFont,
+                              fontSize: CustomerFonts.bodyMd,
+                              color: CustomerColors.onSurface,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   )),
@@ -151,22 +166,47 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'cancel'),
-              child: const Text('إلغاء'),
+              child: Text(
+                'إلغاء',
+                style: GoogleFonts.getFont(
+                  CustomerFonts.bodyFont,
+                  fontSize: CustomerFonts.bodyMd,
+                  fontWeight: FontWeight.w600,
+                  color: CustomerColors.onSurfaceVariant,
+                ),
+              ),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'change'),
-              child: Text(isDelivery ? 'تغيير المنطقة' : 'تغيير الفرع'),
+              child: Text(
+                isDelivery ? 'تغيير المنطقة' : 'تغيير الفرع',
+                style: GoogleFonts.getFont(
+                  CustomerFonts.bodyFont,
+                  fontSize: CustomerFonts.bodyMd,
+                  fontWeight: FontWeight.w600,
+                  color: CustomerColors.primary,
+                ),
+              ),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, 'remove'),
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
-              child: const Text('إزالة المنتجات'),
+              style: FilledButton.styleFrom(
+                backgroundColor: CustomerColors.primary,
+              ),
+              child: Text(
+                'إزالة المنتجات',
+                style: GoogleFonts.getFont(
+                  CustomerFonts.bodyFont,
+                  fontSize: CustomerFonts.bodyMd,
+                  fontWeight: FontWeight.w600,
+                  color: CustomerColors.onPrimary,
+                ),
+              ),
             ),
           ],
         ),
       ),
     );
-
     if (!mounted) return;
     if (action == 'remove') {
       final cart = context.read<CartProvider>();
@@ -186,57 +226,90 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
-  // ── Build ───────────────────────────────────────────────────────────────────
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Scaffold(
+      backgroundColor: CustomerColors.bg,
       appBar: AppBar(
-        title: const Text('إتمام الطلب'),
+        backgroundColor: CustomerColors.surfaceContainerLow,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          icon: Icon(
+            Icons.arrow_back_rounded,
+            color: CustomerColors.onSurface,
+          ),
           onPressed: () => context.go('/restaurant/${widget.restaurantSlug}'),
         ),
+        title: Text(
+          'إتمام الطلب',
+          style: GoogleFonts.getFont(
+            CustomerFonts.displayFont,
+            fontSize: CustomerFonts.titleMd,
+            fontWeight: FontWeight.w700,
+            color: CustomerColors.onSurface,
+          ),
+        ),
+        centerTitle: true,
       ),
       body: Consumer2<CartProvider, CheckoutProvider>(
         builder: (context, cart, checkout, _) {
           if (cart.isEmpty) {
             return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.shopping_cart_outlined,
-                      size: 64, color: Colors.grey[300]),
-                  const SizedBox(height: 16),
-                  Text('السلة فارغة',
-                      style:
-                          TextStyle(color: Colors.grey[500], fontSize: 18)),
-                  const SizedBox(height: 16),
-                  OutlinedButton(
-                    onPressed: () =>
-                        context.go('/restaurant/${widget.restaurantSlug}'),
-                    child: const Text('تصفح القائمة'),
-                  ),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: CustomerColors.outlineVariant.withAlpha(30),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.shopping_cart_outlined,
+                        size: 64,
+                        color:
+                            CustomerColors.onSurfaceVariant.withAlpha(100),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'السلة فارغة',
+                      style: GoogleFonts.getFont(
+                        CustomerFonts.bodyFont,
+                        fontSize: CustomerFonts.titleSm,
+                        fontWeight: FontWeight.w600,
+                        color: CustomerColors.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    OutlinedButton(
+                      onPressed: () =>
+                          context.go('/restaurant/${widget.restaurantSlug}'),
+                      child: const Text('تصفح القائمة'),
+                    ),
+                  ],
+                ),
               ),
             );
           }
-
-          return LayoutBuilder(builder: (context, constraints) {
-            if (constraints.maxWidth > 800) {
-              return _buildWideLayout(context, theme, cart, checkout);
-            }
-            return _buildNarrowLayout(context, theme, cart, checkout);
-          });
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth > 800) {
+                return _buildWideLayout(context, cart, checkout);
+              }
+              return _buildNarrowLayout(context, cart, checkout);
+            },
+          );
         },
       ),
     );
   }
 
-  Widget _buildWideLayout(BuildContext context, ThemeData theme,
-      CartProvider cart, CheckoutProvider checkout) {
+  Widget _buildWideLayout(
+      BuildContext context, CartProvider cart, CheckoutProvider checkout) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -244,101 +317,138 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           flex: 5,
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: _buildForm(context, theme, checkout),
+            child: _buildCartSummary(context, cart, checkout),
           ),
         ),
-        const VerticalDivider(width: 1),
+        Container(
+          width: 1,
+          color: CustomerColors.outlineVariant.withAlpha(40),
+        ),
         Expanded(
-          flex: 3,
+          flex: 5,
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: _buildCartSummary(context, theme, cart, checkout),
+            child: _buildForm(context, checkout),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildNarrowLayout(BuildContext context, ThemeData theme,
-      CartProvider cart, CheckoutProvider checkout) {
+  Widget _buildNarrowLayout(
+      BuildContext context, CartProvider cart, CheckoutProvider checkout) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          _buildCartSummary(context, theme, cart, checkout),
+          _buildForm(context, checkout),
           const SizedBox(height: 16),
-          _buildForm(context, theme, checkout),
+          _buildCartSummary(context, cart, checkout),
         ],
       ),
     );
   }
 
-  // ── Cart summary ────────────────────────────────────────────────────────────
-
-  Widget _buildCartSummary(BuildContext context, ThemeData theme,
-      CartProvider cart, CheckoutProvider checkout) {
-    final menuProvider = context.read<RestaurantMenuProvider>();
-    final productMap = <String, DisplayProduct>{
-      for (final p in menuProvider.products) p.id: p,
-    };
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('ملخص الطلب',
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            ...cart.items.asMap().entries.map((entry) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: CartItemRow(
-                    item: entry.value,
-                    index: entry.key,
-                    displayProduct: productMap[entry.value.productId],
+  Widget _buildCartSummary(
+      BuildContext context, CartProvider cart, CheckoutProvider checkout) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionHeader('أصناف الطلب', Icons.receipt_long_rounded),
+        const SizedBox(height: 12),
+        ...List.generate(cart.items.length, (index) {
+          final item = cart.items[index];
+          return _CheckoutCartItem(
+            index: index,
+            item: item,
+          );
+        }),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: CustomerColors.surfaceContainer,
+            borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
+            border: Border.all(
+              color: CustomerColors.outline.withAlpha(30),
+            ),
+          ),
+          child: Column(
+            children: [
+              _priceLine('الإجمالي الفرعي', cart.subtotal),
+              if (checkout.isDelivery && checkout.selectedArea != null)
+                _priceLine(
+                    'رسوم التوصيل', checkout.selectedArea!.deliveryFee),
+              if (!checkout.isDelivery)
+                _priceLine('رسوم التوصيل', 0, note: 'مجاناً'),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Divider(
+                  color: CustomerColors.outlineVariant.withAlpha(60),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'الإجمالي',
+                    style: GoogleFonts.getFont(
+                      CustomerFonts.bodyFont,
+                      fontSize: CustomerFonts.titleSm,
+                      fontWeight: FontWeight.w700,
+                      color: CustomerColors.onSurface,
+                    ),
                   ),
-                )),
-            const Divider(),
-            _buildPriceLine('الإجمالي الفرعي', cart.subtotal, theme),
-            if (checkout.isDelivery && checkout.selectedArea != null)
-              _buildPriceLine(
-                  'رسوم التوصيل', checkout.selectedArea!.deliveryFee, theme),
-            if (!checkout.isDelivery)
-              _buildPriceLine('رسوم التوصيل', 0, theme, note: 'مجاناً'),
-            const Divider(),
-            _buildPriceLine('الإجمالي', cart.total, theme, bold: true),
-          ],
+                  Text(
+                    '${cart.total.toStringAsFixed(0)} ج.م',
+                    style: GoogleFonts.getFont(
+                      CustomerFonts.displayFont,
+                      fontSize: CustomerFonts.titleMd,
+                      fontWeight: FontWeight.w700,
+                      color: CustomerColors.tertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
-  Widget _buildPriceLine(String label, double amount, ThemeData theme,
-      {bool bold = false, String? note}) {
+  Widget _priceLine(String label, double amount, {String? note}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          Text(label,
-              style: TextStyle(
-                  fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-                  fontSize: bold ? 15 : 13)),
+          Text(
+            label,
+            style: GoogleFonts.getFont(
+              CustomerFonts.bodyFont,
+              fontSize: CustomerFonts.bodyMd,
+              color: CustomerColors.onSurfaceVariant,
+            ),
+          ),
           const Spacer(),
           if (note != null)
-            Text(note,
-                style: TextStyle(
-                    color: Colors.green[600],
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500))
+            Text(
+              note,
+              style: GoogleFonts.getFont(
+                CustomerFonts.bodyFont,
+                fontSize: CustomerFonts.bodySm,
+                fontWeight: FontWeight.w600,
+                color: CustomerColors.secondary,
+              ),
+            )
           else
             Text(
               '${amount.toStringAsFixed(0)} ج.م',
-              style: TextStyle(
-                fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-                fontSize: bold ? 15 : 13,
-                color: bold ? theme.colorScheme.primary : null,
+              style: GoogleFonts.getFont(
+                CustomerFonts.bodyFont,
+                fontSize: CustomerFonts.bodyMd,
+                fontWeight: FontWeight.w600,
+                color: CustomerColors.onSurface,
               ),
             ),
         ],
@@ -346,69 +456,91 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  // ── Form ────────────────────────────────────────────────────────────────────
+  Widget _sectionHeader(String title, IconData icon) {
+    return Row(
+      children: [
+        Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: CustomerColors.primary.withAlpha(25),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, size: 16, color: CustomerColors.primary),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          title,
+          style: GoogleFonts.getFont(
+            CustomerFonts.displayFont,
+            fontSize: CustomerFonts.titleSm,
+            fontWeight: FontWeight.w700,
+            color: CustomerColors.onSurface,
+          ),
+        ),
+      ],
+    );
+  }
 
-  Widget _buildForm(
-      BuildContext context, ThemeData theme, CheckoutProvider checkout) {
+  Widget _buildForm(BuildContext context, CheckoutProvider checkout) {
     return Form(
       key: _formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildOrderTypeSelector(theme, checkout),
+          _sectionHeader('بيانات الطلب', Icons.article_outlined),
           const SizedBox(height: 12),
-          _buildCustomerInfoCard(theme),
+          _buildOrderTypeSelector(context, checkout),
+          const SizedBox(height: 12),
+          _buildCustomerInfoSection(),
           const SizedBox(height: 12),
           if (checkout.isDelivery)
-            _buildDeliveryCard(theme, checkout)
+            _buildDeliverySection(checkout)
           else
-            _buildPickupCard(theme, checkout),
+            _buildPickupSection(checkout),
           const SizedBox(height: 12),
-          _buildNotesCard(theme),
+          _buildNotesField(),
           const SizedBox(height: 24),
           _buildSubmitButton(checkout),
-          const SizedBox(height: 24),
+          const SizedBox(height: 32),
         ],
       ),
     );
   }
 
-  // ── Order type selector ─────────────────────────────────────────────────────
-
-  Widget _buildOrderTypeSelector(ThemeData theme, CheckoutProvider checkout) {
-    return Card(
+  Widget _buildOrderTypeSelector(
+      BuildContext context, CheckoutProvider checkout) {
+    return Container(
+      decoration: BoxDecoration(
+        color: CustomerColors.surfaceContainer,
+        borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
+        border: Border.all(
+          color: CustomerColors.outline.withAlpha(30),
+        ),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.all(4),
+        child: Row(
           children: [
-            Text('طريقة الطلب',
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _OrderTypeButton(
-                    icon: Icons.delivery_dining,
-                    label: 'توصيل',
-                    selected: checkout.isDelivery,
-                    onTap: () => checkout.setOrderType(OrderType.delivery),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _OrderTypeButton(
-                    icon: Icons.storefront_outlined,
-                    label: 'استلام',
-                    selected: !checkout.isDelivery,
-                    onTap: () {
-                      checkout.setOrderType(OrderType.pickup);
-                      checkout.loadAcceptingBranches(widget.restaurantSlug);
-                    },
-                  ),
-                ),
-              ],
+            Expanded(
+              child: _OrderTypeButton(
+                icon: Icons.delivery_dining_rounded,
+                label: 'توصيل',
+                selected: checkout.isDelivery,
+                onTap: () => checkout.setOrderType(OrderType.delivery),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: _OrderTypeButton(
+                icon: Icons.storefront_outlined,
+                label: 'استلام',
+                selected: !checkout.isDelivery,
+                onTap: () {
+                  checkout.setOrderType(OrderType.pickup);
+                  checkout.loadAcceptingBranches(widget.restaurantSlug);
+                },
+              ),
             ),
           ],
         ),
@@ -416,43 +548,56 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  // ── Customer info (always visible) ─────────────────────────────────────────
-
-  Widget _buildCustomerInfoCard(ThemeData theme) {
-    return Card(
+  Widget _buildCustomerInfoSection() {
+    return Container(
+      decoration: BoxDecoration(
+        color: CustomerColors.surfaceContainer,
+        borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
+        border: Border.all(
+          color: CustomerColors.outline.withAlpha(30),
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('بيانات العميل',
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 16),
-            TextFormField(
+            Row(
+              children: [
+                Icon(Icons.person_outline,
+                    size: 16, color: CustomerColors.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'بيانات العميل',
+                  style: GoogleFonts.getFont(
+                    CustomerFonts.bodyFont,
+                    fontSize: CustomerFonts.bodyMd,
+                    fontWeight: FontWeight.w600,
+                    color: CustomerColors.onSurface,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _buildTextField(
               controller: _nameController,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'الاسم *',
-                prefixIcon: Icon(Icons.person_outline),
-              ),
+              label: 'الاسم *',
+              hint: 'الاسم بالكامل',
+              icon: Icons.person_outline,
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'الاسم مطلوب' : null,
             ),
             const SizedBox(height: 12),
-            TextFormField(
+            _buildTextField(
               controller: _phoneController,
+              label: 'رقم الهاتف *',
+              hint: '01XXXXXXXXX',
+              icon: Icons.phone_outlined,
               keyboardType: TextInputType.phone,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'رقم الهاتف *',
-                prefixIcon: Icon(Icons.phone_outlined),
-                hintText: '01XXXXXXXXX',
-              ),
               validator: (v) {
                 if (v == null || v.trim().isEmpty) return 'رقم الهاتف مطلوب';
                 if (!_egyptPhoneRegex.hasMatch(v.trim())) {
-                  return 'رقم هاتف مصري غير صحيح (مثال: 01012345678)';
+                  return 'رقم هاتف مصري غير صحيح';
                 }
                 return null;
               },
@@ -463,10 +608,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  // ── Delivery-specific card ──────────────────────────────────────────────────
-
-  Widget _buildDeliveryCard(ThemeData theme, CheckoutProvider checkout) {
-    return Card(
+  Widget _buildDeliverySection(CheckoutProvider checkout) {
+    return Container(
+      decoration: BoxDecoration(
+        color: CustomerColors.surfaceContainer,
+        borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
+        border: Border.all(
+          color: CustomerColors.outline.withAlpha(30),
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -474,48 +624,46 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           children: [
             Row(
               children: [
-                Icon(Icons.delivery_dining,
-                    color: theme.colorScheme.primary, size: 20),
+                Icon(Icons.delivery_dining_rounded,
+                    size: 16, color: CustomerColors.primary),
                 const SizedBox(width: 8),
-                Text('بيانات التوصيل',
-                    style: theme.textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.bold)),
+                Text(
+                  'بيانات التوصيل',
+                  style: GoogleFonts.getFont(
+                    CustomerFonts.bodyFont,
+                    fontSize: CustomerFonts.bodyMd,
+                    fontWeight: FontWeight.w600,
+                    color: CustomerColors.onSurface,
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 16),
-
-            // Area dropdown
-            if (checkout.isLoadingAreas)
-              const Center(child: CircularProgressIndicator())
-            else if (checkout.availableAreas.isEmpty)
-              _buildNoAreasWarning()
-            else
-              _buildAreaDropdown(checkout, theme),
-
             const SizedBox(height: 12),
-
-            // Detailed address — always visible for delivery
-            TextFormField(
-              controller: _addressController,
-              maxLines: 2,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'العنوان المفصل *',
-                prefixIcon: Padding(
-                  padding: EdgeInsets.only(bottom: 20),
-                  child: Icon(Icons.location_on_outlined),
+            if (checkout.isLoadingAreas)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: CircularProgressIndicator(
+                      color: CustomerColors.primary),
                 ),
-                hintText: 'الشارع، العمارة، الدور، الشقة، أقرب معلم...',
-                alignLabelWithHint: true,
-              ),
+              )
+            else if (checkout.availableAreas.isEmpty)
+              _buildWarningBox('لا توجد مناطق توصيل متاحة حالياً')
+            else
+              _buildAreaDropdown(checkout),
+            const SizedBox(height: 12),
+            _buildTextField(
+              controller: _addressController,
+              label: 'العنوان المفصل *',
+              hint: 'الشارع، العمارة، الدور، الشقة...',
+              icon: Icons.location_on_outlined,
+              maxLines: 2,
               validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'العنوان المفصل مطلوب' : null,
+                  (v == null || v.trim().isEmpty) ? 'العنوان مطلوب' : null,
             ),
-
-            // Delivery fee + time hint
             if (checkout.selectedArea != null) ...[
               const SizedBox(height: 10),
-              _buildAreaInfoChip(checkout.selectedArea!, theme),
+              _buildAreaInfoRow(checkout.selectedArea!),
             ],
           ],
         ),
@@ -523,33 +671,146 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  Widget _buildNoAreasWarning() {
+  Widget _buildPickupSection(CheckoutProvider checkout) {
+    return Container(
+      decoration: BoxDecoration(
+        color: CustomerColors.surfaceContainer,
+        borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
+        border: Border.all(
+          color: CustomerColors.outline.withAlpha(30),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.storefront_outlined,
+                    size: 16, color: CustomerColors.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'اختر الفرع',
+                  style: GoogleFonts.getFont(
+                    CustomerFonts.bodyFont,
+                    fontSize: CustomerFonts.bodyMd,
+                    fontWeight: FontWeight.w600,
+                    color: CustomerColors.onSurface,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (checkout.isLoadingBranches)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: CircularProgressIndicator(
+                      color: CustomerColors.primary),
+                ),
+              )
+            else if (checkout.acceptingBranches.isEmpty)
+              _buildWarningBox('لا توجد فروع تستقبل طلبات حالياً')
+            else
+              _buildBranchDropdown(checkout),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: CustomerColors.tertiary.withAlpha(15),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline_rounded,
+                      size: 14, color: CustomerColors.tertiary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'سيتم إرسال موقع الفرع إليك بعد تأكيد الطلب',
+                      style: GoogleFonts.getFont(
+                        CustomerFonts.bodyFont,
+                        fontSize: CustomerFonts.bodySm,
+                        color: CustomerColors.tertiary.withAlpha(200),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWarningBox(String message) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.orange.withAlpha(20),
+        color: CustomerColors.tertiary.withAlpha(15),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.orange.withAlpha(60)),
+        border: Border.all(
+          color: CustomerColors.tertiary.withAlpha(40),
+        ),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.warning_amber, color: Colors.orange, size: 20),
-          SizedBox(width: 8),
+          Icon(Icons.warning_amber_rounded,
+              size: 18, color: CustomerColors.tertiary),
+          const SizedBox(width: 8),
           Expanded(
-            child: Text('لا توجد مناطق توصيل متاحة حالياً'),
+            child: Text(
+              message,
+              style: GoogleFonts.getFont(
+                CustomerFonts.bodyFont,
+                fontSize: CustomerFonts.bodySm,
+                color: CustomerColors.tertiary.withAlpha(200),
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildAreaDropdown(CheckoutProvider checkout, ThemeData theme) {
+  Widget _buildAreaDropdown(CheckoutProvider checkout) {
     return DropdownButtonFormField<AreaInfo>(
       value: checkout.selectedArea,
       isExpanded: true,
-      decoration: const InputDecoration(
+      dropdownColor: CustomerColors.surfaceContainerHigh,
+      decoration: InputDecoration(
         labelText: 'المنطقة *',
-        prefixIcon: Icon(Icons.map_outlined),
+        labelStyle: GoogleFonts.getFont(
+          CustomerFonts.bodyFont,
+          fontSize: CustomerFonts.bodyMd,
+          color: CustomerColors.onSurfaceVariant,
+        ),
+        prefixIcon: Icon(Icons.map_outlined,
+            color: CustomerColors.onSurfaceVariant),
+        filled: true,
+        fillColor: CustomerColors.surfaceContainerHigh,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide: BorderSide(color: CustomerColors.outline.withAlpha(60)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide: BorderSide(color: CustomerColors.outline.withAlpha(60)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide:
+              BorderSide(color: CustomerColors.primary, width: 1.5),
+        ),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      ),
+      style: GoogleFonts.getFont(
+        CustomerFonts.bodyFont,
+        fontSize: CustomerFonts.bodyMd,
+        color: CustomerColors.onSurface,
       ),
       items: checkout.availableAreas.map((area) {
         return DropdownMenuItem<AreaInfo>(
@@ -560,12 +821,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(area.displayName, overflow: TextOverflow.ellipsis),
+                    Text(area.displayName,
+                        overflow: TextOverflow.ellipsis),
                     Text(
                       area.branchName,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey[500],
+                      style: GoogleFonts.getFont(
+                        CustomerFonts.bodyFont,
+                        fontSize: CustomerFonts.bodySm,
+                        color: CustomerColors.onSurfaceVariant,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -577,12 +840,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 area.deliveryFee > 0
                     ? '${area.deliveryFee.toStringAsFixed(0)} ج.م'
                     : 'مجاناً',
-                style: TextStyle(
+                style: GoogleFonts.getFont(
+                  CustomerFonts.bodyFont,
+                  fontSize: CustomerFonts.bodySm,
+                  fontWeight: FontWeight.w600,
                   color: area.deliveryFee > 0
-                      ? theme.colorScheme.primary
-                      : Colors.green,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
+                      ? CustomerColors.primary
+                      : CustomerColors.secondary,
                 ),
               ),
             ],
@@ -594,125 +858,100 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  Widget _buildAreaInfoChip(AreaInfo area, ThemeData theme) {
+  Widget _buildAreaInfoRow(AreaInfo area) {
     return Wrap(
       spacing: 8,
+      runSpacing: 6,
       children: [
-        Chip(
-          avatar: Icon(Icons.store,
-              size: 14, color: theme.colorScheme.secondary),
-          label: Text(area.branchName,
-              style: const TextStyle(fontSize: 12)),
-          padding: EdgeInsets.zero,
-          visualDensity: VisualDensity.compact,
+        _infoChip(
+          icon: Icons.store_rounded,
+          label: area.branchName,
+          color: CustomerColors.secondary,
         ),
-        Chip(
-          avatar: Icon(Icons.local_shipping_outlined,
-              size: 14, color: theme.colorScheme.primary),
-          label: Text(
-            area.deliveryFee > 0
-                ? 'التوصيل: ${area.deliveryFee.toStringAsFixed(0)} ج.م'
-                : 'توصيل مجاني',
-            style: const TextStyle(fontSize: 12),
-          ),
-          padding: EdgeInsets.zero,
-          visualDensity: VisualDensity.compact,
+        _infoChip(
+          icon: Icons.local_shipping_outlined,
+          label: area.deliveryFee > 0
+              ? 'التوصيل: ${area.deliveryFee.toStringAsFixed(0)} ج.م'
+              : 'توصيل مجاني',
+          color: CustomerColors.primary,
         ),
         if (area.estimatedTime != null)
-          Chip(
-            avatar: Icon(Icons.schedule,
-                size: 14, color: theme.colorScheme.secondary),
-            label: Text('~${area.estimatedTime} دقيقة',
-                style: const TextStyle(fontSize: 12)),
-            padding: EdgeInsets.zero,
-            visualDensity: VisualDensity.compact,
+          _infoChip(
+            icon: Icons.schedule_rounded,
+            label: '~${area.estimatedTime} دقيقة',
+            color: CustomerColors.tertiary,
           ),
       ],
     );
   }
 
-  // ── Pickup-specific card ────────────────────────────────────────────────────
-
-  Widget _buildPickupCard(ThemeData theme, CheckoutProvider checkout) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.storefront_outlined,
-                    color: theme.colorScheme.primary, size: 20),
-                const SizedBox(width: 8),
-                Text('اختر الفرع',
-                    style: theme.textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.bold)),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            if (checkout.isLoadingBranches)
-              const Center(child: CircularProgressIndicator())
-            else if (checkout.acceptingBranches.isEmpty)
-              _buildNoBranchesWarning()
-            else
-              _buildBranchDropdown(checkout, theme),
-
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer.withAlpha(60),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline,
-                      size: 16, color: theme.colorScheme.primary),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      'سيتم إرسال موقع الفرع إليك بعد تأكيد الطلب',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNoBranchesWarning() {
+  Widget _infoChip({
+    required IconData icon,
+    required String label,
+    required Color color,
+  }) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.orange.withAlpha(20),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.orange.withAlpha(60)),
+        color: color.withAlpha(20),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withAlpha(60), width: 0.5),
       ),
-      child: const Row(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.warning_amber, color: Colors.orange, size: 20),
-          SizedBox(width: 8),
-          Expanded(
-            child: Text('لا توجد فروع تستقبل طلبات حالياً'),
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: GoogleFonts.getFont(
+              CustomerFonts.bodyFont,
+              fontSize: CustomerFonts.bodySm,
+              fontWeight: FontWeight.w500,
+              color: color,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildBranchDropdown(CheckoutProvider checkout, ThemeData theme) {
+  Widget _buildBranchDropdown(CheckoutProvider checkout) {
     return DropdownButtonFormField<BranchSummary>(
       value: checkout.selectedBranch,
       isExpanded: true,
-      decoration: const InputDecoration(
+      dropdownColor: CustomerColors.surfaceContainerHigh,
+      decoration: InputDecoration(
         labelText: 'الفرع *',
-        prefixIcon: Icon(Icons.storefront_outlined),
+        labelStyle: GoogleFonts.getFont(
+          CustomerFonts.bodyFont,
+          fontSize: CustomerFonts.bodyMd,
+          color: CustomerColors.onSurfaceVariant,
+        ),
+        prefixIcon: Icon(Icons.storefront_outlined,
+            color: CustomerColors.onSurfaceVariant),
+        filled: true,
+        fillColor: CustomerColors.surfaceContainerHigh,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide: BorderSide(color: CustomerColors.outline.withAlpha(60)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide: BorderSide(color: CustomerColors.outline.withAlpha(60)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide:
+              BorderSide(color: CustomerColors.primary, width: 1.5),
+        ),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      ),
+      style: GoogleFonts.getFont(
+        CustomerFonts.bodyFont,
+        fontSize: CustomerFonts.bodyMd,
+        color: CustomerColors.onSurface,
       ),
       items: checkout.acceptingBranches.map((branch) {
         return DropdownMenuItem<BranchSummary>(
@@ -722,8 +961,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               if (branch.isMain)
                 Padding(
                   padding: const EdgeInsets.only(left: 6),
-                  child: Icon(Icons.star, size: 14,
-                      color: theme.colorScheme.primary),
+                  child: Icon(Icons.star_rounded,
+                      size: 14, color: CustomerColors.tertiary),
                 ),
               Expanded(
                   child: Text(branch.displayName,
@@ -737,25 +976,44 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  // ── Notes ───────────────────────────────────────────────────────────────────
-
-  Widget _buildNotesCard(ThemeData theme) {
-    return Card(
+  Widget _buildNotesField() {
+    return Container(
+      decoration: BoxDecoration(
+        color: CustomerColors.surfaceContainer,
+        borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
+        border: Border.all(
+          color: CustomerColors.outline.withAlpha(30),
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('ملاحظات (اختياري)',
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.bold)),
+            Row(
+              children: [
+                Icon(Icons.notes_rounded,
+                    size: 16, color: CustomerColors.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Text(
+                  'ملاحظات (اختياري)',
+                  style: GoogleFonts.getFont(
+                    CustomerFonts.bodyFont,
+                    fontSize: CustomerFonts.bodyMd,
+                    fontWeight: FontWeight.w600,
+                    color: CustomerColors.onSurface,
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 8),
-            TextFormField(
+            _buildTextField(
               controller: _notesController,
+              label: '',
+              hint: 'ملاحظات على الطلب...',
+              icon: null,
               maxLines: 2,
-              decoration: const InputDecoration(
-                hintText: 'ملاحظات على الطلب...',
-              ),
+              validator: null,
             ),
           ],
         ),
@@ -763,7 +1021,66 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  // ── Submit button ───────────────────────────────────────────────────────────
+  Widget _buildTextField({
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+    required IconData? icon,
+    int maxLines = 1,
+    TextInputType? keyboardType,
+    String? Function(String?)? validator,
+  }) {
+    return TextFormField(
+      controller: controller,
+      maxLines: maxLines,
+      keyboardType: keyboardType,
+      textInputAction: maxLines > 1 ? TextInputAction.newline : TextInputAction.next,
+      style: GoogleFonts.getFont(
+        CustomerFonts.bodyFont,
+        fontSize: CustomerFonts.bodyMd,
+        color: CustomerColors.onSurface,
+      ),
+      decoration: InputDecoration(
+        labelText: label.isNotEmpty ? label : null,
+        hintText: hint.isNotEmpty ? hint : null,
+        hintStyle: GoogleFonts.getFont(
+          CustomerFonts.bodyFont,
+          fontSize: CustomerFonts.bodyMd,
+          color: CustomerColors.onSurfaceVariant.withAlpha(140),
+        ),
+        prefixIcon: icon != null
+            ? Icon(icon,
+                size: 18, color: CustomerColors.onSurfaceVariant)
+            : null,
+        filled: true,
+        fillColor: CustomerColors.surfaceContainerHigh,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide: BorderSide(color: CustomerColors.outline.withAlpha(60)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide: BorderSide(color: CustomerColors.outline.withAlpha(60)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide:
+              BorderSide(color: CustomerColors.primary, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide: BorderSide(color: CustomerColors.error),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+          borderSide: BorderSide(color: CustomerColors.error, width: 1.5),
+        ),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      ),
+      validator: validator,
+    );
+  }
 
   Widget _buildSubmitButton(CheckoutProvider checkout) {
     final busy = checkout.isPlacingOrder || checkout.isValidating;
@@ -778,21 +1095,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 child: CircularProgressIndicator(
                     color: Colors.white, strokeWidth: 2),
               )
-            : const Icon(Icons.check_circle_outline),
+            : const Icon(Icons.check_circle_rounded),
         label: Text(
           checkout.isPlacingOrder
               ? 'جار تقديم الطلب...'
               : checkout.isValidating
                   ? 'جار التحقق...'
                   : 'تأكيد الطلب',
-          style: const TextStyle(fontSize: 16),
+          style: GoogleFonts.getFont(
+            CustomerFonts.bodyFont,
+            fontSize: CustomerFonts.bodyLg,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );
   }
 }
-
-// ── Order type toggle button ────────────────────────────────────────────────
 
 class _OrderTypeButton extends StatelessWidget {
   final IconData icon;
@@ -809,48 +1128,165 @@ class _OrderTypeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        color: selected
-            ? theme.colorScheme.primary
-            : theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        decoration: BoxDecoration(
           color: selected
-              ? theme.colorScheme.primary
-              : theme.colorScheme.outlineVariant,
-          width: selected ? 2 : 1,
+              ? CustomerColors.primary
+              : CustomerColors.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 20,
+              color: selected
+                  ? CustomerColors.onPrimary
+                  : CustomerColors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: GoogleFonts.getFont(
+                CustomerFonts.bodyFont,
+                fontSize: CustomerFonts.bodyMd,
+                fontWeight: FontWeight.w600,
+                color: selected
+                    ? CustomerColors.onPrimary
+                    : CustomerColors.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+    );
+  }
+}
+
+class _CheckoutCartItem extends StatelessWidget {
+  final int index;
+  final dynamic item;
+
+  const _CheckoutCartItem({
+    required this.index,
+    required this.item,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = context.read<CartProvider>();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: CustomerColors.surfaceContainer,
+        borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+        border: Border.all(
+          color: CustomerColors.outline.withAlpha(20),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.productName,
+                  style: GoogleFonts.getFont(
+                    CustomerFonts.bodyFont,
+                    fontSize: CustomerFonts.bodyMd,
+                    fontWeight: FontWeight.w600,
+                    color: CustomerColors.onSurface,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (item.sizeNameAr != null && item.sizeNameAr!.isNotEmpty)
+                  Text(
+                    item.sizeNameAr!,
+                    style: GoogleFonts.getFont(
+                      CustomerFonts.bodyFont,
+                      fontSize: CustomerFonts.bodySm,
+                      color: CustomerColors.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Row(
             children: [
-              Icon(
-                icon,
-                size: 20,
-                color: selected ? Colors.white : theme.colorScheme.onSurfaceVariant,
+              GestureDetector(
+                onTap: () => cart.updateQuantity(index, item.quantity - 1),
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: CustomerColors.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: CustomerColors.outline.withAlpha(60),
+                    ),
+                  ),
+                  child: Icon(Icons.remove_rounded,
+                      size: 16, color: CustomerColors.onSurfaceVariant),
+                ),
               ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: selected
-                      ? Colors.white
-                      : theme.colorScheme.onSurfaceVariant,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Text(
+                  '${item.quantity}',
+                  style: GoogleFonts.getFont(
+                    CustomerFonts.bodyFont,
+                    fontSize: CustomerFonts.bodyMd,
+                    fontWeight: FontWeight.w700,
+                    color: CustomerColors.onSurface,
+                  ),
+                ),
+              ),
+              GestureDetector(
+                onTap: () => cart.updateQuantity(index, item.quantity + 1),
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: CustomerColors.primary.withAlpha(30),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Icon(Icons.add_rounded,
+                      size: 16, color: CustomerColors.primary),
                 ),
               ),
             ],
           ),
-        ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 64,
+            child: Text(
+              '${(item.unitPrice * item.quantity).toStringAsFixed(0)} ج.م',
+              style: GoogleFonts.getFont(
+                CustomerFonts.displayFont,
+                fontSize: CustomerFonts.bodyMd,
+                fontWeight: FontWeight.w700,
+                color: CustomerColors.tertiary,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          GestureDetector(
+            onTap: () => cart.removeItem(index),
+            child: Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Icon(Icons.delete_outline_rounded,
+                  size: 18, color: CustomerColors.error.withAlpha(180)),
+            ),
+          ),
+        ],
       ),
     );
   }

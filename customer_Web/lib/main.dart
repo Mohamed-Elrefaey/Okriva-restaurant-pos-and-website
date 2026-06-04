@@ -10,15 +10,14 @@ import 'router.dart';
 import 'services/customer_api_service.dart';
 import 'utils/customer_theme.dart';
 
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider<CustomerThemeProvider>(
-          create: (_) => CustomerThemeProvider(),
-        ),
         ChangeNotifierProvider<RestaurantsProvider>(
           create: (_) => RestaurantsProvider(CustomerApiService()),
         ),
@@ -47,13 +46,12 @@ class QuickServeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final themeProvider = context.watch<CustomerThemeProvider>();
     return MaterialApp.router(
       title: 'QuickServe',
       debugShowCheckedModeBanner: false,
-      theme: CustomerTheme.getLightTheme(),
+      theme: CustomerTheme.getDarkTheme(),
       darkTheme: CustomerTheme.getDarkTheme(),
-      themeMode: themeProvider.themeMode,
+      themeMode: ThemeMode.dark,
       routerConfig: goRouter,
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
