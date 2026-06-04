@@ -3,7 +3,7 @@ import multer from 'multer';
 import * as XLSX from 'xlsx';
 import { prisma } from '../../index';
 import { requireAdmin, AuthRequest } from '../../middleware/auth';
-import { guardBranch } from './_branchGuard';
+import { guardBranch, resolveSyncBranch } from './_branchGuard';
 
 const router = Router({ mergeParams: true });
 const upload = multer({ storage: multer.memoryStorage() });
@@ -138,7 +138,8 @@ router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
     const { branchId } = req.params;
     const { items } = req.body as { items: Record<string, unknown>[] };
     if (!Array.isArray(items)) return res.status(400).json({ error: 'items array required' });
-    if (!await guardBranch(req, res, branchId)) return;
+    const targetBranchId = await resolveSyncBranch(req, res, branchId);
+    if (!targetBranchId) return;
 
     let upserted = 0;
     for (const p of items) {
@@ -149,13 +150,13 @@ router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
       if (!id || !nameAr || !catId) continue;
 
       // Ensure the category exists for this branch before linking
-      const catExists = await prisma.category.findFirst({ where: { id: catId, branchId } });
+      const catExists = await prisma.category.findFirst({ where: { id: catId, branchId: targetBranchId } });
       if (!catExists) continue;
 
       await prisma.product.upsert({
         where: { id },
         create: {
-          id, branchId,
+          id, branchId: targetBranchId,
           categoryId: catId,
           name: name ?? nameAr,
           nameAr,
@@ -167,6 +168,7 @@ router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
           prepTime: Number(p['prep_time'] ?? p['prepTime'] ?? 15),
         },
         update: {
+          branchId: targetBranchId,
           categoryId: catId,
           name: name ?? nameAr,
           nameAr,

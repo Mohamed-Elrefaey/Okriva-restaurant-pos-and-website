@@ -1,9 +1,48 @@
 import { Router } from 'express';
 import { prisma } from '../../index';
 import { requireAdmin, AuthRequest } from '../../middleware/auth';
-import { guardBranch } from './_branchGuard';
+import { guardBranch, resolveSyncBranch } from './_branchGuard';
 
 const router = Router({ mergeParams: true });
+
+// ── Bulk-sync: POS pushes its local drivers catalog to the server ─────────────
+router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const { branchId } = req.params;
+    const { items } = req.body as { items: Record<string, unknown>[] };
+    if (!Array.isArray(items)) return res.status(400).json({ error: 'items array required' });
+    const targetBranchId = await resolveSyncBranch(req, res, branchId);
+    if (!targetBranchId) return;
+
+    let upserted = 0;
+    for (const d of items) {
+      const id = (d['id'] as string | undefined)?.trim();
+      const name = (d['name'] as string | undefined)?.trim();
+      const phone = (d['phone'] as string | undefined)?.trim();
+      if (!id || !name || !phone) continue;
+      await prisma.driver.upsert({
+        where: { id },
+        create: {
+          id, branchId: targetBranchId, name, phone,
+          isActive: (d['is_active'] ?? d['isActive'] ?? true) !== 0,
+          totalDeliveries: Number(d['total_deliveries'] ?? d['totalDeliveries'] ?? 0),
+          totalCollected: Number(d['total_collected'] ?? d['totalCollected'] ?? 0),
+        },
+        update: {
+          branchId: targetBranchId, name, phone,
+          isActive: (d['is_active'] ?? d['isActive'] ?? true) !== 0,
+          totalDeliveries: Number(d['total_deliveries'] ?? d['totalDeliveries'] ?? 0),
+          totalCollected: Number(d['total_collected'] ?? d['totalCollected'] ?? 0),
+        },
+      });
+      upserted++;
+    }
+    res.json({ success: true, count: upserted });
+  } catch (e: any) {
+    console.error('Bulk-sync drivers error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
 
 router.get('/', requireAdmin, async (req: AuthRequest, res) => {
   try {

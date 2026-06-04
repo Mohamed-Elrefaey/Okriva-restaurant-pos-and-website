@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { prisma, socketIO } from '../../index';
 import { requireAdmin, AuthRequest } from '../../middleware/auth';
-import { guardBranch } from './_branchGuard';
+import { guardBranch, resolveSyncBranch } from './_branchGuard';
 
 const router = Router({ mergeParams: true });
 
@@ -11,6 +11,54 @@ function emitAreasUpdated(branchId: string) {
     console.log(`📡 Emitted areas:updated for branch ${branchId}`);
   }
 }
+
+// ── Bulk-sync: POS pushes its local areas catalog to the server ──────────────
+router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const { branchId } = req.params;
+    const { items } = req.body as { items: Record<string, unknown>[] };
+    if (!Array.isArray(items)) return res.status(400).json({ error: 'items array required' });
+    // Offline-first POS may push under a local branch id that doesn't exist on
+    // the server; route to the user's real branch instead of rejecting (403).
+    const targetBranchId = await resolveSyncBranch(req, res, branchId);
+    if (!targetBranchId) return;
+
+    let upserted = 0;
+    for (const a of items) {
+      const id = (a['id'] as string | undefined)?.trim();
+      const nameAr = ((a['name_ar'] ?? a['nameAr'] ?? a['name']) as string | undefined)?.trim();
+      const name = ((a['name'] ?? a['nameAr']) as string | undefined)?.trim();
+      if (!id || !nameAr) continue;
+      await prisma.area.upsert({
+        where: { id },
+        create: {
+          id, branchId: targetBranchId,
+          name: name ?? nameAr,
+          nameAr,
+          deliveryFee: Number(a['delivery_fee'] ?? a['deliveryFee'] ?? 0),
+          minOrder: Number(a['min_order'] ?? a['minOrder'] ?? 0),
+          estimatedTime: Number(a['estimated_time'] ?? a['estimatedTime'] ?? 30),
+          isActive: (a['is_active'] ?? a['isActive'] ?? true) !== 0,
+        },
+        update: {
+          branchId: targetBranchId,
+          name: name ?? nameAr,
+          nameAr,
+          deliveryFee: Number(a['delivery_fee'] ?? a['deliveryFee'] ?? 0),
+          minOrder: Number(a['min_order'] ?? a['minOrder'] ?? 0),
+          estimatedTime: Number(a['estimated_time'] ?? a['estimatedTime'] ?? 30),
+          isActive: (a['is_active'] ?? a['isActive'] ?? true) !== 0,
+        },
+      });
+      upserted++;
+    }
+    emitAreasUpdated(targetBranchId);
+    res.json({ success: true, count: upserted });
+  } catch (e: any) {
+    console.error('Bulk-sync areas error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
 
 router.get('/', requireAdmin, async (req: AuthRequest, res) => {
   try {
@@ -93,17 +141,12 @@ router.delete('/:areaId', requireAdmin, async (req: AuthRequest, res) => {
     if (!await guardBranch(req, res, branchId)) return;
     const area = await prisma.area.findFirst({ where: { id: areaId, branchId } });
     if (!area) return res.status(404).json({ error: 'المنطقة غير موجودة في هذا الفرع' });
-    const orderCount = await prisma.order.count({ where: { areaId } });
-    const addressCount = await prisma.customerAddress.count({ where: { areaId } });
-    if (orderCount > 0 || addressCount > 0) {
-      await prisma.area.update({ where: { id: areaId }, data: { isActive: false } });
-      emitAreasUpdated(branchId);
-      return res.json({ success: true, softDelete: true, message: 'تم تعطيل المنطقة لوجود طلبات أو عناوين مرتبطة بها' });
-    }
+    await prisma.order.updateMany({ where: { areaId }, data: { areaId: null } });
+    await prisma.customerAddress.updateMany({ where: { areaId }, data: { areaId: null } });
     await prisma.area.delete({ where: { id: areaId } });
     console.log(`🗑️ Area deleted from branch ${branchId}: ${area.nameAr}`);
     emitAreasUpdated(branchId);
-    res.json({ success: true, hardDelete: true, message: 'تم حذف المنطقة بنجاح' });
+    res.json({ success: true, message: 'تم حذف المنطقة نهائياً' });
   } catch (e: any) {
     console.error('Delete area error:', e);
     res.status(500).json({ error: e.message });

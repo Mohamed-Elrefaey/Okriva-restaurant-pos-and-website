@@ -3,7 +3,7 @@ import multer from 'multer';
 import * as XLSX from 'xlsx';
 import { prisma } from '../../index';
 import { requireAdmin, AuthRequest } from '../../middleware/auth';
-import { guardBranch } from './_branchGuard';
+import { guardBranch, resolveSyncBranch } from './_branchGuard';
 
 const router = Router({ mergeParams: true });
 const upload = multer({ storage: multer.memoryStorage() });
@@ -151,7 +151,8 @@ router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
     const { branchId } = req.params;
     const { items } = req.body as { items: Record<string, unknown>[] };
     if (!Array.isArray(items)) return res.status(400).json({ error: 'items array required' });
-    if (!await guardBranch(req, res, branchId)) return;
+    const targetBranchId = await resolveSyncBranch(req, res, branchId);
+    if (!targetBranchId) return;
 
     let upserted = 0;
     for (const cat of items) {
@@ -163,13 +164,14 @@ router.post('/bulk-sync', requireAdmin, async (req: AuthRequest, res) => {
         where: { id },
         create: {
           id,
-          branchId,
+          branchId: targetBranchId,
           name: name ?? nameAr,
           nameAr,
           sortOrder: Number(cat['order_index'] ?? cat['orderIndex'] ?? 0),
           isActive: (cat['is_active'] ?? cat['isActive'] ?? true) !== 0,
         },
         update: {
+          branchId: targetBranchId,
           name: name ?? nameAr,
           nameAr,
           sortOrder: Number(cat['order_index'] ?? cat['orderIndex'] ?? 0),
