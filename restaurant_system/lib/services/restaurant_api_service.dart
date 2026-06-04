@@ -25,34 +25,41 @@ class RestaurantApiService implements ApiService {
     if (_activeBranchId != null) 'X-Branch-ID': _activeBranchId!,
   };
 
-  RestaurantApiService() : _dio = Dio(BaseOptions(
-    baseUrl: UrlHelper.getApiUrl(),
-    connectTimeout: const Duration(seconds: 30),
-    receiveTimeout: const Duration(seconds: 30),
-  )) {
-    _dio.interceptors.add(InterceptorsWrapper(
-      onRequest: (options, handler) {
-        if (_token != null) {
-          options.headers['Authorization'] = 'Bearer $_token';
-        }
-        if (_activeBranchId != null) {
-          options.headers['X-Branch-ID'] = _activeBranchId!;
-        }
-        return handler.next(options);
-      },
-      onError: (error, handler) {
-        if (error.response?.statusCode == 401) {
-          debugPrint('⚠️ Auth error — token may be expired or missing');
-        }
-        return handler.next(error);
-      },
-    ));
+  RestaurantApiService()
+    : _dio = Dio(
+        BaseOptions(
+          baseUrl: UrlHelper.getApiUrl(),
+          connectTimeout: const Duration(seconds: 30),
+          receiveTimeout: const Duration(seconds: 30),
+        ),
+      ) {
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (_token != null) {
+            options.headers['Authorization'] = 'Bearer $_token';
+          }
+          if (_activeBranchId != null) {
+            options.headers['X-Branch-ID'] = _activeBranchId!;
+          }
+          return handler.next(options);
+        },
+        onError: (error, handler) {
+          if (error.response?.statusCode == 401) {
+            debugPrint('⚠️ Auth error — token may be expired or missing');
+          }
+          return handler.next(error);
+        },
+      ),
+    );
   }
 
   /// Log warning if no token is set for authenticated endpoints
   void _ensureToken(String endpoint) {
     if (_token == null) {
-      debugPrint('⚠️ No token available for: $endpoint — request may fail with 401');
+      debugPrint(
+        '⚠️ No token available for: $endpoint — request may fail with 401',
+      );
     }
   }
 
@@ -76,7 +83,9 @@ class RestaurantApiService implements ApiService {
     String? restaurantSlug,
   }) async {
     final slug = restaurantSlug ?? UrlHelper.getRestaurantSlug();
-    debugPrint('🔐 Login request: pin=$pin, appType=$appType, restaurantSlug=$slug');
+    debugPrint(
+      '🔐 Login request: pin=$pin, appType=$appType, restaurantSlug=$slug',
+    );
     final body = jsonEncode({
       'pin': pin,
       if (username != null) 'username': username,
@@ -95,7 +104,9 @@ class RestaurantApiService implements ApiService {
       final authResponse = AuthResponse.fromJson(data);
       _token = authResponse.token;
       if (restaurantSlug != null) UrlHelper.setRestaurantSlug(slug);
-      debugPrint('✅ Login successful for: ${authResponse.user.name} (role: ${authResponse.user.role})');
+      debugPrint(
+        '✅ Login successful for: ${authResponse.user.name} (role: ${authResponse.user.role})',
+      );
       return authResponse;
     }
     debugPrint('❌ Login failed: ${response.body}');
@@ -189,7 +200,9 @@ class RestaurantApiService implements ApiService {
         body: jsonEncode({'logoData': base64DataUri}),
       );
       if (response.statusCode == 200) return true;
-      debugPrint('⚠️ uploadLogo: HTTP ${response.statusCode} — ${response.body}');
+      debugPrint(
+        '⚠️ uploadLogo: HTTP ${response.statusCode} — ${response.body}',
+      );
       return false;
     } catch (e) {
       debugPrint('⚠️ uploadLogo error: $e');
@@ -207,7 +220,9 @@ class RestaurantApiService implements ApiService {
         body: jsonEncode({'logoUrl': imageUrl}),
       );
       if (response.statusCode == 200) return true;
-      debugPrint('⚠️ uploadLogoUrl: HTTP ${response.statusCode} — ${response.body}');
+      debugPrint(
+        '⚠️ uploadLogoUrl: HTTP ${response.statusCode} — ${response.body}',
+      );
       return false;
     } catch (e) {
       debugPrint('⚠️ uploadLogoUrl error: $e');
@@ -224,7 +239,9 @@ class RestaurantApiService implements ApiService {
         headers: _headers,
       );
       if (response.statusCode == 200) return true;
-      debugPrint('⚠️ deleteLogo: HTTP ${response.statusCode} — ${response.body}');
+      debugPrint(
+        '⚠️ deleteLogo: HTTP ${response.statusCode} — ${response.body}',
+      );
       return false;
     } catch (e) {
       debugPrint('⚠️ deleteLogo error: $e');
@@ -250,7 +267,9 @@ class RestaurantApiService implements ApiService {
         body: jsonEncode(body),
       );
       if (response.statusCode == 200) return true;
-      debugPrint('⚠️ updateRestaurantNameAndPhones: HTTP ${response.statusCode} — ${response.body}');
+      debugPrint(
+        '⚠️ updateRestaurantNameAndPhones: HTTP ${response.statusCode} — ${response.body}',
+      );
       return false;
     } catch (e) {
       debugPrint('⚠️ updateRestaurantNameAndPhones error: $e');
@@ -287,7 +306,9 @@ class RestaurantApiService implements ApiService {
         body: jsonEncode(data),
       );
       if (response.statusCode == 200) return true;
-      debugPrint('⚠️ updateTimeSettings: HTTP ${response.statusCode} — ${response.body}');
+      debugPrint(
+        '⚠️ updateTimeSettings: HTTP ${response.statusCode} — ${response.body}',
+      );
       return false;
     } catch (e) {
       debugPrint('⚠️ updateTimeSettings error: $e');
@@ -350,10 +371,14 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> getBranchesForRestaurant(String restaurantSlug) async {
+  Future<List<Map<String, dynamic>>> getBranchesForRestaurant(
+    String restaurantSlug,
+  ) async {
     try {
       final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/dev/restaurants/$restaurantSlug/branches'),
+        Uri.parse(
+          '${UrlHelper.getApiUrl()}/dev/restaurants/$restaurantSlug/branches',
+        ),
         headers: {'Content-Type': 'application/json'},
       );
       if (response.statusCode == 200) {
@@ -649,7 +674,9 @@ class RestaurantApiService implements ApiService {
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
         if (decoded is! List) {
-          debugPrint('⚠️ getOrders: expected List, got ${decoded.runtimeType}: ${response.body.substring(0, 200)}');
+          debugPrint(
+            '⚠️ getOrders: expected List, got ${decoded.runtimeType}: ${response.body.substring(0, 200)}',
+          );
           return [];
         }
         final orders = <Order>[];
@@ -660,10 +687,14 @@ class RestaurantApiService implements ApiService {
             debugPrint('⚠️ getOrders: failed to parse order ${o['id']}: $e');
           }
         }
-        debugPrint('✅ getOrders: parsed ${orders.length}/${decoded.length} orders');
+        debugPrint(
+          '✅ getOrders: parsed ${orders.length}/${decoded.length} orders',
+        );
         return orders;
       }
-      debugPrint('⚠️ getOrders: HTTP ${response.statusCode} — ${response.body}');
+      debugPrint(
+        '⚠️ getOrders: HTTP ${response.statusCode} — ${response.body}',
+      );
       return [];
     } catch (e) {
       debugPrint('⚠️ getOrders: exception — $e');
@@ -1134,7 +1165,9 @@ class RestaurantApiService implements ApiService {
       if (response.statusCode == 200) {
         return WebOrder.fromJson(jsonDecode(response.body));
       }
-      debugPrint('⚠️ acceptWebOrder: ${response.statusCode} — ${response.body}');
+      debugPrint(
+        '⚠️ acceptWebOrder: ${response.statusCode} — ${response.body}',
+      );
       if (response.statusCode == 400) {
         throw Exception('already_processed');
       }
@@ -1156,7 +1189,9 @@ class RestaurantApiService implements ApiService {
       if (response.statusCode == 200) {
         return WebOrder.fromJson(jsonDecode(response.body));
       }
-      debugPrint('⚠️ rejectWebOrder: ${response.statusCode} — ${response.body}');
+      debugPrint(
+        '⚠️ rejectWebOrder: ${response.statusCode} — ${response.body}',
+      );
       if (response.statusCode == 400) {
         throw Exception('already_processed');
       }
@@ -1179,6 +1214,19 @@ class RestaurantApiService implements ApiService {
       }
     } catch (_) {}
     return null;
+  }
+
+  Future<bool> deleteWebOrder(String id) async {
+    _ensureToken('deleteWebOrder');
+    try {
+      final response = await http.delete(
+        Uri.parse('${UrlHelper.getApiUrl()}/web-orders/$id'),
+        headers: _headers,
+      );
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
@@ -1274,7 +1322,9 @@ class RestaurantApiService implements ApiService {
         try {
           result.add(Order.fromJson(o));
         } catch (e) {
-          debugPrint('⚠️ getUnpaidOrders[$label]: failed to parse order ${o['id']}: $e');
+          debugPrint(
+            '⚠️ getUnpaidOrders[$label]: failed to parse order ${o['id']}: $e',
+          );
         }
       }
       return result;
@@ -1292,10 +1342,14 @@ class RestaurantApiService implements ApiService {
           'delivery': _parseList(data['delivery'] as List, 'delivery'),
           'pickup': _parseList(data['pickup'] as List, 'pickup'),
         };
-        debugPrint('✅ getUnpaidOrders: dineIn=${result['dineIn']!.length} delivery=${result['delivery']!.length} pickup=${result['pickup']!.length}');
+        debugPrint(
+          '✅ getUnpaidOrders: dineIn=${result['dineIn']!.length} delivery=${result['delivery']!.length} pickup=${result['pickup']!.length}',
+        );
         return result;
       }
-      debugPrint('⚠️ getUnpaidOrders: HTTP ${response.statusCode} — ${response.body}');
+      debugPrint(
+        '⚠️ getUnpaidOrders: HTTP ${response.statusCode} — ${response.body}',
+      );
     } catch (e) {
       debugPrint('⚠️ getUnpaidOrders: exception — $e');
     }
@@ -1481,7 +1535,10 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
-  Future<Map<String, dynamic>> getDashboardReport({String? startDate, String? endDate}) async {
+  Future<Map<String, dynamic>> getDashboardReport({
+    String? startDate,
+    String? endDate,
+  }) async {
     _ensureToken('getDashboardReport');
     final queryParams = <String, String>{};
     if (startDate != null) queryParams['startDate'] = startDate;
@@ -1494,7 +1551,11 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
-  Future<Map<String, dynamic>> getCustomersReport({String? startDate, String? endDate, int? limit}) async {
+  Future<Map<String, dynamic>> getCustomersReport({
+    String? startDate,
+    String? endDate,
+    int? limit,
+  }) async {
     _ensureToken('getCustomersReport');
     final queryParams = <String, String>{};
     if (startDate != null) queryParams['startDate'] = startDate;
@@ -1508,7 +1569,10 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
-  Future<Map<String, dynamic>> getAreasReport({String? startDate, String? endDate}) async {
+  Future<Map<String, dynamic>> getAreasReport({
+    String? startDate,
+    String? endDate,
+  }) async {
     _ensureToken('getAreasReport');
     final queryParams = <String, String>{};
     if (startDate != null) queryParams['startDate'] = startDate;
@@ -1521,7 +1585,12 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
-  Future<Map<String, dynamic>> getExportReport(String type, {String? startDate, String? endDate, String? format}) async {
+  Future<Map<String, dynamic>> getExportReport(
+    String type, {
+    String? startDate,
+    String? endDate,
+    String? format,
+  }) async {
     _ensureToken('getExportReport');
     final queryParams = <String, String>{'format': format ?? 'csv'};
     if (startDate != null) queryParams['startDate'] = startDate;
@@ -1542,19 +1611,29 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
-  Future<Area> createBranchArea(String branchId, Map<String, dynamic> data) async {
+  Future<Area> createBranchArea(
+    String branchId,
+    Map<String, dynamic> data,
+  ) async {
     final r = await _dio.post('/branches/$branchId/areas', data: data);
     return Area.fromJson(r.data);
   }
 
   @override
-  Future<Area> updateBranchArea(String branchId, String areaId, Map<String, dynamic> data) async {
+  Future<Area> updateBranchArea(
+    String branchId,
+    String areaId,
+    Map<String, dynamic> data,
+  ) async {
     final r = await _dio.put('/branches/$branchId/areas/$areaId', data: data);
     return Area.fromJson(r.data);
   }
 
   @override
-  Future<Map<String, dynamic>> deleteBranchArea(String branchId, String areaId) async {
+  Future<Map<String, dynamic>> deleteBranchArea(
+    String branchId,
+    String areaId,
+  ) async {
     final r = await _dio.delete('/branches/$branchId/areas/$areaId');
     return r.data as Map<String, dynamic>;
   }
@@ -1568,38 +1647,68 @@ class RestaurantApiService implements ApiService {
   // ── Branch-scoped drivers ──────────────────────────────────────────────────
 
   @override
-  Future<List<Driver>> getBranchDrivers(String branchId, {bool? isActive}) async {
+  Future<List<Driver>> getBranchDrivers(
+    String branchId, {
+    bool? isActive,
+  }) async {
     final params = isActive != null ? {'isActive': isActive.toString()} : null;
-    final r = await _dio.get('/branches/$branchId/drivers', queryParameters: params);
+    final r = await _dio.get(
+      '/branches/$branchId/drivers',
+      queryParameters: params,
+    );
     return (r.data as List).map((d) => Driver.fromJson(d)).toList();
   }
 
   @override
-  Future<Driver> createBranchDriver(String branchId, String name, String phone) async {
-    final r = await _dio.post('/branches/$branchId/drivers', data: {'name': name, 'phone': phone});
+  Future<Driver> createBranchDriver(
+    String branchId,
+    String name,
+    String phone,
+  ) async {
+    final r = await _dio.post(
+      '/branches/$branchId/drivers',
+      data: {'name': name, 'phone': phone},
+    );
     return Driver.fromJson(r.data);
   }
 
   @override
-  Future<Driver> updateBranchDriver(String branchId, String driverId, {String? name, String? phone, bool? isActive}) async {
+  Future<Driver> updateBranchDriver(
+    String branchId,
+    String driverId, {
+    String? name,
+    String? phone,
+    bool? isActive,
+  }) async {
     final body = <String, dynamic>{
       if (name != null) 'name': name,
       if (phone != null) 'phone': phone,
       if (isActive != null) 'isActive': isActive,
     };
-    final r = await _dio.put('/branches/$branchId/drivers/$driverId', data: body);
+    final r = await _dio.put(
+      '/branches/$branchId/drivers/$driverId',
+      data: body,
+    );
     return Driver.fromJson(r.data);
   }
 
   @override
-  Future<Map<String, dynamic>> deleteBranchDriver(String branchId, String driverId) async {
+  Future<Map<String, dynamic>> deleteBranchDriver(
+    String branchId,
+    String driverId,
+  ) async {
     final r = await _dio.delete('/branches/$branchId/drivers/$driverId');
     return r.data as Map<String, dynamic>;
   }
 
   @override
-  Future<Driver> reactivateBranchDriver(String branchId, String driverId) async {
-    final r = await _dio.post('/branches/$branchId/drivers/$driverId/reactivate');
+  Future<Driver> reactivateBranchDriver(
+    String branchId,
+    String driverId,
+  ) async {
+    final r = await _dio.post(
+      '/branches/$branchId/drivers/$driverId/reactivate',
+    );
     return Driver.fromJson(r.data as Map<String, dynamic>);
   }
 
@@ -1612,26 +1721,44 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
-  Future<Category> createBranchCategory(String branchId, Map<String, dynamic> data) async {
+  Future<Category> createBranchCategory(
+    String branchId,
+    Map<String, dynamic> data,
+  ) async {
     final r = await _dio.post('/branches/$branchId/categories', data: data);
     return Category.fromJson(r.data);
   }
 
   @override
-  Future<Category> updateBranchCategory(String branchId, String categoryId, Map<String, dynamic> data) async {
-    final r = await _dio.put('/branches/$branchId/categories/$categoryId', data: data);
+  Future<Category> updateBranchCategory(
+    String branchId,
+    String categoryId,
+    Map<String, dynamic> data,
+  ) async {
+    final r = await _dio.put(
+      '/branches/$branchId/categories/$categoryId',
+      data: data,
+    );
     return Category.fromJson(r.data);
   }
 
   @override
-  Future<Map<String, dynamic>> deleteBranchCategory(String branchId, String categoryId) async {
+  Future<Map<String, dynamic>> deleteBranchCategory(
+    String branchId,
+    String categoryId,
+  ) async {
     final r = await _dio.delete('/branches/$branchId/categories/$categoryId');
     return r.data as Map<String, dynamic>;
   }
 
   @override
-  Future<Category> reactivateBranchCategory(String branchId, String categoryId) async {
-    final r = await _dio.post('/branches/$branchId/categories/$categoryId/reactivate');
+  Future<Category> reactivateBranchCategory(
+    String branchId,
+    String categoryId,
+  ) async {
+    final r = await _dio.post(
+      '/branches/$branchId/categories/$categoryId/reactivate',
+    );
     return Category.fromJson(r.data as Map<String, dynamic>);
   }
 
@@ -1644,60 +1771,104 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
-  Future<bool> createBranchProduct(String branchId, Map<String, dynamic> data) async {
+  Future<bool> createBranchProduct(
+    String branchId,
+    Map<String, dynamic> data,
+  ) async {
     final r = await _dio.post('/branches/$branchId/products', data: data);
     return r.statusCode == 201 || r.statusCode == 200;
   }
 
   @override
-  Future<bool> updateBranchProduct(String branchId, String productId, Map<String, dynamic> data) async {
-    final r = await _dio.put('/branches/$branchId/products/$productId', data: data);
+  Future<bool> updateBranchProduct(
+    String branchId,
+    String productId,
+    Map<String, dynamic> data,
+  ) async {
+    final r = await _dio.put(
+      '/branches/$branchId/products/$productId',
+      data: data,
+    );
     return r.statusCode == 200;
   }
 
   @override
-  Future<Map<String, dynamic>> deleteBranchProduct(String branchId, String productId) async {
+  Future<Map<String, dynamic>> deleteBranchProduct(
+    String branchId,
+    String productId,
+  ) async {
     final r = await _dio.delete('/branches/$branchId/products/$productId');
     return r.data as Map<String, dynamic>;
   }
 
   @override
-  Future<Product> reactivateBranchProduct(String branchId, String productId) async {
-    final r = await _dio.post('/branches/$branchId/products/$productId/reactivate');
+  Future<Product> reactivateBranchProduct(
+    String branchId,
+    String productId,
+  ) async {
+    final r = await _dio.post(
+      '/branches/$branchId/products/$productId/reactivate',
+    );
     return Product.fromJson(r.data as Map<String, dynamic>);
   }
 
   // ── Branch-scoped customers ────────────────────────────────────────────────
 
   @override
-  Future<List<Customer>> getBranchCustomers(String branchId, {String? search}) async {
-    final params = search != null && search.isNotEmpty ? {'search': search} : null;
-    final r = await _dio.get('/branches/$branchId/customers', queryParameters: params);
+  Future<List<Customer>> getBranchCustomers(
+    String branchId, {
+    String? search,
+  }) async {
+    final params = search != null && search.isNotEmpty
+        ? {'search': search}
+        : null;
+    final r = await _dio.get(
+      '/branches/$branchId/customers',
+      queryParameters: params,
+    );
     return (r.data as List).map((c) => Customer.fromJson(c)).toList();
   }
 
   @override
-  Future<Customer> createBranchCustomer(String branchId, Map<String, dynamic> data) async {
+  Future<Customer> createBranchCustomer(
+    String branchId,
+    Map<String, dynamic> data,
+  ) async {
     final r = await _dio.post('/branches/$branchId/customers', data: data);
     if (r.statusCode == 201) return Customer.fromJson(r.data);
     throw Exception(r.data['error'] ?? 'فشل إنشاء العميل');
   }
 
   @override
-  Future<Customer> updateBranchCustomer(String branchId, String customerId, Map<String, dynamic> data) async {
-    final r = await _dio.put('/branches/$branchId/customers/$customerId', data: data);
+  Future<Customer> updateBranchCustomer(
+    String branchId,
+    String customerId,
+    Map<String, dynamic> data,
+  ) async {
+    final r = await _dio.put(
+      '/branches/$branchId/customers/$customerId',
+      data: data,
+    );
     return Customer.fromJson(r.data);
   }
 
   @override
-  Future<Map<String, dynamic>> deleteBranchCustomer(String branchId, String customerId) async {
+  Future<Map<String, dynamic>> deleteBranchCustomer(
+    String branchId,
+    String customerId,
+  ) async {
     final r = await _dio.delete('/branches/$branchId/customers/$customerId');
     return r.data as Map<String, dynamic>;
   }
 
   @override
-  Future<Customer> reactivateBranchCustomer(String branchId, String customerId) async {
-    final r = await _dio.post('/branches/$branchId/customers/$customerId/reactivate');
+  Future<Customer> reactivateBranchCustomer(
+    String branchId,
+    String customerId,
+  ) async {
+    final r = await _dio.post(
+      '/branches/$branchId/customers/$customerId/reactivate',
+    );
     return Customer.fromJson(r.data as Map<String, dynamic>);
   }
 
@@ -1710,25 +1881,38 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
-  Future<GlobalExtra> createBranchExtra(String branchId, Map<String, dynamic> data) async {
+  Future<GlobalExtra> createBranchExtra(
+    String branchId,
+    Map<String, dynamic> data,
+  ) async {
     final r = await _dio.post('/branches/$branchId/extras', data: data);
     return GlobalExtra.fromJson(r.data);
   }
 
   @override
-  Future<GlobalExtra> updateBranchExtra(String branchId, String extraId, Map<String, dynamic> data) async {
+  Future<GlobalExtra> updateBranchExtra(
+    String branchId,
+    String extraId,
+    Map<String, dynamic> data,
+  ) async {
     final r = await _dio.put('/branches/$branchId/extras/$extraId', data: data);
     return GlobalExtra.fromJson(r.data);
   }
 
   @override
-  Future<Map<String, dynamic>> deleteBranchExtra(String branchId, String extraId) async {
+  Future<Map<String, dynamic>> deleteBranchExtra(
+    String branchId,
+    String extraId,
+  ) async {
     final r = await _dio.delete('/branches/$branchId/extras/$extraId');
     return r.data as Map<String, dynamic>;
   }
 
   @override
-  Future<GlobalExtra> reactivateBranchExtra(String branchId, String extraId) async {
+  Future<GlobalExtra> reactivateBranchExtra(
+    String branchId,
+    String extraId,
+  ) async {
     final r = await _dio.post('/branches/$branchId/extras/$extraId/reactivate');
     return GlobalExtra.fromJson(r.data as Map<String, dynamic>);
   }
@@ -1736,37 +1920,61 @@ class RestaurantApiService implements ApiService {
   // ── Force delete (permanent removal, preserves denormalized order data) ──────
 
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchProduct(String branchId, String productId) async {
-    final r = await _dio.delete('/branches/$branchId/products/$productId/force');
+  Future<Map<String, dynamic>> forceDeleteBranchProduct(
+    String branchId,
+    String productId,
+  ) async {
+    final r = await _dio.delete(
+      '/branches/$branchId/products/$productId/force',
+    );
     return r.data as Map<String, dynamic>;
   }
 
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchCategory(String branchId, String categoryId) async {
-    final r = await _dio.delete('/branches/$branchId/categories/$categoryId/force');
+  Future<Map<String, dynamic>> forceDeleteBranchCategory(
+    String branchId,
+    String categoryId,
+  ) async {
+    final r = await _dio.delete(
+      '/branches/$branchId/categories/$categoryId/force',
+    );
     return r.data as Map<String, dynamic>;
   }
 
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchExtra(String branchId, String extraId) async {
+  Future<Map<String, dynamic>> forceDeleteBranchExtra(
+    String branchId,
+    String extraId,
+  ) async {
     final r = await _dio.delete('/branches/$branchId/extras/$extraId/force');
     return r.data as Map<String, dynamic>;
   }
 
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchCustomer(String branchId, String customerId) async {
-    final r = await _dio.delete('/branches/$branchId/customers/$customerId/force');
+  Future<Map<String, dynamic>> forceDeleteBranchCustomer(
+    String branchId,
+    String customerId,
+  ) async {
+    final r = await _dio.delete(
+      '/branches/$branchId/customers/$customerId/force',
+    );
     return r.data as Map<String, dynamic>;
   }
 
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchDriver(String branchId, String driverId) async {
+  Future<Map<String, dynamic>> forceDeleteBranchDriver(
+    String branchId,
+    String driverId,
+  ) async {
     final r = await _dio.delete('/branches/$branchId/drivers/$driverId/force');
     return r.data as Map<String, dynamic>;
   }
 
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchArea(String branchId, String areaId) async {
+  Future<Map<String, dynamic>> forceDeleteBranchArea(
+    String branchId,
+    String areaId,
+  ) async {
     final r = await _dio.delete('/branches/$branchId/areas/$areaId/force');
     return r.data as Map<String, dynamic>;
   }
@@ -1789,11 +1997,16 @@ class RestaurantApiService implements ApiService {
     return [];
   }
 
-  Future<ToggleWebOrdersResult> toggleBranchWebOrders(String branchId, bool accepting) async {
+  Future<ToggleWebOrdersResult> toggleBranchWebOrders(
+    String branchId,
+    bool accepting,
+  ) async {
     _ensureToken('toggleBranchWebOrders');
     try {
       final response = await http.patch(
-        Uri.parse('${UrlHelper.getApiUrl()}/branches/$branchId/toggle-web-orders'),
+        Uri.parse(
+          '${UrlHelper.getApiUrl()}/branches/$branchId/toggle-web-orders',
+        ),
         headers: _headers,
         body: jsonEncode({'acceptingWebOrders': accepting}),
       );
@@ -1817,7 +2030,10 @@ class RestaurantApiService implements ApiService {
     _ensureToken('getPrinters');
     try {
       final response = await http
-          .get(Uri.parse('${UrlHelper.getApiUrl()}/printers'), headers: _headers)
+          .get(
+            Uri.parse('${UrlHelper.getApiUrl()}/printers'),
+            headers: _headers,
+          )
           .timeout(const Duration(seconds: 5));
       if (response.statusCode == 200) {
         return List<Map<String, dynamic>>.from(jsonDecode(response.body));
@@ -1845,7 +2061,10 @@ class RestaurantApiService implements ApiService {
     return null;
   }
 
-  Future<Map<String, dynamic>?> updatePrinter(String id, Map<String, dynamic> data) async {
+  Future<Map<String, dynamic>?> updatePrinter(
+    String id,
+    Map<String, dynamic> data,
+  ) async {
     _ensureToken('updatePrinter');
     try {
       final response = await http.put(
@@ -1866,7 +2085,10 @@ class RestaurantApiService implements ApiService {
     _ensureToken('deletePrinter');
     try {
       final response = await http
-          .delete(Uri.parse('${UrlHelper.getApiUrl()}/printers/$id'), headers: _headers)
+          .delete(
+            Uri.parse('${UrlHelper.getApiUrl()}/printers/$id'),
+            headers: _headers,
+          )
           .timeout(const Duration(seconds: 5));
       return response.statusCode == 200 || response.statusCode == 204;
     } catch (e) {
@@ -1922,6 +2144,195 @@ class RestaurantApiService implements ApiService {
       debugPrint('syncPull error ($table): $e');
     }
     return [];
+  }
+
+  // ── Hybrid-auth device endpoints ────────────────────────────────────────
+
+  /// Validates whether [userId] is still active on the server.
+  /// Returns `{active, pinHash?, name?, role?}` or null on timeout/error.
+  /// Uses the stored device JWT token (refreshed on each login).
+  Future<Map<String, dynamic>?> validateUser(String userId) async {
+    if (_token == null) return null;
+    try {
+      final response = await http
+          .get(
+            Uri.parse('${UrlHelper.getApiUrl()}/auth/validate-user/$userId'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 3));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return null; // 401/403 → expired token → treat as offline
+    } catch (_) {
+      return null; // timeout / network error → treat as offline
+    }
+  }
+
+  /// Fetches the active user list for the current branch from the server.
+  /// Returns empty list on timeout/error.
+  Future<List<Map<String, dynamic>>> getBranchUsers() async {
+    if (_token == null) return [];
+    try {
+      final response = await http
+          .get(
+            Uri.parse('${UrlHelper.getApiUrl()}/auth/branch-users'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        return List<Map<String, dynamic>>.from(
+          (jsonDecode(response.body) as List).map(
+            (e) => Map<String, dynamic>.from(e as Map),
+          ),
+        );
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// Called during bootstrap — logs in with just a PIN, server uses main branch.
+  /// Returns raw response map including user.pin (bcrypt hash) on success, null on fail.
+  Future<Map<String, dynamic>?> loginWithPinOnly(String pin) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('${UrlHelper.getApiUrl()}/auth/login'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'pin': pin, 'appType': 'unified'}),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        _token = data['token'] as String?;
+        return data;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Fetches branch users WITH their pin hashes (admin-only endpoint).
+  /// Used to populate local DB so PIN-based login works offline.
+  Future<List<Map<String, dynamic>>> getBranchUsersWithPins(
+    String branchId,
+  ) async {
+    if (_token == null) return [];
+    try {
+      final response = await http
+          .get(
+            Uri.parse('${UrlHelper.getApiUrl()}/branches/$branchId/users'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        return List<Map<String, dynamic>>.from(
+          (jsonDecode(response.body) as List).map(
+            (e) => Map<String, dynamic>.from(e as Map),
+          ),
+        );
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  // ── Buffer sync endpoints (branch → server → admin) ─────────────────────
+
+  /// Branch pushes operational data to the server buffer.
+  /// Returns true on success. [apiKey] optional — used instead of the JWT
+  /// when the device authenticates as a branch.
+  Future<bool> pushSyncBuffer(
+    Map<String, dynamic> payload, {
+    String dataType = 'mixed',
+    String? apiKey,
+  }) async {
+    try {
+      final headers = <String, String>{
+        'Content-Type': 'application/json',
+        if (apiKey != null && apiKey.isNotEmpty)
+          'X-Api-Key': apiKey
+        else if (_token != null)
+          'Authorization': 'Bearer $_token',
+        if (_activeBranchId != null) 'X-Branch-ID': _activeBranchId!,
+      };
+      final response = await http
+          .post(
+            Uri.parse('${UrlHelper.getApiUrl()}/sync/buffer'),
+            headers: headers,
+            body: jsonEncode({'dataType': dataType, 'payload': payload}),
+          )
+          .timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('pushSyncBuffer error: $e');
+      return false;
+    }
+  }
+
+  /// Admin pulls all pending buffered items.
+  /// Returns `{items: [...], count: N}` or null on error.
+  Future<Map<String, dynamic>?> pullSyncBuffer() async {
+    if (_token == null) return null;
+    try {
+      final response = await http
+          .get(
+            Uri.parse('${UrlHelper.getApiUrl()}/sync/buffer'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+    } catch (e) {
+      debugPrint('pullSyncBuffer error: $e');
+    }
+    return null;
+  }
+
+  /// Admin confirms receipt → server deletes the buffer items.
+  Future<bool> clearSyncBuffer(List<String> ids) async {
+    if (_token == null || ids.isEmpty) return false;
+    try {
+      final response = await http
+          .delete(
+            Uri.parse('${UrlHelper.getApiUrl()}/sync/buffer'),
+            headers: _headers,
+            body: jsonEncode({'ids': ids}),
+          )
+          .timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('clearSyncBuffer error: $e');
+      return false;
+    }
+  }
+
+  /// Admin: per-branch sync/connection status.
+  /// Returns a map of branchId → isOnline (POS connected). Empty on error.
+  Future<Map<String, bool>> getBranchSyncStatus() async {
+    if (_token == null) return {};
+    try {
+      final response = await http
+          .get(
+            Uri.parse('${UrlHelper.getApiUrl()}/sync/buffer/status'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final list = (data['status'] as List?) ?? const [];
+        final result = <String, bool>{};
+        for (final raw in list) {
+          final item = Map<String, dynamic>.from(raw as Map);
+          final id = item['branchId'] as String? ?? '';
+          if (id.isEmpty) continue;
+          result[id] = (item['isBranchOnline'] as bool?) ?? false;
+        }
+        return result;
+      }
+    } catch (_) {
+      // Silently ignore — expected when server is unreachable or URL isn't configured.
+    }
+    return {};
   }
 }
 

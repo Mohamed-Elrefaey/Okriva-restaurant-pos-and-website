@@ -358,11 +358,20 @@ class AdminLayoutState extends State<AdminLayout> {
 
       if (!mounted) return;
       try {
-        final auth = context.read<AuthProvider>();
-        final rid  = auth.currentUser?.restaurantId ?? '';
-        await context.read<ProductsProvider>().loadData(
-          restaurantId: rid.isNotEmpty ? rid : null,
-        );
+        // Use the branch-scoped path (branchId) rather than the global restaurantId path.
+        // After migrateCatalogToBranchId, all catalog rows live under BranchProvider.currentBranchId
+        // (the server UUID). auth.currentUser.restaurantId may be a stale local UUID,
+        // causing the global path to find 0 products.
+        final branchId = context.read<BranchProvider>().currentBranchId ?? '';
+        if (branchId.isNotEmpty) {
+          await context.read<ProductsProvider>().loadData(branchId: branchId);
+        } else {
+          final auth = context.read<AuthProvider>();
+          final rid  = auth.currentUser?.restaurantId ?? '';
+          await context.read<ProductsProvider>().loadData(
+            restaurantId: rid.isNotEmpty ? rid : null,
+          );
+        }
       } catch (e) {
         debugPrint('Admin products load failed (non-critical): $e');
       }
