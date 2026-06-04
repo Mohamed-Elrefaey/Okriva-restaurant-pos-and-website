@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/user_model.dart';
-import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
-import 'package:quickserve_shared/services/offline_storage_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
-import '../../services/restaurant_api_service.dart';
+import '../../services/local_database.dart';
 import '../../providers/users_provider.dart';
 
 class UsersScreen extends StatefulWidget {
@@ -28,11 +26,10 @@ class _UsersScreenState extends State<UsersScreen> {
   Future<void> _loadData() async {
     await context.read<UsersProvider>().loadUsers();
     try {
-      final api = context.read<RestaurantApiService>();
-      final branchData = await api.getBranches();
+      final branchData = await LocalDatabase.getLocalBranches();
       if (mounted) {
         setState(() {
-          _branches = branchData.map((e) => BranchInfo.fromJson(e)).toList();
+          _branches = branchData.map((e) => BranchInfo.fromLocal(e)).toList();
         });
       }
     } catch (_) {}
@@ -161,7 +158,6 @@ class _UsersScreenState extends State<UsersScreen> {
   }
 
   void _showUserDialog(BuildContext context, {User? user, required List<BranchInfo> branches}) {
-    final nameController = TextEditingController(text: user?.name ?? '');
     final usernameController =
         TextEditingController(text: user?.username ?? '');
     final pinController = TextEditingController(text: user?.pin ?? '');
@@ -184,15 +180,6 @@ class _UsersScreenState extends State<UsersScreen> {
                             child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                              TextFormField(
-                                  controller: nameController,
-                                  decoration: const InputDecoration(
-                                      labelText: 'الاسم'),
-                                  validator: (v) => v == null ||
-                                          v.trim().isEmpty
-                                      ? 'مطلوب'
-                                      : null),
-                              const SizedBox(height: 16),
                               TextFormField(
                                   controller: usernameController,
                                   decoration: const InputDecoration(
@@ -272,7 +259,7 @@ class _UsersScreenState extends State<UsersScreen> {
 
                         final provider = context.read<UsersProvider>();
                         final data = {
-                          'name': nameController.text.trim(),
+                          'name': usernameController.text.trim(),
                           'username': usernameController.text.trim(),
                           'pin': pinController.text.trim(),
                           'role': selectedRole,
@@ -288,27 +275,7 @@ class _UsersScreenState extends State<UsersScreen> {
                         } else {
                           createdUser = await provider.createUser(data);
                           success = createdUser != null;
-                          if (success && selectedRole == 'CASHIER') {
-                            try {
-                              final authProvider = context.read<AuthProvider>();
-                              final restaurantId = authProvider.currentUser?.restaurantId;
-                              if (restaurantId != null) {
-                                await OfflineStorageService.addSingleOfflineUser(
-                                  {
-                                    'id': createdUser.id,
-                                    'name': createdUser.name,
-                                    'username': createdUser.username,
-                                    'pin': createdUser.pin,
-                                    'role': createdUser.role,
-                                    'isActive': createdUser.isActive,
-                                  },
-                                  restaurantId,
-                                );
-                              }
-                            } catch (e) {
-                              // Silent fail - best effort
-                            }
-                          }
+                          // User already saved to local SQLite by UsersProvider.createUser()
                         }
                         if (ctx.mounted) {
                           Navigator.pop(ctx);

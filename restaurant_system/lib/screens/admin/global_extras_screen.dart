@@ -275,14 +275,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
           const Expanded(
             flex: 3,
             child: Text(
-              'الاسم (عربي)',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-          const Expanded(
-            flex: 2,
-            child: Text(
-              'الاسم (إنجليزي)',
+              'الاسم',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
           ),
@@ -328,11 +321,10 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
           Expanded(
             flex: 3,
             child: Text(
-              extra.nameAr,
+              extra.nameAr.isNotEmpty ? extra.nameAr : extra.name,
               style: const TextStyle(fontWeight: FontWeight.w500),
             ),
           ),
-          Expanded(flex: 2, child: Text(extra.name)),
           Expanded(
             flex: 1,
             child: Text(
@@ -396,7 +388,6 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
 
   void _showAddExtraDialog(String branchId) {
     final nameArCtrl = TextEditingController();
-    final nameCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
     showDialog(
       context: context,
@@ -408,16 +399,8 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
             TextField(
               controller: nameArCtrl,
               decoration: const InputDecoration(
-                labelText: 'الاسم (عربي) *',
+                labelText: 'الاسم *',
                 hintText: 'مثال: جبنة إضافية',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'الاسم (إنجليزي)',
-                hintText: 'مثال: Extra Cheese',
               ),
             ),
             const SizedBox(height: 12),
@@ -442,7 +425,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
               final price = double.tryParse(priceCtrl.text) ?? 0;
               await LocalDataService.saveExtra({
                 'nameAr': nameArCtrl.text,
-                'name': nameCtrl.text.isNotEmpty ? nameCtrl.text : nameArCtrl.text,
+                'name': nameArCtrl.text,
                 'price': price,
                 'isActive': true,
               });
@@ -459,9 +442,8 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
   }
 
   void _showEditExtraDialog(GlobalExtra extra, String branchId) {
-    final nameArCtrl = TextEditingController(text: extra.nameAr);
-    final nameCtrl = TextEditingController(text: extra.name);
-    final priceCtrl = TextEditingController(text: extra.price.toString());
+    final nameArCtrl = TextEditingController(text: extra.nameAr.isNotEmpty ? extra.nameAr : extra.name);
+    final priceCtrl = TextEditingController(text: extra.price.toStringAsFixed(0));
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -471,18 +453,13 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
           children: [
             TextField(
               controller: nameArCtrl,
-              decoration: const InputDecoration(labelText: 'الاسم (عربي)'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(labelText: 'الاسم (إنجليزي)'),
+              decoration: const InputDecoration(labelText: 'الاسم'),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: priceCtrl,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'السعر'),
+              decoration: const InputDecoration(labelText: 'السعر', prefixText: 'ج.م '),
             ),
           ],
         ),
@@ -497,7 +474,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
               await LocalDataService.saveExtra({
                 'id': extra.id,
                 'nameAr': nameArCtrl.text,
-                'name': nameCtrl.text,
+                'name': nameArCtrl.text,
                 'price': price,
                 'isActive': extra.isActive,
               });
