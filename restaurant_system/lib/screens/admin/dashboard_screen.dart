@@ -2,9 +2,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/order_model.dart';
-import 'package:quickserve_shared/providers/orders_provider.dart';
-import 'package:quickserve_shared/providers/products_provider.dart';
+import 'package:quickserve_shared/models/product_model.dart';
+import 'package:quickserve_shared/providers/time_settings_provider.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/widgets/common/stats_card.dart';
+import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
+import 'package:restaurant_system/main.dart';
+import 'package:restaurant_system/providers/branch_provider.dart';
+import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/widgets/charts/sales_chart.dart';
 import 'package:restaurant_system/widgets/charts/orders_pie_chart.dart';
 
@@ -17,24 +22,102 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   Timer? _autoRefreshTimer;
+  List<Order> _orders = [];
+  List<Product> _products = [];
+  bool _isLoading = true;
+  BranchProvider? _branchProvider;
+  String? _lastBranchKey;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadDashboard());
     _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) context.read<OrdersProvider>().loadOrders();
+      if (mounted) _loadDashboard();
     });
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bp = Provider.of<BranchProvider>(context, listen: false);
+    if (_branchProvider != bp) {
+      _branchProvider?.removeListener(_onBranchChanged);
+      _branchProvider = bp;
+      _branchProvider!.addListener(_onBranchChanged);
+      _lastBranchKey = _branchKey(bp);
+    }
+  }
+
+  String _branchKey(BranchProvider bp) =>
+      bp.isAllSelected ? '__all__' : (bp.currentBranchId ?? '');
+
+  void _onBranchChanged() {
+    final bp = _branchProvider;
+    if (bp == null) return;
+    final key = _branchKey(bp);
+    if (key == _lastBranchKey) return; // ignore non-selection notifications (e.g. status dots)
+    _lastBranchKey = key;
+    _loadDashboard();
+  }
+
+  @override
   void dispose() {
+    _branchProvider?.removeListener(_onBranchChanged);
     _autoRefreshTimer?.cancel();
     super.dispose();
   }
 
+  Future<void> _loadDashboard() async {
+    try {
+      final bp = context.read<BranchProvider>();
+      final branchId = bp.currentBranchId;
+      if (branchId == null || branchId.isEmpty) {
+        if (mounted) setState(() { _orders = []; _products = []; _isLoading = false; });
+        return;
+      }
+
+      // Aggregate across all branches when "الكل" is selected.
+      final ordersData = bp.isAllSelected
+          ? await LocalDatabase.getAllBranchesOrdersNormalized(ownBranchId: branchId)
+          : await OfflineDatabaseService.getAllOrders(branchId);
+      final productsData = await OfflineDatabaseService.getProducts(branchId);
+
+      if (mounted) {
+        setState(() {
+          _orders = ordersData.map((o) => Order.fromJson(o)).toList();
+          _products = productsData.map((p) => Product.fromJson(<String, dynamic>{
+            'id': p['id'],
+            'name': p['name'],
+            'nameAr': p['name_ar'] ?? p['name'],
+            'type': p['type'],
+            'categoryId': p['category_id'],
+            'isActive': p['is_active'] == 1,
+            'isAvailable': p['is_available'] == 1,
+            'createdAt': DateTime.now().toIso8601String(),
+            'updatedAt': DateTime.now().toIso8601String(),
+          })).toList();
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Dashboard _loadDashboard error: $e');
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  List<Order> get _todayOrders => _orders.where((o) {
+    final now = TimeHelper.now();
+    return o.createdAt.year == now.year &&
+        o.createdAt.month == now.month &&
+        o.createdAt.day == now.day;
+  }).toList();
+
+  double get _todayRevenue => _todayOrders.fold(0.0, (sum, o) => sum + o.total);
+
   Map<DateTime, double> _computeDailySales(List<Order> orders) {
     final result = <DateTime, double>{};
-    final now = DateTime.now();
+    final now = TimeHelper.now();
     for (int i = 6; i >= 0; i--) {
       result[DateTime(now.year, now.month, now.day - i)] = 0;
     }
@@ -114,44 +197,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return BranchAwareScaffold(
+      showAllTab: true,
+      bodyBuilder: (_) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textSecondary = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
 
-    return Consumer2<OrdersProvider, ProductsProvider>(
-      builder: (context, ordersProvider, productsProvider, _) {
-        final todayOrders = ordersProvider.todayOrders;
-        final todayRevenue = ordersProvider.todayRevenue;
-        final allOrders = ordersProvider.orders;
-        final dailySales = _computeDailySales(allOrders);
-        final statusCounts = _computeStatusCounts(allOrders);
-        final topProducts = _computeTopProducts(allOrders);
-        final sorted = allOrders.where((o) => o.status != 'CANCELLED').toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        final recentOrders = sorted.take(5).toList();
-        final totalOrders = allOrders.length;
-        final totalProducts = productsProvider.products.length;
+    final todayOrders = _todayOrders;
+    final todayRevenue = _todayRevenue;
+    final allOrders = _orders;
+    final dailySales = _computeDailySales(allOrders);
+    final statusCounts = _computeStatusCounts(allOrders);
+    final topProducts = _computeTopProducts(allOrders);
+    final sorted = allOrders.where((o) => o.status != 'CANCELLED').toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final recentOrders = sorted.take(5).toList();
+    final totalOrders = allOrders.length;
+    final totalProducts = _products.length;
 
-        return RefreshIndicator(
-          onRefresh: () async {
-            await Future.wait([
-              ordersProvider.loadOrders(),
-              productsProvider.loadData(forceApi: true),
-            ]);
-          },
-          child: ListView(
-            padding: const EdgeInsets.all(24),
-            children: [
-              _buildHeader(isDark),
-              const SizedBox(height: 24),
-              _buildStatsRow(todayRevenue, todayOrders.length, totalOrders, totalProducts, isDark),
-              const SizedBox(height: 24),
-              _buildChartsRow(dailySales, statusCounts, totalOrders, ordersProvider.isLoading, isDark),
-              const SizedBox(height: 24),
-              _buildBottomRow(topProducts, recentOrders, textSecondary, isDark),
-            ],
-          ),
-        );
-      },
+    return RefreshIndicator(
+      onRefresh: _loadDashboard,
+      child: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          _buildHeader(isDark),
+          const SizedBox(height: 24),
+          _buildStatsRow(todayRevenue, todayOrders.length, totalOrders, totalProducts, isDark),
+          const SizedBox(height: 24),
+          _buildChartsRow(dailySales, statusCounts, totalOrders, _isLoading, isDark),
+          const SizedBox(height: 24),
+          _buildBottomRow(topProducts, recentOrders, textSecondary, isDark),
+        ],
+      ),
     );
   }
 
@@ -309,7 +390,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               );
             }),
           const SizedBox(height: 8),
-          TextButton.icon(onPressed: () {},
+          TextButton.icon(onPressed: _showBestProductsDialog,
             icon: const Icon(Icons.arrow_forward, size: 16), label: const Text('عرض الكل', style: TextStyle(fontSize: 13))),
         ],
       ),
@@ -374,10 +455,50 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             )),
           const SizedBox(height: 8),
-          TextButton.icon(onPressed: () {},
+          TextButton.icon(onPressed: _navigateToOrdersTab,
             icon: const Icon(Icons.arrow_forward, size: 16), label: const Text('عرض الكل', style: TextStyle(fontSize: 13))),
         ],
       ),
+    );
+  }
+
+  void _navigateToOrdersTab() {
+    final adminNav = context.findAncestorStateOfType<AdminLayoutState>();
+    adminNav?.navigateToTab(1); // الطلبات (orders) tab index
+  }
+
+  /// Aggregate every product across all loaded orders, sorted by quantity sold.
+  List<Map<String, dynamic>> _computeAllProducts() {
+    final map = <String, Map<String, dynamic>>{};
+    for (final order in _orders) {
+      if (order.status == 'CANCELLED') continue;
+      for (final item in order.items) {
+        final key = item.productId.isNotEmpty ? item.productId : item.productName;
+        if (key.isEmpty) continue;
+        final existing = map[key];
+        if (existing != null) {
+          existing['qty'] = (existing['qty'] as int) + item.quantity;
+          existing['revenue'] = (existing['revenue'] as double) + item.totalPrice;
+        } else {
+          map[key] = {
+            'name': item.productName,
+            'category': item.sizeName ?? '', // الحجم (الفئة غير متوفرة على بنود الطلب)
+            'qty': item.quantity,
+            'revenue': item.totalPrice,
+          };
+        }
+      }
+    }
+    final sorted = map.values.toList()
+      ..sort((a, b) => (b['qty'] as int).compareTo(a['qty'] as int));
+    return sorted;
+  }
+
+  void _showBestProductsDialog() {
+    final products = _computeAllProducts();
+    showDialog(
+      context: context,
+      builder: (_) => _BestProductsDialog(products: products),
     );
   }
 }
@@ -386,4 +507,113 @@ class _TopProduct {
   final String name;
   final double revenue;
   _TopProduct({required this.name, required this.revenue});
+}
+
+class _BestProductsDialog extends StatelessWidget {
+  final List<Map<String, dynamic>> products;
+
+  const _BestProductsDialog({required this.products});
+
+  Color _rankColor(int index) {
+    return switch (index) {
+      0 => Colors.amber.shade600, // 🥇
+      1 => Colors.grey.shade500, // 🥈
+      2 => Colors.brown.shade400, // 🥉
+      _ => Colors.blueGrey.shade600,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 40),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // ── Header ──
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade700,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.emoji_events, color: Colors.white, size: 20),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text('أفضل المنتجات مبيعاً',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white),
+                      onPressed: () => Navigator.pop(context),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
+                  ],
+                ),
+              ),
+              // ── Content ──
+              if (products.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Text('لا توجد مبيعات بعد', style: TextStyle(color: Colors.grey)),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.all(8),
+                    itemCount: products.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, index) {
+                      final p = products[index];
+                      final qty = p['qty'] as int;
+                      final revenue = p['revenue'] as double;
+                      final name = p['name'] as String;
+                      final category = p['category'] as String;
+                      return ListTile(
+                        dense: true,
+                        leading: CircleAvatar(
+                          radius: 16,
+                          backgroundColor: _rankColor(index),
+                          child: Text('${index + 1}',
+                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                        ),
+                        title: Text(name, style: const TextStyle(fontSize: 13)),
+                        subtitle: category.isNotEmpty
+                            ? Text(category, style: const TextStyle(fontSize: 11, color: Colors.grey))
+                            : null,
+                        trailing: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text('${revenue.toInt()} ج.م',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            Text('$qty وحدة',
+                                style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              // ── Footer ──
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text('${products.length} منتج',
+                    style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

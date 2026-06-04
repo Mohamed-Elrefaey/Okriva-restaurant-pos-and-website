@@ -252,12 +252,19 @@ class AdminLayout extends StatefulWidget {
   const AdminLayout({super.key});
 
   @override
-  State<AdminLayout> createState() => _AdminLayoutState();
+  State<AdminLayout> createState() => AdminLayoutState();
 }
 
-class _AdminLayoutState extends State<AdminLayout> {
+class AdminLayoutState extends State<AdminLayout> {
   int _selectedIndex = 0;
   Timer? _branchStatusTimer;
+
+  /// Switch the admin navigation rail to the given tab index.
+  void navigateToTab(int index) {
+    if (index >= 0 && index < _screens.length) {
+      setState(() => _selectedIndex = index);
+    }
+  }
 
   @override
   void initState() {
