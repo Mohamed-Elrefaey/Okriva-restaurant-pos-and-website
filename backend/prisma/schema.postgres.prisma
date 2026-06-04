@@ -188,6 +188,7 @@ model Order {
   areaId        String?
   area          Area?     @relation(fields: [areaId], references: [id])
 
+  offlineId     String?
   orderNumber   String
   source        String   @default("cashier")
   orderType     String   @default("dine_in")
