@@ -1,6 +1,11 @@
+import 'url_helper.dart';
+
 class ApiConstants {
-  static const String baseUrl = 'http://localhost:5000/api';
-  static const String socketUrl = 'http://localhost:5000';
+  // Origin-aware: on the web these resolve to the page's own origin (the
+  // backend serves the web build), so HTTP + Socket.IO are same-origin and
+  // work on any host/port. On desktop they fall back to localhost:5000.
+  static String get baseUrl => UrlHelper.getApiUrl();
+  static String get socketUrl => UrlHelper.getBaseUrl();
 }
 
 class AppConfig {
