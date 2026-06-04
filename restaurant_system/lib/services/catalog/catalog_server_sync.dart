@@ -66,6 +66,7 @@ class CatalogServerSync {
     final extras     = await OfflineDatabaseService.getAllGlobalExtras(branchId);
     final areas      = await LocalDataService.getAreas();    // broadened query
     final drivers    = await LocalDataService.getDrivers();  // broadened query
+    final branches   = await _getLocalBranches();
 
     final headers = {
       'Content-Type': 'application/json',
@@ -128,9 +129,21 @@ class CatalogServerSync {
           .timeout(timeout);
     }
 
+    // Push branches so the customer web sees all local branches
+    if (branches.isNotEmpty) {
+      await http
+          .post(
+            Uri.parse('$baseUrl/branches/bulk-sync'),
+            headers: headers,
+            body: jsonEncode({'items': branches}),
+          )
+          .timeout(timeout);
+    }
+
     debugPrint('CatalogServerSync: pushed ${categories.length} categories, '
         '${products.length} products, ${extras.length} extras, '
-        '${areas.length} areas, ${drivers.length} drivers to server');
+        '${areas.length} areas, ${drivers.length} drivers, '
+        '${branches.length} branches to server');
   }
 
   static Future<String> _resolveBranchId(String restaurantId) async {
@@ -153,6 +166,15 @@ class CatalogServerSync {
       return all.isNotEmpty ? (all.first['id'] as String? ?? '') : restaurantId;
     } catch (_) {
       return restaurantId;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> _getLocalBranches() async {
+    try {
+      final db = await LocalDatabase.database;
+      return await db.query('branch', where: 'is_active = 1');
+    } catch (_) {
+      return [];
     }
   }
 

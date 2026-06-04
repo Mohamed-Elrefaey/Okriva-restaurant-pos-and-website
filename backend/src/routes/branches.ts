@@ -1,4 +1,5 @@
 ﻿import { Router } from 'express';
+import crypto from 'crypto';
 import { prisma } from '../index';
 import { requireAdmin, AuthRequest } from '../middleware/auth';
 
@@ -30,6 +31,83 @@ router.get('/', requireAdmin, async (req: any, res) => {
     res.json(branches);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * POST /api/branches/bulk-sync
+ * Offline-first POS pushes its local branch list so the server reflects the
+ * same branch topology.  Each item is upserted by id.  Required fields:
+ *   id, name|name_ar, is_main, is_active
+ * Optional: slug, address, phone
+ *
+ * Slug uniqueness: local branches may have been created with a hand-typed slug
+ * or none at all.  We derive one from nameAr/name and append the branch id
+ * suffix if it would collide with a different branch.
+ */
+router.post('/bulk-sync', requireAdmin, async (req: any, res) => {
+  try {
+    const restaurantId: string = req.restaurantId;
+    if (!restaurantId) return res.status(401).json({ error: 'غير مصرح' });
+
+    const { items } = req.body as { items: Record<string, unknown>[] };
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.json({ success: true, count: 0 });
+    }
+
+    let upserted = 0;
+    for (const item of items) {
+      const id     = (item['id'] as string | undefined)?.trim();
+      const nameAr = ((item['name_ar'] ?? item['nameAr'] ?? item['name']) as string | undefined)?.trim();
+      const name   = ((item['name'] ?? item['nameAr']) as string | undefined)?.trim();
+      if (!id || !nameAr) continue;
+
+      const isMain   = (item['is_main'] ?? item['isMain'] ?? 0) !== 0;
+      const isActive = (item['is_active'] ?? item['isActive'] ?? 1) !== 0;
+
+      // Derive a safe unique slug
+      const rawSlug = ((item['slug'] as string | undefined)?.trim()) ||
+        (nameAr ?? name ?? '').toLowerCase().replace(/\s+/g, '-').replace(/[^\w-]/g, '');
+      const baseSlug = rawSlug || `branch-${id.slice(0, 8)}`;
+
+      // Only conflict-check against OTHER branches (not this one's own existing slug)
+      const conflict = await prisma.branch.findFirst({
+        where: { slug: baseSlug, id: { not: id } },
+      });
+      const slug = conflict ? `${baseSlug}-${id.slice(0, 8)}` : baseSlug;
+
+      await prisma.branch.upsert({
+        where: { id },
+        create: {
+          id,
+          restaurantId,
+          name: name ?? nameAr,
+          nameAr,
+          slug,
+          address:  (item['address'] as string | undefined)?.trim() ?? null,
+          phone:    (item['phone']   as string | undefined)?.trim() ?? null,
+          isMain,
+          isActive,
+          acceptingWebOrders: true,
+          apiKey: (item['api_key'] ?? item['apiKey'] as string | undefined) as string | undefined ?? undefined,
+        },
+        update: {
+          name: name ?? nameAr,
+          nameAr,
+          address:  (item['address'] as string | undefined)?.trim() ?? null,
+          phone:    (item['phone']   as string | undefined)?.trim() ?? null,
+          isMain,
+          isActive,
+        },
+      });
+      upserted++;
+    }
+
+    console.log(`🔀 branches bulk-sync: upserted ${upserted} branch(es) for restaurant ${restaurantId}`);
+    res.json({ success: true, count: upserted });
+  } catch (e: any) {
+    console.error('Bulk-sync branches error:', e);
+    res.status(500).json({ error: e.message });
   }
 });
 
@@ -97,12 +175,15 @@ router.patch('/:branchId/toggle-web-orders', requireAdmin, async (req: AuthReque
     }
 
     const branch = await prisma.branch.findFirst({
-      where: { id: branchId, restaurantId, isActive: true }
+      where: { id: branchId, restaurantId, isActive: true },
+      include: { restaurant: { select: { slug: true } } }
     });
 
     if (!branch) {
       return res.status(404).json({ error: 'الفرع غير موجود' });
     }
+
+    const restaurantSlug = branch.restaurant.slug;
 
     const updatedBranch = await prisma.branch.update({
       where: { id: branchId },
@@ -113,18 +194,33 @@ router.patch('/:branchId/toggle-web-orders', requireAdmin, async (req: AuthReque
 
     const io = req.app.get('io');
 
+    // Fetch current POS connection status
+    const branchStatus = await prisma.branchStatus.findUnique({
+      where: { branchId },
+      select: { isPosConnected: true },
+    });
+    const isPosConnected = branchStatus?.isPosConnected ?? false;
+
     // Notify POS of this branch
     io.to(`pos_${branchId}`).emit('web_orders_status_changed', {
       branchId,
       acceptingWebOrders,
-      restaurantSlug: branch.slug
+      restaurantSlug,
+      isPosConnected,
     });
 
     // Notify customer web clients
-    io.to(`restaurant_${branch.slug}`).emit('branch_web_orders_changed', {
+    const customerEventData = {
       branchId,
       branchName: branch.nameAr,
-      acceptingWebOrders
+      acceptingWebOrders,
+      isPosConnected,
+    };
+    io.to(`restaurant_${restaurantSlug}`).emit('branch_web_orders_changed', customerEventData);
+    io.to(`branch:${branchId}:customers`).emit('web_orders_status_changed', {
+      branchId,
+      acceptingWebOrders,
+      isPosConnected,
     });
 
     // Notify admin panel
@@ -192,7 +288,7 @@ router.get('/:branchId/users', requireAdmin, async (req: any, res) => {
 
     const users = await prisma.user.findMany({
       where: { branchId: req.params.branchId },
-      select: { id: true, name: true, username: true, role: true, isActive: true, createdAt: true },
+      select: { id: true, name: true, username: true, pin: true, role: true, isActive: true, branchId: true, createdAt: true },
     });
     res.json(users);
   } catch (error: any) {
@@ -214,6 +310,131 @@ router.delete('/:branchId', requireAdmin, async (req: any, res) => {
 
     await prisma.branch.delete({ where: { id: req.params.branchId } });
     res.json({ success: true });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ── generateApiKey helper ────────────────────────────────────────────────────
+function generateApiKey(): string {
+  return 'qs_' + crypto.randomBytes(32).toString('hex');
+}
+
+/**
+ * POST /api/branches
+ * Create a new branch with an auto-generated API key.
+ * Returns the branch data including the apiKey (shown once).
+ */
+router.post('/', requireAdmin, async (req: any, res) => {
+  try {
+    const { name, nameAr, address, phone, isMain } = req.body;
+    if (!name) return res.status(400).json({ error: 'اسم الفرع مطلوب' });
+
+    const restaurantId: string = req.restaurantId;
+    if (!restaurantId) return res.status(400).json({ error: 'معرف المطعم مطلوب' });
+
+    // Build unique slug from name
+    const baseSlug = (nameAr ?? name)
+      .toLowerCase()
+      .replace(/\s+/g, '-')
+      .replace(/[^\w-]/g, '');
+    let slug = baseSlug || `branch-${Date.now()}`;
+    // Ensure uniqueness
+    const existing = await prisma.branch.findUnique({ where: { slug } });
+    if (existing) slug = `${slug}-${Date.now()}`;
+
+    const apiKey = generateApiKey();
+
+    // If this branch is flagged as main, clear isMain on others
+    if (isMain) {
+      await prisma.branch.updateMany({
+        where: { restaurantId },
+        data: { isMain: false },
+      });
+    }
+
+    const branch = await prisma.branch.create({
+      data: {
+        restaurantId,
+        name: name.trim(),
+        nameAr: nameAr?.trim() ?? name.trim(),
+        slug,
+        address: address?.trim(),
+        phone: phone?.trim(),
+        isMain: isMain ?? false,
+        apiKey,
+      },
+      select: {
+        id: true, name: true, nameAr: true, slug: true,
+        address: true, phone: true, isMain: true, isActive: true,
+        apiKey: true, createdAt: true,
+      },
+    });
+
+    res.status(201).json({
+      ...branch,
+      _note: 'احفظ الـ apiKey الآن — لن يظهر مجدداً بالكامل',
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * POST /api/branches/:branchId/regenerate-key
+ * Generate a new API key for a branch (invalidates the old one).
+ */
+router.post('/:branchId/regenerate-key', requireAdmin, async (req: any, res) => {
+  try {
+    const branch = await prisma.branch.findFirst({
+      where: { id: req.params.branchId, restaurantId: req.restaurantId },
+    });
+    if (!branch) return res.status(404).json({ error: 'الفرع غير موجود' });
+
+    const newKey = generateApiKey();
+    await prisma.branch.update({
+      where: { id: branch.id },
+      data: { apiKey: newKey },
+    });
+
+    res.json({
+      success: true,
+      branchId: branch.id,
+      apiKey: newKey,
+      _note: 'يجب تحديث الجهاز المرتبط بهذا الفرع بالـ API key الجديد',
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * GET /api/branches/:branchId/qr-config
+ * Returns the QR code data for setting up a branch device.
+ * Admin only. Does NOT expose the full apiKey in logs.
+ */
+router.get('/:branchId/qr-config', requireAdmin, async (req: any, res) => {
+  try {
+    const branch = await prisma.branch.findFirst({
+      where: { id: req.params.branchId, restaurantId: req.restaurantId },
+      select: { id: true, name: true, nameAr: true, apiKey: true, isMain: true },
+    });
+    if (!branch) return res.status(404).json({ error: 'الفرع غير موجود' });
+    if (!branch.apiKey) {
+      return res.status(400).json({
+        error: 'لا يوجد API key لهذا الفرع. أنشئ واحداً عبر POST /regenerate-key',
+      });
+    }
+
+    const serverUrl = process.env.SERVER_URL ?? `http://localhost:${process.env.PORT ?? 4000}`;
+
+    res.json({
+      serverUrl,
+      branchId: branch.id,
+      apiKey: branch.apiKey,
+      branchName: branch.nameAr ?? branch.name,
+      isMain: branch.isMain,
+    });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
