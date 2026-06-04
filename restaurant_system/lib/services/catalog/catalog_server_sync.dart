@@ -148,7 +148,35 @@ class CatalogServerSync {
     }
   }
 
+  /// Resolve the branchId to put in the bulk-sync URL path.
+  ///
+  /// This MUST be the SERVER branch id (the cuid returned by the login
+  /// response, e.g. `cmpv755l...`), not the local device UUID
+  /// (e.g. `009097ff...`) that catalog rows may be stored under. Using the
+  /// local UUID forces the server's resolveSyncBranch fallback and historically
+  /// produced 401/empty-menu symptoms. The login flow saves the server id via
+  /// LocalDatabase.saveBranchConfig() to SharedPreferences `branch_id` and the
+  /// SQLite preference `device_branch_id` — prefer those.
+  ///
+  /// Local data is still gathered with LocalDataService.allKnownIds() (a
+  /// broadened query), so it is found regardless of which id it was stored under.
   static Future<String> _resolveBranchId(String restaurantId) async {
+    // 1. SQLite preference (survives logout / SharedPreferences wipe).
+    try {
+      final fromDb =
+          await OfflineDatabaseService.getPreference('device_branch_id');
+      if (fromDb != null && fromDb.isNotEmpty) return fromDb;
+    } catch (_) {}
+
+    // 2. SharedPreferences (set first during login).
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('branch_id');
+      if (saved != null && saved.isNotEmpty) return saved;
+    } catch (_) {}
+
+    // 3. Fallback: the local branch table (may hold a device UUID; the server
+    //    resolveSyncBranch will route it to the main branch).
     try {
       final db = await LocalDatabase.database;
       final rows = await db.query(
