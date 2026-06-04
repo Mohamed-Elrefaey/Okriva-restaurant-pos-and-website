@@ -6,6 +6,7 @@ class ApiConstants {
   // work on any host/port. On desktop they fall back to localhost:5000.
   static String get baseUrl => UrlHelper.getApiUrl();
   static String get socketUrl => UrlHelper.getBaseUrl();
+  static String get posBaseUrl => UrlHelper.getPosApiUrl();
 }
 
 class AppConfig {

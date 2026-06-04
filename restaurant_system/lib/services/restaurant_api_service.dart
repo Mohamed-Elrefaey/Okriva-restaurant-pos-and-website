@@ -35,7 +35,7 @@ class RestaurantApiService implements ApiService {
   RestaurantApiService()
     : _dio = Dio(
         BaseOptions(
-          baseUrl: UrlHelper.getApiUrl(),
+          baseUrl: UrlHelper.getPosApiUrl(),
           connectTimeout: const Duration(seconds: 30),
           receiveTimeout: const Duration(seconds: 30),
         ),
@@ -122,7 +122,7 @@ class RestaurantApiService implements ApiService {
       'appType': appType ?? 'unified',
     });
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/auth/login'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/auth/login'),
       headers: {'Content-Type': 'application/json'},
       body: body,
     );
@@ -160,7 +160,7 @@ class RestaurantApiService implements ApiService {
   Future<List<Offer>> getCustomerOffers() async {
     try {
       final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/customer/offers'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/menu/promotions'),
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -174,7 +174,7 @@ class RestaurantApiService implements ApiService {
   Future<RestaurantInfo?> getRestaurantInfo() async {
     try {
       final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurant/info'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/auth/info'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -193,7 +193,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('getWebOrdersStatus');
     try {
       final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/web-orders-status'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/restaurants/web-orders-status'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -216,7 +216,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('updateRestaurantSettings');
     try {
       final response = await http.patch(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurant/settings'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/restaurant/settings'),
         headers: _headers,
         body: jsonEncode({'acceptingWebOrders': acceptingWebOrders}),
       );
@@ -230,7 +230,7 @@ class RestaurantApiService implements ApiService {
   Future<RestaurantInfo> getRestaurantSettings() async {
     _ensureToken('getRestaurantSettings');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/restaurants/settings'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/restaurants/settings'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -244,7 +244,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('uploadLogo');
     try {
       final response = await http.post(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/logo'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/restaurants/logo'),
         headers: _headers,
         body: jsonEncode({'logoData': base64DataUri}),
       );
@@ -264,7 +264,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('uploadLogoUrl');
     try {
       final response = await http.post(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/logo'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/restaurants/logo'),
         headers: _headers,
         body: jsonEncode({'logoUrl': imageUrl}),
       );
@@ -284,7 +284,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('deleteLogo');
     try {
       final response = await http.delete(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/logo'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/restaurants/logo'),
         headers: _headers,
       );
       if (response.statusCode == 200) return true;
@@ -311,7 +311,7 @@ class RestaurantApiService implements ApiService {
       if (nameEn != null) body['nameEn'] = nameEn;
       if (phoneNumbers != null) body['phoneNumbers'] = phoneNumbers;
       final response = await http.put(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/settings'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/restaurants/settings'),
         headers: _headers,
         body: jsonEncode(body),
       );
@@ -331,7 +331,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('getTimeSettings');
     try {
       final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/time'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/restaurants/time'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -350,7 +350,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('updateTimeSettings');
     try {
       final response = await http.put(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/time'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/restaurants/time'),
         headers: _headers,
         body: jsonEncode(data),
       );
@@ -370,7 +370,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('updateWebOrdersStatus');
     try {
       final response = await http.patch(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/settings/web-orders'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/restaurants/settings/web-orders'),
         headers: _headers,
         body: jsonEncode({'acceptingWebOrders': accepting}),
       );
@@ -388,7 +388,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('toggleWebOrders');
     try {
       final response = await http.patch(
-        Uri.parse('${UrlHelper.getApiUrl()}/restaurants/toggle-web-orders'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/restaurants/toggle-web-orders'),
         headers: _headers,
         body: jsonEncode({'acceptingWebOrders': accepting}),
       );
@@ -412,7 +412,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('getBranches');
     try {
       final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/branches'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/branches'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -428,7 +428,7 @@ class RestaurantApiService implements ApiService {
   Future<List<Category>> getCategories() async {
     _ensureToken('getCategories');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/categories'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/categories'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -443,7 +443,7 @@ class RestaurantApiService implements ApiService {
   Future<Category> getCategory(String id) async {
     _ensureToken('getCategory');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/categories/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/categories/$id'),
       headers: _headers,
     );
     return Category.fromJson(jsonDecode(response.body));
@@ -453,7 +453,7 @@ class RestaurantApiService implements ApiService {
   Future<Category> createCategory(Map<String, dynamic> data) async {
     _ensureToken('createCategory');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/categories'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/categories'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -464,7 +464,7 @@ class RestaurantApiService implements ApiService {
   Future<Category> updateCategory(String id, Map<String, dynamic> data) async {
     _ensureToken('updateCategory');
     final response = await http.put(
-      Uri.parse('${UrlHelper.getApiUrl()}/categories/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/categories/$id'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -475,7 +475,7 @@ class RestaurantApiService implements ApiService {
   Future<bool> deleteCategory(String id) async {
     _ensureToken('deleteCategory');
     final response = await http.delete(
-      Uri.parse('${UrlHelper.getApiUrl()}/categories/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/categories/$id'),
       headers: _headers,
     );
     return response.statusCode == 200;
@@ -485,7 +485,7 @@ class RestaurantApiService implements ApiService {
   Future<List<Product>> getProducts() async {
     _ensureToken('getProducts');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/products'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/products'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -500,7 +500,7 @@ class RestaurantApiService implements ApiService {
   Future<Product> getProduct(String id) async {
     _ensureToken('getProduct');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/products/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/products/$id'),
       headers: _headers,
     );
     return Product.fromJson(jsonDecode(response.body));
@@ -510,7 +510,7 @@ class RestaurantApiService implements ApiService {
   Future<bool> createProduct(Map<String, dynamic> data) async {
     _ensureToken('createProduct');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/products'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/products'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -521,7 +521,7 @@ class RestaurantApiService implements ApiService {
   Future<bool> updateProduct(String id, Map<String, dynamic> data) async {
     _ensureToken('updateProduct');
     final response = await http.put(
-      Uri.parse('${UrlHelper.getApiUrl()}/products/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/products/$id'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -532,7 +532,7 @@ class RestaurantApiService implements ApiService {
   Future<bool> deleteProduct(String id) async {
     _ensureToken('deleteProduct');
     final response = await http.delete(
-      Uri.parse('${UrlHelper.getApiUrl()}/products/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/products/$id'),
       headers: _headers,
     );
     return response.statusCode == 200;
@@ -542,7 +542,7 @@ class RestaurantApiService implements ApiService {
   Future<List<Area>> getAreas() async {
     _ensureToken('getAreas');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/areas'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/areas'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -557,7 +557,7 @@ class RestaurantApiService implements ApiService {
   Future<Area> getArea(String id) async {
     _ensureToken('getArea');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/areas/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/areas/$id'),
       headers: _headers,
     );
     return Area.fromJson(jsonDecode(response.body));
@@ -567,7 +567,7 @@ class RestaurantApiService implements ApiService {
   Future<Area> createArea(Map<String, dynamic> data) async {
     _ensureToken('createArea');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/areas'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/areas'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -578,7 +578,7 @@ class RestaurantApiService implements ApiService {
   Future<Area> updateArea(String id, Map<String, dynamic> data) async {
     _ensureToken('updateArea');
     final response = await http.put(
-      Uri.parse('${UrlHelper.getApiUrl()}/areas/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/areas/$id'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -589,7 +589,7 @@ class RestaurantApiService implements ApiService {
   Future<bool> deleteArea(String id) async {
     _ensureToken('deleteArea');
     final response = await http.delete(
-      Uri.parse('${UrlHelper.getApiUrl()}/areas/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/areas/$id'),
       headers: _headers,
     );
     return response.statusCode == 200;
@@ -599,7 +599,7 @@ class RestaurantApiService implements ApiService {
   Future<List<Customer>> getCustomers({String? search}) async {
     _ensureToken('getCustomers');
     final uri = Uri.parse(
-      '${UrlHelper.getApiUrl()}/customers',
+      '${UrlHelper.getPosApiUrl()}/customers',
     ).replace(queryParameters: search != null ? {'search': search} : null);
     final response = await http.get(uri, headers: _headers);
     if (response.statusCode == 200) {
@@ -614,7 +614,7 @@ class RestaurantApiService implements ApiService {
   Future<Customer?> getCustomerByPhone(String phone) async {
     _ensureToken('getCustomerByPhone');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/customers/phone/$phone'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/customers/phone/$phone'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -627,7 +627,7 @@ class RestaurantApiService implements ApiService {
   Future<Customer> findOrCreateCustomer(String phone, {String? name}) async {
     _ensureToken('findOrCreateCustomer');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/customers/find-or-create'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/customers/find-or-create'),
       headers: _headers,
       body: jsonEncode({'phone': phone, if (name != null) 'name': name}),
     );
@@ -638,7 +638,7 @@ class RestaurantApiService implements ApiService {
   Future<Order?> createOrder(Map<String, dynamic> data) async {
     _ensureToken('createOrder');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/orders'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/orders'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -652,7 +652,7 @@ class RestaurantApiService implements ApiService {
   Future<Order?> updateOrderStatus(String orderId, String status) async {
     _ensureToken('updateOrderStatus');
     final response = await http.patch(
-      Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId/status'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId/status'),
       headers: _headers,
       body: jsonEncode({'status': status}),
     );
@@ -677,7 +677,7 @@ class RestaurantApiService implements ApiService {
     if (date != null) queryParams['date'] = date;
     if (source != null) queryParams['source'] = source;
     final uri = Uri.parse(
-      '${UrlHelper.getApiUrl()}/orders',
+      '${UrlHelper.getPosApiUrl()}/orders',
     ).replace(queryParameters: queryParams);
     try {
       final response = await http.get(uri, headers: _headers);
@@ -716,7 +716,7 @@ class RestaurantApiService implements ApiService {
   Future<Order?> acceptOrder(String orderId) async {
     _ensureToken('acceptOrder');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId/accept'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId/accept'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -732,7 +732,7 @@ class RestaurantApiService implements ApiService {
   Future<Order?> rejectOrder(String orderId, {String? reason}) async {
     _ensureToken('rejectOrder');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId/reject'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId/reject'),
       headers: _headers,
       body: reason != null ? jsonEncode({'reason': reason}) : null,
     );
@@ -749,7 +749,7 @@ class RestaurantApiService implements ApiService {
   Future<Order?> updateOrder(String orderId, Map<String, dynamic> data) async {
     _ensureToken('updateOrder');
     final response = await http.put(
-      Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -763,7 +763,7 @@ class RestaurantApiService implements ApiService {
   Future<bool> deleteOrder(String orderId) async {
     _ensureToken('deleteOrder');
     final response = await http.delete(
-      Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId'),
       headers: _headers,
     );
     return response.statusCode == 200;
@@ -773,7 +773,7 @@ class RestaurantApiService implements ApiService {
   Future<Order?> payOrder(String orderId, String paymentMethod) async {
     _ensureToken('payOrder');
     final response = await http.patch(
-      Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId/pay'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId/pay'),
       headers: _headers,
       body: jsonEncode({'paymentMethod': paymentMethod}),
     );
@@ -788,7 +788,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('markOrderPrinted');
     // Try the lenient /print endpoint first (accepts any non-cancelled status)
     final response = await http.patch(
-      Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId/print'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId/print'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -803,7 +803,7 @@ class RestaurantApiService implements ApiService {
 
     // Fallback to the stricter /printed endpoint
     final fallback = await http.patch(
-      Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId/printed'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId/printed'),
       headers: _headers,
     );
     if (fallback.statusCode == 200) {
@@ -819,7 +819,7 @@ class RestaurantApiService implements ApiService {
   ) async {
     _ensureToken('createCustomerAddress');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/customers/$customerId/addresses'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/customers/$customerId/addresses'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -833,7 +833,7 @@ class RestaurantApiService implements ApiService {
   ) async {
     _ensureToken('updateCustomerAddress');
     final response = await http.put(
-      Uri.parse('${UrlHelper.getApiUrl()}/customers/addresses/$addressId'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/customers/addresses/$addressId'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -844,7 +844,7 @@ class RestaurantApiService implements ApiService {
   Future<bool> deleteCustomerAddress(String addressId) async {
     _ensureToken('deleteCustomerAddress');
     final response = await http.delete(
-      Uri.parse('${UrlHelper.getApiUrl()}/customers/addresses/$addressId'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/customers/addresses/$addressId'),
       headers: _headers,
     );
     return response.statusCode == 200;
@@ -854,7 +854,7 @@ class RestaurantApiService implements ApiService {
   Future<Customer?> getCustomer(String id) async {
     _ensureToken('getCustomer');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/customers/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/customers/$id'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -867,7 +867,7 @@ class RestaurantApiService implements ApiService {
   Future<List<Order>> getCustomerOrders(String customerId) async {
     _ensureToken('getCustomerOrders');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/customers/$customerId/orders'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/customers/$customerId/orders'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -882,7 +882,7 @@ class RestaurantApiService implements ApiService {
   Future<Customer> updateCustomer(String id, Map<String, dynamic> data) async {
     _ensureToken('updateCustomer');
     final response = await http.put(
-      Uri.parse('${UrlHelper.getApiUrl()}/customers/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/customers/$id'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -893,7 +893,7 @@ class RestaurantApiService implements ApiService {
   Future<Customer> createCustomer(Map<String, dynamic> data) async {
     _ensureToken('createCustomer');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/customers'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/customers'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -907,7 +907,7 @@ class RestaurantApiService implements ApiService {
   Future<bool> deleteCustomer(String id) async {
     _ensureToken('deleteCustomer');
     final response = await http.delete(
-      Uri.parse('${UrlHelper.getApiUrl()}/customers/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/customers/$id'),
       headers: _headers,
     );
     return response.statusCode == 200;
@@ -917,7 +917,7 @@ class RestaurantApiService implements ApiService {
   Future<CashierSession?> openSession(double openingBalance) async {
     _ensureToken('openSession');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/sessions/open'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/shifts/open'),
       headers: _headers,
       body: jsonEncode({'openingBalance': openingBalance}),
     );
@@ -935,7 +935,7 @@ class RestaurantApiService implements ApiService {
   }) async {
     _ensureToken('closeSession');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/sessions/close'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/shifts/close'),
       headers: _headers,
       body: jsonEncode({
         'sessionId': sessionId,
@@ -953,7 +953,7 @@ class RestaurantApiService implements ApiService {
   Future<CashierSession?> getCurrentSession() async {
     _ensureToken('getCurrentSession');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/sessions/current'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/shifts/current'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -966,7 +966,7 @@ class RestaurantApiService implements ApiService {
   Future<List<CashierSession>> getSessionHistory() async {
     _ensureToken('getSessionHistory');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/sessions/history'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/shifts/history'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -981,7 +981,7 @@ class RestaurantApiService implements ApiService {
   Future<User?> createUser(Map<String, dynamic> data) async {
     _ensureToken('createUser');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/users'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/users'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -995,7 +995,7 @@ class RestaurantApiService implements ApiService {
   Future<User?> updateUser(String id, Map<String, dynamic> data) async {
     _ensureToken('updateUser');
     final response = await http.put(
-      Uri.parse('${UrlHelper.getApiUrl()}/users/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/users/$id'),
       headers: _headers,
       body: jsonEncode(data),
     );
@@ -1009,7 +1009,7 @@ class RestaurantApiService implements ApiService {
   Future<bool> deleteUser(String id) async {
     _ensureToken('deleteUser');
     final response = await http.delete(
-      Uri.parse('${UrlHelper.getApiUrl()}/users/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/users/$id'),
       headers: _headers,
     );
     return response.statusCode == 200;
@@ -1019,7 +1019,7 @@ class RestaurantApiService implements ApiService {
   Future<List<Map<String, dynamic>>> getCashiersForOffline() async {
     _ensureToken('getCashiersForOffline');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/users/offline-sync'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/users/offline-sync'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -1034,7 +1034,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('resetUserPin');
     try {
       final response = await http.post(
-        Uri.parse('${UrlHelper.getApiUrl()}/users/$userId/reset-pin'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/users/$userId/reset-pin'),
         headers: _headers,
         body: jsonEncode({'newPin': newPin}),
       );
@@ -1049,7 +1049,7 @@ class RestaurantApiService implements ApiService {
   Future<List<User>> getUsers() async {
     _ensureToken('getUsers');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/users'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/users'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -1064,7 +1064,7 @@ class RestaurantApiService implements ApiService {
   Future<List<GlobalExtra>> getGlobalExtras() async {
     _ensureToken('getGlobalExtras');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getApiUrl()}/global-extras'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/extras'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -1084,7 +1084,7 @@ class RestaurantApiService implements ApiService {
   }) async {
     _ensureToken('createGlobalExtra');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/global-extras'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/extras'),
       headers: _headers,
       body: jsonEncode({
         'name': name,
@@ -1111,7 +1111,7 @@ class RestaurantApiService implements ApiService {
     if (price != null) body['price'] = price;
     if (isActive != null) body['isActive'] = isActive;
     final response = await http.put(
-      Uri.parse('${UrlHelper.getApiUrl()}/global-extras/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/extras/$id'),
       headers: _headers,
       body: jsonEncode(body),
     );
@@ -1122,7 +1122,7 @@ class RestaurantApiService implements ApiService {
   Future<void> deleteGlobalExtra(String id) async {
     _ensureToken('deleteGlobalExtra');
     await http.delete(
-      Uri.parse('${UrlHelper.getApiUrl()}/global-extras/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/catalog/extras/$id'),
       headers: _headers,
     );
   }
@@ -1143,7 +1143,7 @@ class RestaurantApiService implements ApiService {
       final branchId = await _resolveBranchId();
       if (branchId == null) return [];
       final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/web-orders/pending/$branchId'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/web-orders/pending/$branchId'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -1162,7 +1162,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('acceptWebOrder');
     try {
       final response = await http.patch(
-        Uri.parse('${UrlHelper.getApiUrl()}/web-orders/$id/accept'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/web-orders/$id/accept'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -1185,7 +1185,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('rejectWebOrder');
     try {
       final response = await http.patch(
-        Uri.parse('${UrlHelper.getApiUrl()}/web-orders/$id/reject'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/web-orders/$id/reject'),
         headers: _headers,
         body: jsonEncode({'reason': reason ?? 'بدون سبب'}),
       );
@@ -1209,7 +1209,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('completeWebOrder');
     try {
       final response = await http.patch(
-        Uri.parse('${UrlHelper.getApiUrl()}/web-orders/$id/complete'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/web-orders/$id/complete'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -1223,7 +1223,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('deleteWebOrder');
     try {
       final response = await http.delete(
-        Uri.parse('${UrlHelper.getApiUrl()}/web-orders/$id'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/web-orders/$id'),
         headers: _headers,
       );
       return response.statusCode == 200;
@@ -1236,7 +1236,7 @@ class RestaurantApiService implements ApiService {
   Future<List<Driver>> getDrivers({bool? isActive}) async {
     _ensureToken('getDrivers');
     try {
-      final uri = Uri.parse('${UrlHelper.getApiUrl()}/drivers').replace(
+      final uri = Uri.parse('${UrlHelper.getPosApiUrl()}/drivers').replace(
         queryParameters: isActive != null
             ? {'isActive': isActive.toString()}
             : null,
@@ -1255,7 +1255,7 @@ class RestaurantApiService implements ApiService {
   Future<Driver> createDriver(String name, String phone) async {
     _ensureToken('createDriver');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/drivers'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/drivers'),
       headers: _headers,
       body: jsonEncode({'name': name, 'phone': phone}),
     );
@@ -1275,7 +1275,7 @@ class RestaurantApiService implements ApiService {
     if (phone != null) body['phone'] = phone;
     if (isActive != null) body['isActive'] = isActive;
     final response = await http.put(
-      Uri.parse('${UrlHelper.getApiUrl()}/drivers/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/drivers/$id'),
       headers: _headers,
       body: jsonEncode(body),
     );
@@ -1286,7 +1286,7 @@ class RestaurantApiService implements ApiService {
   Future<bool> deleteDriver(String id) async {
     _ensureToken('deleteDriver');
     final response = await http.delete(
-      Uri.parse('${UrlHelper.getApiUrl()}/drivers/$id'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/drivers/$id'),
       headers: _headers,
     );
     return response.statusCode == 200;
@@ -1304,7 +1304,7 @@ class RestaurantApiService implements ApiService {
       if (from != null) queryParams['from'] = from;
       if (to != null) queryParams['to'] = to;
       final uri = Uri.parse(
-        '${UrlHelper.getApiUrl()}/drivers/$driverId/deliveries',
+        '${UrlHelper.getPosApiUrl()}/drivers/$driverId/deliveries',
       ).replace(queryParameters: queryParams.isNotEmpty ? queryParams : null);
       final response = await http.get(uri, headers: _headers);
       if (response.statusCode == 200) {
@@ -1323,7 +1323,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('getOffers');
     try {
       final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/offers'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/offers'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -1339,7 +1339,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('createOffer');
     try {
       final response = await http.post(
-        Uri.parse('${UrlHelper.getApiUrl()}/offers'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/offers'),
         headers: _headers,
         body: jsonEncode(offerData),
       );
@@ -1356,7 +1356,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('updateOffer');
     try {
       final response = await http.put(
-        Uri.parse('${UrlHelper.getApiUrl()}/offers/$id'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/offers/$id'),
         headers: _headers,
         body: jsonEncode(offerData),
       );
@@ -1373,7 +1373,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('deleteOffer');
     try {
       final response = await http.delete(
-        Uri.parse('${UrlHelper.getApiUrl()}/offers/$id'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/offers/$id'),
         headers: _headers,
       );
       return response.statusCode == 200;
@@ -1387,7 +1387,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('toggleOffer');
     try {
       final response = await http.patch(
-        Uri.parse('${UrlHelper.getApiUrl()}/offers/$id/toggle'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/offers/$id/toggle'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -1417,7 +1417,7 @@ class RestaurantApiService implements ApiService {
 
     try {
       final uri = Uri.parse(
-        '${UrlHelper.getApiUrl()}/orders/unpaid',
+        '${UrlHelper.getPosApiUrl()}/orders/unpaid',
       ).replace(queryParameters: type != null ? {'type': type} : null);
       final response = await http.get(uri, headers: _headers);
       if (response.statusCode == 200) {
@@ -1446,7 +1446,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('assignDriver');
     try {
       final response = await http.post(
-        Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId/assign-driver'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId/assign-driver'),
         headers: _headers,
         body: jsonEncode({'driverId': driverId}),
       );
@@ -1462,7 +1462,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('collectCash');
     try {
       final response = await http.post(
-        Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId/collect-cash'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId/collect-cash'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -1478,7 +1478,7 @@ class RestaurantApiService implements ApiService {
     try {
       debugPrint('🔍 API: Fetching customer with phone=$phone');
       final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/customers/by-phone/$phone'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/customers/by-phone/$phone'),
         headers: _headers,
       );
       debugPrint('📡 API: Status=${response.statusCode}');
@@ -1506,7 +1506,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('markCashCollected');
     try {
       final response = await http.post(
-        Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId/cash-collected'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId/cash-collected'),
         headers: _headers,
       );
       return response.statusCode == 200;
@@ -1521,7 +1521,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('markOrderPaid');
     try {
       final response = await http.post(
-        Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId/mark-paid'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId/mark-paid'),
         headers: _headers,
         body: jsonEncode({'paymentMethod': paymentMethod ?? 'cash'}),
       );
@@ -1536,7 +1536,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('getOrderActionLogs');
     try {
       final response = await http.get(
-        Uri.parse('${UrlHelper.getApiUrl()}/orders/$orderId/action-logs'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/orders/$orderId/action-logs'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
@@ -1554,7 +1554,7 @@ class RestaurantApiService implements ApiService {
   ) async {
     _ensureToken('syncOfflineOrders');
     final response = await http.post(
-      Uri.parse('${UrlHelper.getApiUrl()}/offline/sync'),
+      Uri.parse('${UrlHelper.getPosApiUrl()}/sync/push'),
       headers: _headers,
       body: jsonEncode({'orders': orders}),
     );
@@ -1568,7 +1568,7 @@ class RestaurantApiService implements ApiService {
   Future<Map<String, dynamic>> getDailyReport({String? date}) async {
     _ensureToken('getDailyReport');
     final uri = Uri.parse(
-      '${UrlHelper.getApiUrl()}/reports/daily',
+      '${UrlHelper.getPosApiUrl()}/reports/daily',
     ).replace(queryParameters: date != null ? {'date': date} : null);
     final response = await http.get(uri, headers: _headers);
     return jsonDecode(response.body);
@@ -1581,7 +1581,7 @@ class RestaurantApiService implements ApiService {
     if (year != null) queryParams['year'] = year.toString();
     if (month != null) queryParams['month'] = month.toString();
     final uri = Uri.parse(
-      '${UrlHelper.getApiUrl()}/reports/monthly',
+      '${UrlHelper.getPosApiUrl()}/reports/monthly',
     ).replace(queryParameters: queryParams.isNotEmpty ? queryParams : null);
     final response = await http.get(uri, headers: _headers);
     return jsonDecode(response.body);
@@ -1597,7 +1597,7 @@ class RestaurantApiService implements ApiService {
     if (startDate != null) queryParams['startDate'] = startDate;
     if (endDate != null) queryParams['endDate'] = endDate;
     final uri = Uri.parse(
-      '${UrlHelper.getApiUrl()}/reports/products',
+      '${UrlHelper.getPosApiUrl()}/reports/products',
     ).replace(queryParameters: queryParams.isNotEmpty ? queryParams : null);
     final response = await http.get(uri, headers: _headers);
     return List<Map<String, dynamic>>.from(jsonDecode(response.body));
@@ -1613,7 +1613,7 @@ class RestaurantApiService implements ApiService {
     if (startDate != null) queryParams['startDate'] = startDate;
     if (endDate != null) queryParams['endDate'] = endDate;
     final uri = Uri.parse(
-      '${UrlHelper.getApiUrl()}/reports/employees',
+      '${UrlHelper.getPosApiUrl()}/reports/employees',
     ).replace(queryParameters: queryParams.isNotEmpty ? queryParams : null);
     final response = await http.get(uri, headers: _headers);
     return List<Map<String, dynamic>>.from(jsonDecode(response.body));
@@ -1629,7 +1629,7 @@ class RestaurantApiService implements ApiService {
     if (startDate != null) queryParams['startDate'] = startDate;
     if (endDate != null) queryParams['endDate'] = endDate;
     final uri = Uri.parse(
-      '${UrlHelper.getApiUrl()}/reports/dashboard',
+      '${UrlHelper.getPosApiUrl()}/reports/dashboard',
     ).replace(queryParameters: queryParams.isNotEmpty ? queryParams : null);
     final response = await http.get(uri, headers: _headers);
     return jsonDecode(response.body);
@@ -1647,7 +1647,7 @@ class RestaurantApiService implements ApiService {
     if (endDate != null) queryParams['endDate'] = endDate;
     if (limit != null) queryParams['limit'] = limit.toString();
     final uri = Uri.parse(
-      '${UrlHelper.getApiUrl()}/reports/customers',
+      '${UrlHelper.getPosApiUrl()}/reports/customers',
     ).replace(queryParameters: queryParams.isNotEmpty ? queryParams : null);
     final response = await http.get(uri, headers: _headers);
     return jsonDecode(response.body);
@@ -1663,7 +1663,7 @@ class RestaurantApiService implements ApiService {
     if (startDate != null) queryParams['startDate'] = startDate;
     if (endDate != null) queryParams['endDate'] = endDate;
     final uri = Uri.parse(
-      '${UrlHelper.getApiUrl()}/reports/areas',
+      '${UrlHelper.getPosApiUrl()}/reports/areas',
     ).replace(queryParameters: queryParams.isNotEmpty ? queryParams : null);
     final response = await http.get(uri, headers: _headers);
     return jsonDecode(response.body);
@@ -1681,7 +1681,7 @@ class RestaurantApiService implements ApiService {
     if (startDate != null) queryParams['startDate'] = startDate;
     if (endDate != null) queryParams['endDate'] = endDate;
     final uri = Uri.parse(
-      '${UrlHelper.getApiUrl()}/reports/export/$type',
+      '${UrlHelper.getPosApiUrl()}/reports/export/$type',
     ).replace(queryParameters: queryParams.isNotEmpty ? queryParams : null);
     final response = await http.get(uri, headers: _headers);
     return jsonDecode(response.body);
@@ -2074,7 +2074,7 @@ class RestaurantApiService implements ApiService {
     try {
       final response = await http.patch(
         Uri.parse(
-          '${UrlHelper.getApiUrl()}/branches/$branchId/toggle-web-orders',
+          '${UrlHelper.getPosApiUrl()}/branches/$branchId/toggle-web-orders',
         ),
         headers: _headers,
         body: jsonEncode({'acceptingWebOrders': accepting}),
@@ -2100,7 +2100,7 @@ class RestaurantApiService implements ApiService {
     try {
       final response = await http
           .get(
-            Uri.parse('${UrlHelper.getApiUrl()}/printers'),
+            Uri.parse('${UrlHelper.getPosApiUrl()}/printers'),
             headers: _headers,
           )
           .timeout(const Duration(seconds: 5));
@@ -2117,7 +2117,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('addPrinter');
     try {
       final response = await http.post(
-        Uri.parse('${UrlHelper.getApiUrl()}/printers'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/printers'),
         headers: _headers,
         body: jsonEncode(data),
       );
@@ -2137,7 +2137,7 @@ class RestaurantApiService implements ApiService {
     _ensureToken('updatePrinter');
     try {
       final response = await http.put(
-        Uri.parse('${UrlHelper.getApiUrl()}/printers/$id'),
+        Uri.parse('${UrlHelper.getPosApiUrl()}/printers/$id'),
         headers: _headers,
         body: jsonEncode(data),
       );
@@ -2155,7 +2155,7 @@ class RestaurantApiService implements ApiService {
     try {
       final response = await http
           .delete(
-            Uri.parse('${UrlHelper.getApiUrl()}/printers/$id'),
+            Uri.parse('${UrlHelper.getPosApiUrl()}/printers/$id'),
             headers: _headers,
           )
           .timeout(const Duration(seconds: 5));
@@ -2225,7 +2225,7 @@ class RestaurantApiService implements ApiService {
     try {
       final response = await http
           .get(
-            Uri.parse('${UrlHelper.getApiUrl()}/auth/validate-user/$userId'),
+            Uri.parse('${UrlHelper.getPosApiUrl()}/auth/validate-user/$userId'),
             headers: _headers,
           )
           .timeout(const Duration(seconds: 3));
@@ -2245,7 +2245,7 @@ class RestaurantApiService implements ApiService {
     try {
       final response = await http
           .get(
-            Uri.parse('${UrlHelper.getApiUrl()}/auth/branch-users'),
+            Uri.parse('${UrlHelper.getPosApiUrl()}/auth/branch-users'),
             headers: _headers,
           )
           .timeout(const Duration(seconds: 5));
@@ -2266,7 +2266,7 @@ class RestaurantApiService implements ApiService {
     try {
       final response = await http
           .post(
-            Uri.parse('${UrlHelper.getApiUrl()}/auth/login'),
+            Uri.parse('${UrlHelper.getPosApiUrl()}/auth/login'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'pin': pin, 'appType': 'unified'}),
           )
@@ -2289,7 +2289,7 @@ class RestaurantApiService implements ApiService {
     try {
       final response = await http
           .get(
-            Uri.parse('${UrlHelper.getApiUrl()}/branches/$branchId/users'),
+            Uri.parse('${UrlHelper.getPosApiUrl()}/branches/$branchId/users'),
             headers: _headers,
           )
           .timeout(const Duration(seconds: 5));
@@ -2325,7 +2325,7 @@ class RestaurantApiService implements ApiService {
       };
       final response = await http
           .post(
-            Uri.parse('${UrlHelper.getApiUrl()}/sync/buffer'),
+            Uri.parse('${UrlHelper.getPosApiUrl()}/sync/push'),
             headers: headers,
             body: jsonEncode({'dataType': dataType, 'payload': payload}),
           )
@@ -2344,7 +2344,7 @@ class RestaurantApiService implements ApiService {
     try {
       final response = await http
           .get(
-            Uri.parse('${UrlHelper.getApiUrl()}/sync/buffer'),
+            Uri.parse('${UrlHelper.getPosApiUrl()}/sync/push'),
             headers: _headers,
           )
           .timeout(const Duration(seconds: 10));
@@ -2363,7 +2363,7 @@ class RestaurantApiService implements ApiService {
     try {
       final response = await http
           .delete(
-            Uri.parse('${UrlHelper.getApiUrl()}/sync/buffer'),
+            Uri.parse('${UrlHelper.getPosApiUrl()}/sync/push'),
             headers: _headers,
             body: jsonEncode({'ids': ids}),
           )
@@ -2382,7 +2382,7 @@ class RestaurantApiService implements ApiService {
     try {
       final response = await http
           .get(
-            Uri.parse('${UrlHelper.getApiUrl()}/sync/buffer/status'),
+            Uri.parse('${UrlHelper.getPosApiUrl()}/sync/push'),
             headers: _headers,
           )
           .timeout(const Duration(seconds: 8));
@@ -2423,3 +2423,5 @@ class ToggleWebOrdersResult {
     this.message,
   });
 }
+
+

@@ -30,6 +30,8 @@ class UrlHelper {
 
   static String getApiUrl() => '${getBaseUrl()}/api';
 
+  static String getPosApiUrl() => '${getBaseUrl()}/api/pos';
+
   static String _stripTrailingSlash(String url) =>
       url.endsWith('/') ? url.substring(0, url.length - 1) : url;
 }

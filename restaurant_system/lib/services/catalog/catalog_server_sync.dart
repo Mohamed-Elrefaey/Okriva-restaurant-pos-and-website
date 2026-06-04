@@ -40,7 +40,7 @@ class CatalogServerSync {
     if (restaurantId.isEmpty) return;
 
     // Get the saved server base URL
-    final baseUrl = UrlHelper.getApiUrl();
+    final baseUrl = UrlHelper.getPosApiUrl();
     if (baseUrl.isEmpty) return;
 
     // Determine branchId — try the branch table first, fall back to restaurantId
@@ -98,17 +98,17 @@ class CatalogServerSync {
 
     const timeout = Duration(seconds: 15);
 
-    await _post('$baseUrl/branches/$branchId/categories/bulk-sync',
+    await _post('$baseUrl/catalog/categories/bulk',
         headers, {'items': categories}, timeout);
-    await _post('$baseUrl/branches/$branchId/products/bulk-sync',
+    await _post('$baseUrl/catalog/products/bulk',
         headers, {'items': products}, timeout);
-    await _post('$baseUrl/global-extras/bulk-sync',
+    await _post('$baseUrl/catalog/extras/bulk',
         headers, {'items': extras, 'restaurantId': restaurantId}, timeout);
-    await _post('$baseUrl/branches/$branchId/areas/bulk-sync',
+    await _post('$baseUrl/areas/bulk',
         headers, {'items': areas}, timeout);
-    await _post('$baseUrl/branches/$branchId/drivers/bulk-sync',
+    await _post('$baseUrl/drivers/bulk',
         headers, {'items': drivers}, timeout);
-    await _post('$baseUrl/branches/bulk-sync',
+    await _post('$baseUrl/branches/bulk',
         headers, {'items': branches}, timeout);
 
     debugPrint('CatalogServerSync: pushed ${categories.length} categories, '
