@@ -5,12 +5,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:windows_printer/windows_printer.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/bluetooth_scanner.dart';
 
 // Valid connection types that the backend accepts.
-// 'USB'  = thermal printer via Windows USB driver (silent, no dialog)
-// 'TCP'  = network thermal printer via IP socket
-// 'PDF'  = inkjet / laser (intentionally opens print-preview dialog)
-const _kConnectionTypes = ['USB', 'TCP', 'PDF'];
+// 'USB'        = thermal printer via Windows USB driver (silent, no dialog)
+// 'TCP'        = network thermal printer via IP socket
+// 'PDF'        = inkjet / laser (intentionally opens print-preview dialog)
+// 'BLUETOOTH'  = Bluetooth printer (Windows spooler, same path as USB)
+const _kConnectionTypes = ['USB', 'TCP', 'PDF', 'BLUETOOTH'];
 
 /// Normalise legacy 'WINDOWS' DB entries to 'USB' so the UI handles them
 /// correctly and new saves always use the current backend enum value.
@@ -47,6 +49,7 @@ const _kConnectionLabels = {
   'USB': 'USB — طابعة حرارية (بدون نافذة حوار)',
   'PDF': 'PDF — طابعة عادية (inkjet / laser)',
   'TCP': 'شبكة (IP) — طابعة حرارية',
+  'BLUETOOTH': 'بلوتوث — طابعة حرارية لاسلكية',
 };
 
 class PrinterSettingsDialog extends StatefulWidget {
@@ -107,13 +110,15 @@ class _PrinterSettingsDialogState extends State<PrinterSettingsDialog> {
   Future<void> _load() => _refreshFromServer(showSpinner: true);
 
   Future<void> _delete(String id) async {
-    final api = context.read<RestaurantApiService>();
-    final ok = await api.deletePrinter(id);
-    if (ok) {
-      context.read<PrintService>().invalidatePrinterCache();
+    try {
+      final api = context.read<RestaurantApiService>();
+      final ps  = context.read<PrintService>();
+      await api.deletePrinter(id);
+      ps.invalidatePrinterCache();
       await _load();
-    } else if (mounted) {
-      _showSnack('فشل حذف الطابعة', error: true);
+    } catch (e) {
+      debugPrint('Printer delete error: $e');
+      if (mounted) _showSnack('فشل حذف الطابعة: $e', error: true);
     }
   }
 
@@ -205,7 +210,7 @@ class _PrinterSettingsDialogState extends State<PrinterSettingsDialog> {
                       : ListView.separated(
                           padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
                           itemCount: _printers.length,
-                          separatorBuilder: (_, __) =>
+                          separatorBuilder: (_, _) =>
                               const Divider(height: 1),
                           itemBuilder: (_, i) => _PrinterTile(
                             printer: _printers[i],
@@ -477,7 +482,7 @@ class _StatusCheckerDialogState extends State<_StatusCheckerDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             DropdownButtonFormField<String>(
-              value: _selected,
+              initialValue: _selected,
               decoration: const InputDecoration(labelText: 'اختر الطابعة'),
               items: widget.printers
                   .map((n) => DropdownMenuItem(value: n, child: Text(n)))
@@ -626,20 +631,24 @@ class _PrinterTileState extends State<_PrinterTile> {
     if (conn == 'PDF') {
       try {
         await printService.testPrint(connection: conn, printerName: name);
-        if (mounted) setState(() {
-          _testResult = '✅ تم إرسال طلب طباعة PDF\n'
-              'تحقق من الطابعة — يجب أن يخرج إيصال اختباري';
-          _testOk = true;
-          _testing = false;
-        });
+        if (mounted) {
+          setState(() {
+            _testResult = '✅ تم إرسال طلب طباعة PDF\n'
+                'تحقق من الطابعة — يجب أن يخرج إيصال اختباري';
+            _testOk = true;
+            _testing = false;
+          });
+        }
       } catch (e) {
-        if (mounted) setState(() {
-          _testResult = '❌ فشل إرسال PDF\n'
-              '${e.toString().replaceFirst('Exception: ', '')}\n\n'
-              'تأكد أن اسم الطابعة مطابق تماماً لما في Windows ← الطابعات والماسحات الضوئية';
-          _testOk = false;
-          _testing = false;
-        });
+        if (mounted) {
+          setState(() {
+            _testResult = '❌ فشل إرسال PDF\n'
+                '${e.toString().replaceFirst('Exception: ', '')}\n\n'
+                'تأكد أن اسم الطابعة مطابق تماماً لما في Windows ← الطابعات والماسحات الضوئية';
+            _testOk = false;
+            _testing = false;
+          });
+        }
       }
       return;
     }
@@ -652,11 +661,13 @@ class _PrinterTileState extends State<_PrinterTile> {
         asciiOnly: true,
       );
     } catch (e) {
-      if (mounted) setState(() {
-        _testResult = '❌ فشل الاختبار (ASCII)\n${e.toString().replaceFirst('Exception: ', '')}';
-        _testOk = false;
-        _testing = false;
-      });
+      if (mounted) {
+        setState(() {
+          _testResult = '❌ فشل الاختبار (ASCII)\n${e.toString().replaceFirst('Exception: ', '')}';
+          _testOk = false;
+          _testing = false;
+        });
+      }
       return;
     }
 
@@ -671,22 +682,26 @@ class _PrinterTileState extends State<_PrinterTile> {
         connection: conn, address: addr, printerName: name,
         asciiOnly: false,
       );
-      if (mounted) setState(() {
-        _testResult = '✅ اختبار الطباعة ناجح\n'
-            '• تم التعرف على الطابعة في Windows\n'
-            '• تم التحقق من التوصيل الفعلي ✓\n'
-            '• الطباعة العربية تعمل\n'
-            '• تحقق من وجود ورقتَي اختبار خرجتا من الطابعة';
-        _testOk = true;
-      });
+      if (mounted) {
+        setState(() {
+          _testResult = '✅ اختبار الطباعة ناجح\n'
+              '• تم التعرف على الطابعة في Windows\n'
+              '• تم التحقق من التوصيل الفعلي ✓\n'
+              '• الطباعة العربية تعمل\n'
+              '• تحقق من وجود ورقتَي اختبار خرجتا من الطابعة';
+          _testOk = true;
+        });
+      }
     } catch (e) {
-      if (mounted) setState(() {
-        _testResult =
-            '⚠️ الاتصال يعمل (ASCII نجح) لكن الطباعة العربية فشلت\n'
-            'الحل: تأكد من اختيار CP-1256 أو Windows-1256 في إعدادات الطابعة\n'
-            'الخطأ: ${e.toString().replaceFirst('Exception: ', '')}';
-        _testOk = false;
-      });
+      if (mounted) {
+        setState(() {
+          _testResult =
+              '⚠️ الاتصال يعمل (ASCII نجح) لكن الطباعة العربية فشلت\n'
+              'الحل: تأكد من اختيار CP-1256 أو Windows-1256 في إعدادات الطابعة\n'
+              'الخطأ: ${e.toString().replaceFirst('Exception: ', '')}';
+          _testOk = false;
+        });
+      }
     } finally {
       if (mounted) setState(() => _testing = false);
     }
@@ -886,6 +901,8 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
 
   final _addressCtrl = TextEditingController();
   String? _selectedWindowsPrinter;
+  List<BluetoothDevice> _btDevices = [];
+  bool _btScanning = false;
 
   bool _saving = false;
 
@@ -916,14 +933,41 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
     super.dispose();
   }
 
+  Future<void> _scanBluetooth() async {
+    setState(() => _btScanning = true);
+    try {
+      final devices = await BluetoothScanner.scan();
+      final paired = await BluetoothScanner.getPairedDevices();
+      final merged = <BluetoothDevice>[];
+      final seen = <String>{};
+      for (final d in [...devices, ...paired]) {
+        if (d.name != 'Unknown' && seen.add(d.name)) {
+          merged.add(d);
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _btDevices = merged;
+          if (merged.isNotEmpty) {
+            _selectedWindowsPrinter = merged.first.name;
+          }
+          _btScanning = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _btScanning = false);
+      debugPrint('Bluetooth scan error: $e');
+    }
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
 
     final api = context.read<RestaurantApiService>();
-    // USB and PDF both use the Windows printer picker.
+    // USB, BLUETOOTH, and PDF use the Windows printer picker.
     // TCP uses a manual IP:port text field.
-    final usesWindowsPicker = _connection == 'USB' || _connection == 'PDF';
+    final usesWindowsPicker = _connection == 'USB' || _connection == 'PDF' || _connection == 'BLUETOOTH';
 
     final printerName = usesWindowsPicker
         ? (_selectedWindowsPrinter ?? '')
@@ -933,28 +977,31 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
       'name': printerName,
       'type': _type,
       'connection': _connection,
-      // For USB: store the printer name in BOTH name and address so
+      // For USB/BLUETOOTH: store the printer name in BOTH name and address so
       // the dispatch code can always find it via address.
-      'address': _connection == 'USB' ? printerName : (_connection == 'PDF' ? null : _addressCtrl.text.trim()),
+      'address': _connection == 'USB' || _connection == 'BLUETOOTH' ? printerName : (_connection == 'PDF' ? null : _addressCtrl.text.trim()),
       'isDefault': _isDefault,
       'isActive': _isActive,
     };
 
-    final id = widget.existing?['id'] as String?;
-    final result = id != null
-        ? await api.updatePrinter(id, data)
-        : await api.addPrinter(data);
-
-    if (!mounted) return;
-    setState(() => _saving = false);
-
-    if (result != null) {
+    try {
+      final id = widget.existing?['id'] as String?;
+      if (id != null) {
+        await api.updatePrinter(id, data);
+      } else {
+        await api.addPrinter(data);
+      }
+      if (!mounted) return;
+      setState(() => _saving = false);
       Navigator.of(context).pop();
       widget.onSaved();
-    } else {
+    } catch (e) {
+      debugPrint('Printer save error: $e');
+      if (!mounted) return;
+      setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('فشل حفظ الطابعة'),
+        SnackBar(
+          content: Text('خطأ: $e'),
           backgroundColor: Colors.red,
         ),
       );
@@ -966,7 +1013,8 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
     final isEdit = widget.existing != null;
     final isUsb = _connection == 'USB';
     final isPdf = _connection == 'PDF';
-    final usesWindowsPicker = isUsb || isPdf;
+    final isBt = _connection == 'BLUETOOTH';
+    final usesWindowsPicker = isUsb || isPdf || isBt;
 
     return AlertDialog(
       title: Text(isEdit ? 'تعديل الطابعة' : 'إضافة طابعة'),
@@ -978,7 +1026,7 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
-                value: _connection,
+                initialValue: _connection,
                 decoration:
                     const InputDecoration(labelText: 'نوع التوصيل'),
                 items: _kConnectionTypes
@@ -1002,7 +1050,12 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                 ),
               ),
               const SizedBox(height: 4),
-              ..._kPrinterTypes.map((t) {
+              RadioGroup<String>(
+                groupValue: _type,
+                onChanged: (v) => setState(() => _type = v!),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: _kPrinterTypes.map((t) {
                 final color = _kTypeColors[t]!;
                 final icon = _kTypeIcons[t]!;
                 final label = _kTypeLabels[t]!;
@@ -1014,8 +1067,6 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                 return RadioListTile<String>(
                   contentPadding: EdgeInsets.zero,
                   value: t,
-                  groupValue: _type,
-                  onChanged: (v) => setState(() => _type = v!),
                   activeColor: color,
                   title: Row(
                     children: [
@@ -1029,7 +1080,9 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                   subtitle: Text(sublabels[t]!,
                       style: const TextStyle(fontSize: 11)),
                 );
-              }),
+              }).toList(),
+                ),
+              ),
               const SizedBox(height: 4),
               if (usesWindowsPicker) ...[
                 // Info box for USB mode (silent thermal printing)
@@ -1096,7 +1149,58 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                       ],
                     ),
                   ),
-                if (widget.windowsPrinters.isEmpty)
+                // Info box for Bluetooth mode
+                if (isBt)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.indigo.shade50,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Colors.indigo.shade200),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          Icon(Icons.bluetooth, size: 15, color: Colors.indigo),
+                          SizedBox(width: 6),
+                          Text('طابعة بلوتوث',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: Colors.indigo)),
+                        ]),
+                        SizedBox(height: 4),
+                        Text(
+                          '• ابحث عن طابعات بلوتوث ثم اختر واحدة من القائمة\n'
+                          '• يجب إقران الطابعة من Windows أولاً (Settings ← Bluetooth)\n'
+                          '• بعد الإقران، ستظهر في قائمة طابعات Windows',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (isBt) ...[
+                  OutlinedButton.icon(
+                    icon: _btScanning
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.bluetooth_searching, size: 18),
+                    label: Text(_btScanning ? 'جارٍ البحث…' : 'بحث عن طابعات بلوتوث'),
+                    onPressed: _btScanning ? null : _scanBluetooth,
+                  ),
+                  if (_btDevices.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text('تم العثور على ${_btDevices.length} جهاز بلوتوث',
+                        style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+                    const SizedBox(height: 4),
+                  ],
+                  const SizedBox(height: 8),
+                ],
+                if (widget.windowsPrinters.isEmpty && !isBt)
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
@@ -1110,17 +1214,22 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                       style: TextStyle(fontSize: 13),
                     ),
                   )
-                else
+                else if (usesWindowsPicker)
                   DropdownButtonFormField<String>(
-                    value: _selectedWindowsPrinter,
-                    decoration: const InputDecoration(
-                      labelText: 'اختر الطابعة',
-                      prefixIcon: Icon(Icons.print_outlined),
+                    initialValue: _selectedWindowsPrinter,
+                    decoration: InputDecoration(
+                      labelText: isBt ? 'اختر طابعة بلوتوث' : 'اختر الطابعة',
+                      prefixIcon: Icon(isBt ? Icons.bluetooth : Icons.print_outlined),
                     ),
-                    items: widget.windowsPrinters
-                        .map((n) =>
-                            DropdownMenuItem(value: n, child: Text(n)))
-                        .toList(),
+                    items: () {
+                      final source = isBt && _btDevices.isNotEmpty
+                          ? _btDevices.map((d) => d.name).toList()
+                          : widget.windowsPrinters;
+                      return source
+                          .map((n) =>
+                              DropdownMenuItem(value: n, child: Text(n)))
+                          .toList();
+                    }(),
                     onChanged: (v) =>
                         setState(() => _selectedWindowsPrinter = v),
                     validator: (v) => v == null ? 'اختر طابعة' : null,

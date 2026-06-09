@@ -6,7 +6,7 @@ import 'package:excel/excel.dart' hide Border;
 ///       Column names are FIXED and matched case-insensitively.
 ///
 /// excel ^4.0.6 notes:
-///   - Use wb.tables (Map<String, Sheet?>) to access sheets.
+///   - Use wb.tables (Map&lt;String, Sheet?&gt;) to access sheets.
 ///   - CellValue subtypes: TextCellValue, DoubleCellValue, IntCellValue, BoolCellValue.
 ///   - TextCellValue stores an excel-internal TextSpan; extract text via dynamic.
 ///   - All cell access uses safe ?. operators — no ! anywhere.

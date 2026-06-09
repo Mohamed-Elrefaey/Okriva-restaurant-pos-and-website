@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/order_model.dart';
 import 'package:quickserve_shared/models/product_model.dart';
+import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/widgets/common/stats_card.dart';
@@ -10,6 +11,7 @@ import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import 'package:restaurant_system/main.dart';
 import 'package:restaurant_system/providers/branch_provider.dart';
 import 'package:restaurant_system/services/local_database.dart';
+import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/widgets/charts/sales_chart.dart';
 import 'package:restaurant_system/widgets/charts/orders_pie_chart.dart';
 
@@ -70,33 +72,53 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _loadDashboard() async {
     try {
-      final bp = context.read<BranchProvider>();
-      final branchId = bp.currentBranchId;
-      if (branchId == null || branchId.isEmpty) {
-        if (mounted) setState(() { _orders = []; _products = []; _isLoading = false; });
-        return;
+      // Products: read from ProductsProvider (in-memory, loaded from server API)
+      final productsProvider = context.read<ProductsProvider>();
+      final activeProducts = productsProvider.products.where((p) => p.isActive).toList();
+
+      // Orders: local primary, server supplementary
+      final api = context.read<RestaurantApiService>();
+      final db = await OfflineDatabaseService.database;
+      final orderRows = await db.query(
+        '"order"',
+        where: '(deleted IS NULL OR deleted = 0)',
+        orderBy: 'created_at ASC',
+      );
+      final orderIds = orderRows.map((o) => o['id'] as String).toList();
+      final itemsByOrderId = await LocalDatabase.getItemsByOrderIds(orderIds);
+
+      final orders = <Order>[];
+      for (final raw in orderRows) {
+        final map = Map<String, dynamic>.from(raw);
+        final id = map['id'] as String;
+        final items = itemsByOrderId[id];
+        if (items != null && items.isNotEmpty) {
+          map['items'] = items;
+        }
+        orders.add(Order.fromJson(map));
+      }
+      debugPrint('[DASHBOARD] loaded ${orders.length} orders from local DB');
+
+      // Supplement with server orders (dedup by id)
+      try {
+        final serverOrders = await api.getOrders();
+        debugPrint('[DASHBOARD] loaded ${serverOrders.length} orders from server');
+        final localIds = orders.map((o) => o.id).toSet();
+        for (final so in serverOrders) {
+          if (!localIds.contains(so.id)) {
+            orders.add(so);
+          }
+        }
+      } catch (e) {
+        debugPrint('[DASHBOARD] server fetch failed (non-fatal): $e');
       }
 
-      // Aggregate across all branches when "الكل" is selected.
-      final ordersData = bp.isAllSelected
-          ? await LocalDatabase.getAllBranchesOrdersNormalized(ownBranchId: branchId)
-          : await OfflineDatabaseService.getAllOrders(branchId);
-      final productsData = await OfflineDatabaseService.getProducts(branchId);
+      debugPrint('[DASHBOARD] total orders: ${orders.length}');
 
       if (mounted) {
         setState(() {
-          _orders = ordersData.map((o) => Order.fromJson(o)).toList();
-          _products = productsData.map((p) => Product.fromJson(<String, dynamic>{
-            'id': p['id'],
-            'name': p['name'],
-            'nameAr': p['name_ar'] ?? p['name'],
-            'type': p['type'],
-            'categoryId': p['category_id'],
-            'isActive': p['is_active'] == 1,
-            'isAvailable': p['is_available'] == 1,
-            'createdAt': DateTime.now().toIso8601String(),
-            'updatedAt': DateTime.now().toIso8601String(),
-          })).toList();
+          _orders = orders;
+          _products = activeProducts;
           _isLoading = false;
         });
       }
@@ -354,7 +376,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           Row(children: [
             Container(padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: const Color(0xFFF97316).withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(color: const Color(0xFFF97316).withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
               child: const Icon(Icons.emoji_events, color: Color(0xFFF97316), size: 18)),
             const SizedBox(width: 12),
             Text('أفضل المنتجات مبيعاً', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: textPrimary)),
@@ -412,7 +434,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           Row(children: [
             Container(padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: const Color(0xFF4F46E5).withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(color: const Color(0xFF4F46E5).withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
               child: const Icon(Icons.access_time, color: Color(0xFF4F46E5), size: 18)),
             const SizedBox(width: 12),
             Text('آخر الطلبات', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: textPrimary)),
@@ -429,7 +451,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   border: Border(bottom: BorderSide(color: isDark ? const Color(0xFF374151) : const Color(0xFFE5E7EB), width: 0.5))),
                 child: Row(children: [
                   Container(width: 36, height: 36,
-                    decoration: BoxDecoration(color: _statusColor(order.status).withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                    decoration: BoxDecoration(color: _statusColor(order.status).withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
                     child: Center(child: Text('#${order.serialNumber > 0 ? order.serialNumber.toString() : (order.orderNumber.replaceAll(RegExp(r'[^0-9]'), '').length > 3 ? order.orderNumber.replaceAll(RegExp(r'[^0-9]'), '').substring(0, 3) : order.orderNumber.replaceAll(RegExp(r'[^0-9]'), ''))}',
                       style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: _statusColor(order.status))))),
                   const SizedBox(width: 10),
@@ -445,7 +467,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ],
                   )),
                   Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(color: _statusColor(order.status).withOpacity(0.1), borderRadius: BorderRadius.circular(4)),
+                    decoration: BoxDecoration(color: _statusColor(order.status).withValues(alpha: 0.1), borderRadius: BorderRadius.circular(4)),
                     child: Text(_statusLabel(order.status),
                       style: TextStyle(fontSize: 10, color: _statusColor(order.status), fontWeight: FontWeight.w600))),
                   const SizedBox(width: 8),
@@ -571,7 +593,7 @@ class _BestProductsDialog extends StatelessWidget {
                     shrinkWrap: true,
                     padding: const EdgeInsets.all(8),
                     itemCount: products.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (_, index) {
                       final p = products[index];
                       final qty = p['qty'] as int;

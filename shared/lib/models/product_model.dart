@@ -16,6 +16,7 @@ class Product {
   final Category? category;
   final bool isActive;
   final bool isAvailable;
+  final double price;
   final List<ProductSize> sizes;
   final List<GlobalExtra> extras;
   final double cost;
@@ -35,6 +36,7 @@ class Product {
     this.category,
     this.isActive = true,
     this.isAvailable = true,
+    this.price = 0,
     this.sizes = const [],
     this.extras = const [],
     this.cost = 0,
@@ -43,7 +45,7 @@ class Product {
     required this.updatedAt,
   });
 
-  double get displayPrice => sizes.isNotEmpty ? sizes.first.price : 0;
+  double get displayPrice => sizes.isNotEmpty ? sizes.first.price : price;
 
   ProductSize? get defaultSize => sizes.isNotEmpty ? sizes.first : null;
 
@@ -65,6 +67,7 @@ class Product {
     category: json['category'] != null ? Category.fromJson(json['category']) : null,
     isActive: json['isActive'] ?? true,
     isAvailable: json['isAvailable'] ?? true,
+    price: (json['price'] as num?)?.toDouble() ?? 0.0,
     sizes: (json['sizes'] as List?)?.map((s) => ProductSize.fromJson(s)).toList() ?? [],
     extras: (json['extras'] as List?)?.map((e) => GlobalExtra.fromJson(e)).toList() ?? [],
     cost: (json['cost'] ?? 0).toDouble(),
@@ -84,6 +87,7 @@ class Product {
     'categoryId': categoryId,
     'isActive': isActive,
     'isAvailable': isAvailable,
+    'price': price,
     'sizes': sizes.map((s) => s.toJson()).toList(),
     'extras': extras.map((e) => e.toJson()).toList(),
     'extraIds': extras.map((e) => e.id).toList(),

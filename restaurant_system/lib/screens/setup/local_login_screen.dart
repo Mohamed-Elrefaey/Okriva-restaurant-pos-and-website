@@ -6,8 +6,15 @@ import 'package:provider/provider.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/providers/settings_provider.dart';
 
-import '../../services/local_auth_service.dart';
+    import '../../services/local_auth_service.dart';
+import '../../services/local_database.dart';
 import '../../services/restaurant_api_service.dart';
+import '../../services/user_service.dart';
+import '../../services/developer_auth_service.dart';
+import '../../services/user_status_service.dart';
+import '../../providers/pos_provider.dart';
+import '../developer/developer_dashboard_screen.dart';
+import 'first_user_setup_screen.dart';
 
 class LocalLoginScreen extends StatefulWidget {
   final Widget? adminDestination;
@@ -52,7 +59,10 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
       TweenSequenceItem(tween: Tween(begin: 8.0, end: 0.0), weight: 1),
     ]).animate(_shakeCtrl);
     _checkInitialLockout();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _focusNode.requestFocus());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _focusNode.requestFocus();
+      _syncUsersOnStartup();
+    });
   }
 
   @override
@@ -68,6 +78,39 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
     if (!mounted || secs <= 0) return;
     setState(() => _lockoutRemaining = secs);
     _startLockoutCountdown();
+  }
+
+  Future<void> _syncUsersOnStartup() async {
+    try {
+      final api = context.read<RestaurantApiService>();
+      await UserService.syncOnStartup(api);
+    } catch (_) {}
+  }
+
+  Future<void> _manualSync() async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+    try {
+      final api = context.read<RestaurantApiService>();
+      await UserService.forceSyncFromServer(api);
+      final count = await LocalDatabase.getLocalUsersCount();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تمت المزامنة: $count مستخدم'),
+          backgroundColor: Colors.green,
+          duration: const Duration(seconds: 2),
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('فشلت المزامنة — الخادم غير متصل'),
+          backgroundColor: Colors.red,
+          duration: Duration(seconds: 2),
+        ));
+      }
+    }
+    if (mounted) setState(() => _isLoading = false);
   }
 
   void _startLockoutCountdown() {
@@ -89,31 +132,68 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
 
     setState(() { _isLoading = true; _errorMsg = null; });
 
-    final result = await LocalAuthService.loginByPin(pin);
+    final api = context.read<RestaurantApiService>();
+    String result = await LocalAuthService.loginByPin(pin, api: api);
 
     if (!mounted) return;
 
     if (result == LoginResult.ok) {
       final user = LocalAuthService.currentUser!;
-      context.read<AuthProvider>().setCurrentUser(user);
+      final authProvider = context.read<AuthProvider>();
+      final posProvider = context.read<PosProvider>();
+      authProvider.setCurrentUser(user);
       // Refresh the JWT in the background so admin API calls don't 401 once the
       // previously stored token passes its 24h expiry.
-      await LocalAuthService.refreshDeviceTokenIfOnline(
-        pin,
-        context.read<RestaurantApiService>(),
-      );
-      _routeByRole(user.role);
+      await LocalAuthService.refreshDeviceTokenIfOnline(pin, api);
+
+      // Connect socket and start periodic status check for force-logout
+      final roomId = user.branchId ?? user.restaurantId;
+      posProvider.connectSocket(roomId);
+      UserStatusService.instance.startMonitoring(user.id);
+
+      _routeByRole(user.role, pin);
       return;
     }
 
-    // Local lookup failed — try server bootstrap (first-time or stale PIN cache)
+    // No users in system — redirect to first-time setup
+    if (result == LoginResult.noUsers) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const FirstUserSetupScreen()),
+      );
+      return;
+    }
+
+    // PIN not found on server — show clear error, no registration form
+    if (result == LoginResult.notFound) {
+      _pinCtrl.clear();
+      setState(() {
+        _isLoading = false;
+        _errorMsg = '❌ المستخدم غير موجود';
+      });
+      _shakeCtrl.forward(from: 0);
+      _focusNode.requestFocus();
+      return;
+    }
+
+    // User is disabled
+    if (result == LoginResult.blockedInactive) {
+      _pinCtrl.clear();
+      setState(() {
+        _isLoading = false;
+        _errorMsg = '⚠️ هذا المستخدم معطل حالياً. الرجاء التواصل مع المدير';
+      });
+      _shakeCtrl.forward(from: 0);
+      _focusNode.requestFocus();
+      return;
+    }
+
+    // Server-first login failed — try server bootstrap as secondary fallback
     if (result == LoginResult.wrongPin && mounted) {
-      final api = context.read<RestaurantApiService>();
       final bootstrapped = await LocalAuthService.tryServerBootstrap(pin, api);
       if (bootstrapped && mounted) {
         final user = LocalAuthService.currentUser!;
         context.read<AuthProvider>().setCurrentUser(user);
-        _routeByRole(user.role);
+        _routeByRole(user.role, pin);
         return;
       }
     }
@@ -134,15 +214,28 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
     _focusNode.requestFocus();
   }
 
-  void _routeByRole(String role) {
-    final isAdmin = role.toUpperCase() == 'ADMIN' || role.toUpperCase() == 'MANAGER';
+  void _routeByRole(String role, String pin) {
+    // Called after an async PIN check. If the user popped the screen in the
+    // meantime the State has no live context — pushing on it throws
+    // "widget has been unmounted, so the State no longer has a context".
+    if (!mounted) return;
+    final upper = role.toUpperCase();
+    if (upper == 'DEVELOPER') {
+      // Auto-authenticate developer so they don't get asked for PIN again
+      context.read<DeveloperAuthService>().authenticate(pin);
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const DeveloperDashboardScreen()),
+      );
+      return;
+    }
+    final isAdmin = upper == 'ADMIN' || upper == 'MANAGER';
     final dest = isAdmin
         ? (widget.adminDestination ?? _fallback('admin'))
         : (widget.cashierDestination ?? _fallback('cashier'));
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        pageBuilder: (_, __, ___) => dest,
-        transitionsBuilder: (_, a, __, child) =>
+        pageBuilder: (_, _, _) => dest,
+        transitionsBuilder: (_, a, _, child) =>
             FadeTransition(opacity: a, child: child),
         transitionDuration: const Duration(milliseconds: 250),
       ),
@@ -194,11 +287,11 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
 
   Widget _buildHeader(bool isDark) {
     return Consumer<SettingsProvider>(
-      builder: (_, sp, __) {
+      builder: (_, sp, _) {
         Widget? logoWidget;
         if (sp.isLogoNetworkUrl && sp.logoUrl != null) {
           logoWidget = Image.network(sp.logoUrl!, height: 64, fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const SizedBox.shrink());
+              errorBuilder: (_, _, _) => const SizedBox.shrink());
         } else if (sp.logoBytes != null) {
           logoWidget = Image.memory(sp.logoBytes!, height: 64, fit: BoxFit.contain);
         }
@@ -212,7 +305,7 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
               Container(
                 width: 64, height: 64,
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.15),
+                  color: Colors.white.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Icon(Icons.restaurant, size: 36, color: Colors.white),
@@ -256,9 +349,9 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
 
   Widget _buildCard(bool isDark) {
     final cardColor = isDark
-        ? Colors.white.withOpacity(0.07)
-        : Colors.white.withOpacity(0.95);
-    final borderColor = Colors.white.withOpacity(isDark ? 0.12 : 0.6);
+        ? Colors.white.withValues(alpha: 0.07)
+        : Colors.white.withValues(alpha: 0.95);
+    final borderColor = Colors.white.withValues(alpha: isDark ? 0.12 : 0.6);
 
     return AnimatedBuilder(
       animation: _shakeAnim,
@@ -272,7 +365,7 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
           border: Border.all(color: borderColor),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.4 : 0.15),
+              color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.15),
               blurRadius: 40,
               offset: const Offset(0, 12),
             ),
@@ -323,7 +416,10 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
 
             const SizedBox(height: 20),
 
-            // Submit button
+            // Submit button.  The Material button animates between its
+            // enabled and disabled text styles via TextStyle.lerp; if one
+            // side has inherit:true and the other inherit:false the lerp
+            // throws "Failed to interpolate TextStyles with different
             SizedBox(
               height: 48,
               child: ElevatedButton(
@@ -332,6 +428,8 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
                   backgroundColor: _indigo,
                   foregroundColor: Colors.white,
                   disabledBackgroundColor: Colors.grey.shade300,
+                  disabledForegroundColor: Colors.white54,
+                  textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12)),
                   elevation: 0,
@@ -342,9 +440,23 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
                         child: CircularProgressIndicator(
                             strokeWidth: 2, color: Colors.white),
                       )
-                    : const Text('دخول',
-                        style: TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w700)),
+                    : const Text('دخول'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 36,
+              child: TextButton.icon(
+                onPressed: (_isLoading || _lockoutRemaining > 0) ? null : _manualSync,
+                icon: Icon(Icons.sync, size: 16,
+                    color: Colors.white.withValues(alpha: 0.7)),
+                label: Text(
+                  'مزامنة المستخدمين',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.white.withValues(alpha: 0.7),
+                  ),
+                ),
               ),
             ),
           ],
@@ -380,7 +492,7 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
         ),
         filled: true,
         fillColor: isDark
-            ? Colors.white.withOpacity(0.05)
+            ? Colors.white.withValues(alpha: 0.05)
             : Colors.grey.shade100,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),

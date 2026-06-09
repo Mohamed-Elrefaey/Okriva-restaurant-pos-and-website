@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/driver_model.dart';
-import 'package:quickserve_shared/providers/branch_provider.dart';
+import 'package:quickserve_shared/providers/drivers_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
-import 'package:restaurant_system/services/local_data_service.dart';
-import 'package:restaurant_system/services/restaurant_api_service.dart';
-import 'package:restaurant_system/services/catalog/catalog_server_sync.dart';
 
 class DriversScreen extends StatefulWidget {
   const DriversScreen({super.key});
@@ -16,146 +13,56 @@ class DriversScreen extends StatefulWidget {
 }
 
 class _DriversScreenState extends State<DriversScreen> {
-  List<Driver> _drivers     = [];
-  bool         _isLoading   = true;
-  bool         _showInactive = false;
-  String?      _currentBranchId;
-
-  BranchProvider? _branchProvider;
-  String?         _lastBranchId;
+  bool _showInactive = false;
 
   @override
   void initState() {
     super.initState();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final bp = Provider.of<BranchProvider>(context, listen: false);
-    if (_branchProvider != bp) {
-      _branchProvider?.removeListener(_onBranchChanged);
-      _branchProvider = bp;
-      _branchProvider!.addListener(_onBranchChanged);
-      _lastBranchId = bp.currentBranchId;
-    }
-  }
-
-  void _onBranchChanged() {
-    final id = _branchProvider?.currentBranchId;
-    if (id == null || id == _lastBranchId) return;
-    _lastBranchId = id;
-    if (mounted) _loadDrivers(id);
-  }
-
-  @override
-  void dispose() {
-    _branchProvider?.removeListener(_onBranchChanged);
-    super.dispose();
-  }
-
-  Future<void> _loadDrivers(String? branchId) async {
-    if (branchId == null || branchId.isEmpty) return;
-    _currentBranchId = branchId;
-    final storedBranchId = await OfflineDatabaseService.getPreference('device_branch_id');
-    final rows = await LocalDataService.getDrivers();
-    if (!mounted) return;
-    final now = DateTime.now();
-    setState(() {
-      _drivers = rows.map((r) => Driver(
-        id:               r['id']               as String? ?? '',
-        restaurantId:     r['restaurant_id']     as String? ?? '',
-        name:             r['name']              as String? ?? '',
-        phone:            r['phone']             as String? ?? '',
-        isActive:         (r['is_active']        as int?)   == 1,
-        totalDeliveries:  (r['total_deliveries'] as int?)   ?? 0,
-        totalCollected:   (r['total_collected']  as num?)?.toDouble() ?? 0,
-        createdAt:        now,
-        updatedAt:        now,
-      )).toList();
-      _isLoading = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<DriversProvider>().loadDrivers();
     });
-    debugPrint('DriversScreen: branchId=$branchId | stored=${storedBranchId ?? '?'} → ${_drivers.length} drivers');
   }
 
-  Future<void> _addDriver(String branchId) async {
+  DriversProvider get _provider => context.read<DriversProvider>();
+
+  Future<void> _addDriver() async {
     final result = await _showDriverDialog();
     if (result == null) return;
     try {
-      await LocalDataService.saveDriver({
-        'name':     result['name'],
-        'phone':    result['phone'] ?? '',
-        'isActive': true,
-      });
-      _loadDrivers(branchId);
-      // Fire-and-forget server sync
-      context.read<RestaurantApiService>().createBranchDriver(branchId, result['name'] as String, result['phone'] as String? ?? '')
-          .catchError((_) {});
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
+      await _provider.addDriver(result['name']!, result['phone'] ?? '');
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text('خطأ: $e'),
-              backgroundColor: Colors.red),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
+      );
     }
   }
 
-  Future<void> _editDriver(Driver driver, String branchId) async {
+  Future<void> _editDriver(Driver driver) async {
     final result = await _showDriverDialog(driver: driver);
     if (result == null) return;
     try {
-      await LocalDataService.saveDriver({
-        'id':       driver.id,
-        'name':     result['name'] ?? driver.name,
-        'phone':    result['phone'] ?? driver.phone,
-        'isActive': driver.isActive,
-      });
-      _loadDrivers(branchId);
-      // Fire-and-forget server sync
-      context.read<RestaurantApiService>().updateBranchDriver(
-        branchId, driver.id,
+      await _provider.updateDriver(
+        driver.id,
         name: result['name'] ?? driver.name,
         phone: result['phone'] ?? driver.phone,
-      ).catchError((_) {});
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text('خطأ: $e'),
-              backgroundColor: Colors.red),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
+      );
     }
   }
 
   Future<void> _toggleDriverStatus(Driver driver) async {
     try {
-      await LocalDataService.saveDriver({
-        'id':       driver.id,
-        'name':     driver.name,
-        'phone':    driver.phone,
-        'isActive': !driver.isActive,
-      });
-      _loadDrivers(_currentBranchId);
-      // Fire-and-forget server sync
-      if (_currentBranchId == null) return;
-      context.read<RestaurantApiService>().updateBranchDriver(
-        _currentBranchId!, driver.id,
-        isActive: !driver.isActive,
-      ).catchError((_) {});
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
+      await _provider.updateDriver(driver.id, isActive: !driver.isActive);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text('خطأ: $e'),
-              backgroundColor: Colors.red),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
+      );
     }
   }
 
@@ -176,8 +83,7 @@ class _DriversScreenState extends State<DriversScreen> {
                 child: const Text('إلغاء')),
             FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                style:
-                    FilledButton.styleFrom(backgroundColor: Colors.red),
+                style: FilledButton.styleFrom(backgroundColor: Colors.red),
                 child: const Text('حذف')),
           ],
         ),
@@ -185,21 +91,12 @@ class _DriversScreenState extends State<DriversScreen> {
     );
     if (confirmed != true) return;
     try {
-      await LocalDataService.deleteDriver(driver.id);
-      _loadDrivers(_currentBranchId);
-      // Fire-and-forget server sync
-      if (_currentBranchId == null) return;
-      context.read<RestaurantApiService>().deleteBranchDriver(_currentBranchId!, driver.id)
-          .catchError((_) {});
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
+      await _provider.deleteDriver(driver.id);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text('خطأ: $e'),
-              backgroundColor: Colors.red),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
+      );
     }
   }
 
@@ -225,8 +122,7 @@ class _DriversScreenState extends State<DriversScreen> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: phoneController,
-                decoration:
-                    const InputDecoration(labelText: 'رقم الهاتف'),
+                decoration: const InputDecoration(labelText: 'رقم الهاتف'),
                 keyboardType: TextInputType.phone,
                 validator: (v) => (v == null || v.trim().isEmpty)
                     ? 'رقم الهاتف مطلوب'
@@ -254,23 +150,169 @@ class _DriversScreenState extends State<DriversScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return BranchAwareScaffold(
-      bodyBuilder: (branchId) {
-        if (_currentBranchId != branchId) {
-          WidgetsBinding.instance.addPostFrameCallback(
-              (_) => _loadDrivers(branchId));
-        }
-        return _buildContent(branchId);
-      },
+  Future<void> _showDriverDetails(Driver driver) async {
+    final orders = await OfflineDatabaseService.getDriverOrders(driver.id);
+
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520, maxHeight: 640),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              // ── Header ─────────────────────────────────────────
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: const BoxDecoration(
+                  color: AppTheme.accentColor,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+                ),
+                child: Row(children: [
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                  const Spacer(),
+                  Text(driver.name,
+                    style: const TextStyle(
+                      color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(width: 8),
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: Colors.white.withAlpha(30),
+                    child: Text(
+                      driver.name.isNotEmpty ? driver.name[0].toUpperCase() : '?',
+                      style: const TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ]),
+              ),
+              // ── Stats cards ────────────────────────────────────
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(children: [
+                  _StatCard(
+                    label: 'التوصيلات',
+                    value: '${driver.totalDeliveries}',
+                    icon: Icons.delivery_dining,
+                    color: Colors.orange,
+                  ),
+                  const SizedBox(width: 12),
+                  _StatCard(
+                    label: 'المحصل',
+                    value: '${driver.totalCollected.toStringAsFixed(0)} ج.م',
+                    icon: Icons.account_balance_wallet,
+                    color: Colors.green,
+                  ),
+                  const SizedBox(width: 12),
+                  _StatCard(
+                    label: 'الحالة',
+                    value: driver.isActive ? 'نشط' : 'موقف',
+                    icon: driver.isActive ? Icons.check_circle : Icons.cancel,
+                    color: driver.isActive ? Colors.green : Colors.red,
+                  ),
+                ]),
+              ),
+              // ── Info row ───────────────────────────────────────
+              if (driver.phone.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(children: [
+                    const Icon(Icons.phone, size: 16, color: Colors.grey),
+                    const SizedBox(width: 8),
+                    Text(driver.phone, style: const TextStyle(fontSize: 14)),
+                    const Spacer(),
+                    Text('${driver.totalDeliveries} توصيل',
+                        style: const TextStyle(color: Colors.grey)),
+                  ]),
+                ),
+              const Divider(),
+              // ── Orders header ──────────────────────────────────
+              if (orders.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  child: Row(children: [
+                    const Text('الطلبات',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    const Spacer(),
+                    Text('${orders.length} طلب',
+                        style: TextStyle(color: Colors.grey[600], fontSize: 12)),
+                  ]),
+                ),
+              // ── Orders list ────────────────────────────────────
+              if (orders.isNotEmpty)
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    itemCount: orders.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final o = orders[i];
+                      final orderNum = (o['simple_order_number'] as String?)?.isNotEmpty == true
+                          ? o['simple_order_number'] as String
+                          : (o['order_number'] as String? ?? '');
+                      final customerName = o['customer_name'] as String? ?? '';
+                      final total = ((o['total'] as num?) ?? 0).toDouble();
+                      final isPaid = (o['is_paid'] as int? ?? 0) == 1;
+                      return ListTile(
+                        dense: true,
+                        title: Text('$orderNum  —  $customerName',
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(fontSize: 13)),
+                        trailing: Text(
+                          '${total.toStringAsFixed(0)} ج.م',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: isPaid ? Colors.green : Colors.red,
+                            fontSize: 13,
+                          ),
+                        ),
+                        leading: Icon(
+                          isPaid ? Icons.check_circle : Icons.pending,
+                          size: 18,
+                          color: isPaid ? Colors.green : Colors.orange,
+                        ),
+                      );
+                    },
+                  ),
+                )
+              else
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(
+                    child: Text('لا توجد طلبات لهذا السواق',
+                        style: TextStyle(color: AppTheme.textSecondary)),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 
-  Widget _buildContent(String branchId) {
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<DriversProvider>();
+    final drivers = provider.drivers;
+    final isLoading = provider.isLoading;
+    final error = provider.error;
+
+    return BranchAwareScaffold(
+      bodyBuilder: (_) => _buildContent(drivers, isLoading && drivers.isEmpty, error),
+    );
+  }
+
+  Widget _buildContent(List<Driver> allDrivers, bool isLoading, String? error) {
     final filteredDrivers = _showInactive
-        ? _drivers
-        : _drivers.where((d) => d.isActive).toList();
+        ? allDrivers
+        : allDrivers.where((d) => d.isActive).toList();
 
     return Column(children: [
       // ── Toolbar ─────────────────────────────────────────────
@@ -299,7 +341,7 @@ class _DriversScreenState extends State<DriversScreen> {
             icon:  const Icon(Icons.add, size: 16),
             label: const Text('إضافة سواق',
                 style: TextStyle(fontSize: 12)),
-            onPressed: () => _addDriver(branchId),
+            onPressed: _addDriver,
             style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(
                     horizontal: 16, vertical: 10)),
@@ -308,8 +350,28 @@ class _DriversScreenState extends State<DriversScreen> {
       ),
 
       // ── Body ────────────────────────────────────────────────
-      if (_isLoading)
+      if (isLoading)
         const Expanded(child: Center(child: CircularProgressIndicator()))
+      else if (error != null)
+        Expanded(
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
+                const SizedBox(height: 12),
+                Text(error, textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.red[700], fontSize: 14)),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('إعادة المحاولة'),
+                  onPressed: () => _provider.loadDrivers(),
+                ),
+              ],
+            ),
+          ),
+        )
       else if (filteredDrivers.isEmpty)
         const Expanded(
           child: Center(
@@ -322,11 +384,11 @@ class _DriversScreenState extends State<DriversScreen> {
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               _buildHeader(),
-              ...filteredDrivers.map((d) => _buildRow(d, branchId)),
-            ]),
-          ),
-        ),
-    ]);
+              ...filteredDrivers.map((d) => _buildRow(d)),
+              ]),
+            )),
+      ],
+    );
   }
 
   Widget _buildHeader() {
@@ -362,13 +424,15 @@ class _DriversScreenState extends State<DriversScreen> {
     );
   }
 
-  Widget _buildRow(Driver driver, String branchId) {
-    final index = _drivers.indexOf(driver);
-    return Container(
+  Widget _buildRow(Driver driver) {
+    final drivers = context.read<DriversProvider>().drivers;
+    final index = drivers.indexOf(driver);
+    return InkWell(
+      onTap: () => _showDriverDetails(driver),
+      child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-          border:
-              Border(bottom: BorderSide(color: Colors.grey.withAlpha(25)))),
+          border: Border(bottom: BorderSide(color: Colors.grey.withAlpha(25)))),
       child: Row(children: [
         SizedBox(width: 60,
             child: Text('${index + 1}',
@@ -384,16 +448,14 @@ class _DriversScreenState extends State<DriversScreen> {
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 13))),
         SizedBox(width: 100,
-            child: Text(
-                '${driver.totalCollected.toStringAsFixed(0)} ج.م',
+            child: Text('${driver.totalCollected.toStringAsFixed(0)} ج.م',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     fontSize: 13, fontWeight: FontWeight.bold))),
         SizedBox(width: 80,
             child: Center(
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                     color: driver.isActive
                         ? Colors.green.withAlpha(26)
@@ -403,8 +465,7 @@ class _DriversScreenState extends State<DriversScreen> {
                   driver.isActive ? 'نشط' : 'موقف',
                   style: TextStyle(
                       fontSize: 11,
-                      color:
-                          driver.isActive ? Colors.green : Colors.red),
+                      color: driver.isActive ? Colors.green : Colors.red),
                 ),
               ),
             )),
@@ -419,8 +480,8 @@ class _DriversScreenState extends State<DriversScreen> {
                       color: driver.isActive
                           ? AppTheme.accentColor
                           : Colors.grey),
-                  onPressed: driver.isActive
-                      ? () => _editDriver(driver, branchId)
+                    onPressed: driver.isActive
+                      ? () => _editDriver(driver)
                       : null,
                   tooltip: 'تعديل',
                 ),
@@ -430,8 +491,7 @@ class _DriversScreenState extends State<DriversScreen> {
                         ? Icons.toggle_on
                         : Icons.toggle_off_outlined,
                     size: 18,
-                    color:
-                        driver.isActive ? Colors.green : Colors.red,
+                    color: driver.isActive ? Colors.green : Colors.red,
                   ),
                   onPressed: () => _toggleDriverStatus(driver),
                   tooltip: driver.isActive ? 'إيقاف' : 'تفعيل',
@@ -445,6 +505,47 @@ class _DriversScreenState extends State<DriversScreen> {
               ],
             )),
       ]),
+    ),
+    );
+  }
+}
+
+// ── Stat card used in the driver details dialog ─────────────────
+
+class _StatCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
+  const _StatCard({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        decoration: BoxDecoration(
+          color: color.withAlpha(20),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(children: [
+          Icon(icon, size: 24, color: color),
+          const SizedBox(height: 6),
+          Text(value,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: color,
+              )),
+          Text(label,
+              style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+        ]),
+      ),
     );
   }
 }

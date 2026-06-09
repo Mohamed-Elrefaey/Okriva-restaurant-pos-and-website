@@ -64,9 +64,10 @@ class UpdateWebOrdersResult {
   });
 
   factory UpdateWebOrdersResult.fromJson(Map<String, dynamic> json) {
+    final awo = json['acceptingWebOrders'];
     return UpdateWebOrdersResult(
-      success: json['success'] ?? false,
-      acceptingWebOrders: json['acceptingWebOrders'] ?? true,
+      success: awo != null,
+      acceptingWebOrders: awo == true,
       restaurantId: json['restaurantId'],
     );
   }
@@ -108,6 +109,9 @@ class RestaurantInfo {
       phoneNumbers: json['phoneNumbers'],
     );
   }
+
+  String get displayName =>
+      nameAr?.isNotEmpty == true ? nameAr! : (nameEn?.isNotEmpty == true ? nameEn! : name);
 }
 
 abstract class ApiService {
@@ -121,7 +125,7 @@ abstract class ApiService {
   Future<bool> uploadLogo(String base64DataUri);
   Future<bool> uploadLogoUrl(String imageUrl);
   Future<bool> deleteLogo();
-  Future<bool> updateRestaurantNameAndPhones({String? nameAr, String? nameEn, String? phoneNumbers});
+  Future<bool> updateRestaurantNameAndPhones({String? nameAr, String? nameEn, String? phoneNumbers, String? slug});
   Future<Map<String, dynamic>?> getTimeSettings();
   Future<bool> updateTimeSettings(Map<String, dynamic> data);
   void setToken(String token);
@@ -149,7 +153,7 @@ abstract class ApiService {
   Future<List<Customer>> getCustomers({String? search});
   Future<Customer?> getCustomerByPhone(String phone);
   Future<Customer?> getCustomer(String id);
-  Future<Customer> findOrCreateCustomer(String phone, {String? name});
+  Future<Customer> findOrCreateCustomer(String phone, {String? name, Map<String, dynamic>? address});
   Future<List<Order>> getCustomerOrders(String customerId);
   Future<Customer> updateCustomer(String id, Map<String, dynamic> data);
   Future<Customer> createCustomer(Map<String, dynamic> data);
@@ -162,7 +166,7 @@ abstract class ApiService {
 
   Future<Order?> createOrder(Map<String, dynamic> data);
   Future<Order?> updateOrderStatus(String orderId, String status);
-  Future<List<Order>> getOrders({String? status, String? type, String? date, String? source, int limit = 500});
+  Future<List<Order>> getOrders({String? status, String? type, String? date, String? startDate, String? endDate, String? source, int limit = 500});
   Future<Order?> acceptOrder(String orderId);
   Future<Order?> rejectOrder(String orderId, {String? reason});
   Future<Order?> updateOrder(String orderId, Map<String, dynamic> data);
@@ -247,6 +251,7 @@ abstract class ApiService {
   Future<Customer> createBranchCustomer(String branchId, Map<String, dynamic> data);
   Future<Customer> updateBranchCustomer(String branchId, String customerId, Map<String, dynamic> data);
   Future<Map<String, dynamic>> deleteBranchCustomer(String branchId, String customerId);
+  Future<List<Order>> getBranchCustomerOrders(String branchId, String customerId);
   Future<Customer> reactivateBranchCustomer(String branchId, String customerId);
 
   // Branch-scoped extras

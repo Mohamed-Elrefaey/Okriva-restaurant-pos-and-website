@@ -1,6 +1,5 @@
 import 'dart:io' show Directory, File, Platform;
 import 'package:excel/excel.dart' hide Border;
-import '../../services/excel_import_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
@@ -9,9 +8,7 @@ import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
-import '../../services/local_data_service.dart';
 import '../../services/restaurant_api_service.dart';
-import '../../services/catalog/catalog_server_sync.dart';
 import 'widgets/categories_table.dart';
 
 class CategoriesScreen extends StatefulWidget {
@@ -47,7 +44,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       if (initialBranchId != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
-            context.read<ProductsProvider>().loadData(branchId: initialBranchId);
+            context.read<ProductsProvider>().loadData();
           }
         });
       }
@@ -58,7 +55,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     final id = _branchProvider?.currentBranchId;
     if (id == null || id == _lastBranchId) return;
     _lastBranchId = id;
-    if (mounted) context.read<ProductsProvider>().loadData(branchId: id);
+    if (mounted) context.read<ProductsProvider>().loadData();
   }
 
   @override
@@ -164,7 +161,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                       ),
                     )
                   : RefreshIndicator(
-                      onRefresh: () => provider.loadData(branchId: branchId),
+                      onRefresh: () => provider.loadData(),
                       child: CategoriesTable(
                         categories: cats,
                         productCounts: counts,
@@ -235,7 +232,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                     ),
                     IconButton(
                       icon: const Icon(Icons.upload_file, size: 20),
-                      onPressed: () => _uploadExcelFile(branchId),
+                      onPressed: () => _uploadExcelFile(),
                       tooltip: 'رفع ملف Excel',
                     ),
                     FloatingActionButton.small(
@@ -293,7 +290,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
               ),
               IconButton(
                 icon: const Icon(Icons.upload_file),
-                onPressed: () => _uploadExcelFile(branchId),
+                onPressed: () => _uploadExcelFile(),
                 tooltip: 'رفع ملف Excel',
               ),
               const Spacer(),
@@ -332,8 +329,9 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     );
   }
 
-  Future<void> _uploadExcelFile(String branchId) async {
+  Future<void> _uploadExcelFile() async {
     try {
+      final api = context.read<RestaurantApiService>();
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['xlsx', 'xls'],
@@ -373,7 +371,6 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
 
         final nameArCol = headers['namear'];
         final nameEnCol = headers['name'];
-        final orderCol  = headers['orderindex'];
         if (nameArCol == null && nameEnCol == null) {
           throw Exception('عمود الاسم غير موجود\nالموجود: ${headers.keys.join(", ")}\nالمطلوب: nameAr أو name');
         }
@@ -389,13 +386,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             final nameAr = rt(nameArCol); final nameEn = rt(nameEnCol);
             final display = nameAr.isNotEmpty ? nameAr : nameEn;
             if (display.isEmpty) { skipped++; continue; }
-            final orderV = row.length > (orderCol ?? -1) && orderCol != null ? row[orderCol]?.value : null;
-            final order  = orderV != null ? (int.tryParse(orderV.toString()) ?? saved) : saved;
-            await LocalDataService.saveCategory({
+
+            await api.createCategory({
               'nameAr': nameAr.isNotEmpty ? nameAr : display,
               'name':   nameEn.isNotEmpty ? nameEn : display,
-              'orderIndex': order, 'isActive': true,
-            }, branchId: branchId);
+            });
             saved++;
           } catch (_) { skipped++; }
         }
@@ -404,7 +399,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       }
 
       if (!mounted) return;
-      context.read<ProductsProvider>().loadData(branchId: branchId);
+      await context.read<ProductsProvider>().loadData();
+      if (!mounted) return;
       await showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -564,19 +560,16 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   'isActive': isActive,
                 };
                 try {
-                  final savedId = await LocalDataService.saveCategory(data, branchId: branchId);
-                  if (ctx.mounted) {
-                    context.read<ProductsProvider>().loadData(branchId: branchId);
-                    Navigator.pop(ctx);
-                  }
-                  // Fire-and-forget server sync
                   final api = context.read<RestaurantApiService>();
                   if (category != null) {
-                    api.updateCategory(category.id, data).catchError((_) {});
+                    await api.updateCategory(category.id, data);
                   } else {
-                    api.createCategory({...data, 'id': savedId}).catchError((_) {});
+                    await api.createCategory(data);
                   }
-                  CatalogServerSync.pushCatalogToServer().catchError((_) {});
+                  if (ctx.mounted) {
+                    context.read<ProductsProvider>().loadData();
+                    Navigator.pop(ctx);
+                  }
                 } catch (e) {
                   if (ctx.mounted) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
@@ -674,15 +667,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor),
             onPressed: () async {
               try {
-                await LocalDataService.deleteCategory(category.id);
+                await context.read<RestaurantApiService>().deleteCategory(category.id);
                 if (ctx.mounted) {
-                  provider.loadData(branchId: branchId);
+                  provider.loadData();
                   Navigator.pop(ctx);
                 }
-                // Fire-and-forget server sync
-                final api = context.read<RestaurantApiService>();
-                api.deleteCategory(category.id).catchError((_) {});
-                CatalogServerSync.pushCatalogToServer().catchError((_) {});
               } catch (e) {
                 if (ctx.mounted) {
                   ScaffoldMessenger.of(ctx).showSnackBar(

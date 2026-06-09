@@ -11,7 +11,6 @@ import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/shift_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
-import 'package:restaurant_system/services/sync_service.dart';
 import 'package:restaurant_system/widgets/pos/edit_order_dialog.dart';
 
 class AllOrdersScreen extends StatefulWidget {
@@ -32,7 +31,6 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
   String _searchQuery = '';
   String _shiftLabel = '';
   bool _hasNoShiftEver = false;
-  StreamSubscription<void>? _syncSub;
   PosProvider? _posProvider;
   bool _lastShiftActive = false;
   Timer? _cancelWindowTimer;
@@ -41,9 +39,6 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
   void initState() {
     super.initState();
     _loadOrders();
-    _syncSub = SyncService.ordersChangedStream.listen((_) {
-      if (mounted) _loadOrders();
-    });
     _cancelWindowTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (mounted && _hasOrdersNearCancelExpiry()) setState(() {});
     });
@@ -66,7 +61,6 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
 
   @override
   void dispose() {
-    _syncSub?.cancel();
     _cancelWindowTimer?.cancel();
     _posProvider?.removeListener(_onShiftChanged);
     _searchController.dispose();
@@ -903,7 +897,7 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
             ),
           ),
         ),
-        if (lockBanner != null) lockBanner,
+        ?lockBanner,
         Row(
           children: [
             Icon(Icons.person, size: 16, color: Colors.grey[600]),

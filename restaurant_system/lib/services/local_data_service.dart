@@ -3,8 +3,6 @@ import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:uuid/uuid.dart';
 
 import 'local_database.dart';
-import 'catalog/catalog_server_sync.dart';
-
 /// Single service for all local CRUD operations.
 ///
 /// All reads/writes go to the local SQLite database only.
@@ -19,11 +17,8 @@ import 'catalog/catalog_server_sync.dart';
 class LocalDataService {
   static const _uuid = Uuid();
 
-  /// Fire-and-forget push of the full local catalog to the server.
-  /// Called after every local save/delete so the Customer Web stays up to date.
-  static void _syncCatalog() {
-    CatalogServerSync.pushCatalogToServer().catchError((_) {});
-  }
+  /// No-op: sync is replaced by direct per-entity API calls.
+  static void _syncCatalog() {}
 
   // ── Restaurant ID resolution ──────────────────────────────────────────────
 

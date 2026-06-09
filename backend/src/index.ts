@@ -6,7 +6,7 @@ import { Server as IOServer } from 'socket.io';
 import { PrismaClient } from '@prisma/client';
 
 import { buildApp }    from './server';
-import { setupSocket } from './socket';
+import { setupSocket }       from './socket';
 
 const PORT = Number(process.env.PORT ?? 5000);
 
@@ -19,27 +19,33 @@ const io     = new IOServer(server, {
 });
 setupSocket(io);
 
-// Light-touch first-start announce: confirm the seeded restaurant is present.
 const prisma = new PrismaClient();
 
 server.listen(PORT, async () => {
   console.log(`🚀 QuickServe API running on port ${PORT}`);
   console.log(`🔌 Socket.io ready`);
-  console.log(`🌐 Web customer: http://localhost:${PORT}`);
   try {
     const r = await prisma.restaurant.findFirst({
       include: { branches: { where: { isActive: true } } },
     });
     if (!r) {
-      console.warn('⚠️  No restaurant found. Run: npm run db:seed');
+      console.warn('⚠️  No restaurant found.');
     } else {
-      console.log(`🏪 Restaurant: ${r.name} (${r.id})`);
-      r.branches.forEach((b) =>
-        console.log(`   ↳ branch: ${b.name} (${b.id}) ${b.acceptingWebOrders ? '✅ web-orders' : '❌ web-orders'}`),
-      );
+      console.log(`🏪 Restaurant: ${r.name}`);
     }
+    const userCount = await prisma.user.count();
+    console.log(`📊 Users in DB: ${userCount}`);
+    if (userCount > 0) {
+      const users = await prisma.user.findMany({
+        select: { id: true, name: true, role: true, isActive: true },
+        orderBy: { role: 'asc' },
+      });
+      users.forEach(u => console.log(`     ${u.name} (${u.role}) active=${u.isActive}`));
+    }
+    console.log(`✅ Server ready — API: http://localhost:${PORT}/api`);
+    console.log(`📡 Server status: ONLINE`);
   } catch (e: any) {
-    console.warn('⚠️  DB not ready (run db:push / db:seed):', e.message);
+    console.warn('⚠️  DB check failed:', e.message);
   }
 });
 

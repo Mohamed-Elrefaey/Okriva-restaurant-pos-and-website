@@ -29,6 +29,27 @@ class CustomersProvider extends ChangeNotifier {
   }
 
   List<Customer> get customers => _customers;
+
+  Future<void> loadCustomers(String branchId) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      _customers = await _apiService.getBranchCustomers(branchId);
+    } catch (e) {
+      _error = e.toString();
+    }
+    _isLoading = false;
+    notifyListeners();
+  }
+
+  void updateCustomerInList(Customer updated) {
+    final idx = _customers.indexWhere((c) => c.id == updated.id);
+    if (idx != -1) {
+      _customers[idx] = updated;
+    }
+    notifyListeners();
+  }
   Customer? get selectedCustomer => _selectedCustomer;
   List<Order> get customerOrders => _customerOrders;
   bool get isLoading => _isLoading;

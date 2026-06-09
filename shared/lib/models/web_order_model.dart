@@ -36,9 +36,11 @@ class WebOrderItem {
       unitPrice: (json['unitPrice'] ?? 0).toDouble(),
       totalPrice: (json['totalPrice'] ?? 0).toDouble(),
       notes: json['notes'],
-      extras: (json['extras'] as List?)
-              ?.map((e) => WebOrderItemExtra.fromJson(e))
-              .toList() ?? [],
+      extras: json['extras'] is List
+              ? (json['extras'] as List)
+                  .map((e) => WebOrderItemExtra.fromJson(e))
+                  .toList()
+              : [],
     );
   }
 
@@ -155,6 +157,46 @@ class WebOrder {
     }
   }
 
+  /// Extract customer name from either flat or nested format.
+  static String _extractCustomerName(Map<String, dynamic> json) {
+    if (json.containsKey('customerName') && json['customerName'].toString().isNotEmpty) {
+      return json['customerName'] as String;
+    }
+    final customer = json['customer'];
+    if (customer is Map && customer['name'] != null && customer['name'].toString().isNotEmpty) {
+      return customer['name'] as String;
+    }
+    return '';
+  }
+
+  /// Extract customer phone from either flat or nested format.
+  static String _extractCustomerPhone(Map<String, dynamic> json) {
+    if (json.containsKey('customerPhone') && json['customerPhone'].toString().isNotEmpty) {
+      return json['customerPhone'] as String;
+    }
+    final customer = json['customer'];
+    if (customer is Map && customer['phone'] != null && customer['phone'].toString().isNotEmpty) {
+      return customer['phone'] as String;
+    }
+    return '';
+  }
+
+  /// Extract delivery address from either flat or nested customer format.
+  static String? _extractDeliveryAddress(Map<String, dynamic> json) {
+    if (json.containsKey('deliveryAddress')) return json['deliveryAddress'] as String?;
+    final customer = json['customer'];
+    if (customer is Map) return customer['address'] as String?;
+    return null;
+  }
+
+  /// Extract areaId from either flat or nested customer format.
+  static String? _extractAreaId(Map<String, dynamic> json) {
+    if (json.containsKey('areaId')) return json['areaId'] as String?;
+    final customer = json['customer'];
+    if (customer is Map) return customer['areaId'] as String?;
+    return null;
+  }
+
   factory WebOrder.fromJson(Map<String, dynamic> json) {
     // Handle wrapped accept response: { webOrder: {...}, order: { id: '...' } }
     if (json.containsKey('webOrder') && json.containsKey('order')) {
@@ -203,11 +245,11 @@ class WebOrder {
       orderNumber: json['orderNumber'] ?? '',
       status: json['status'] ?? 'PENDING',
       items: parsedItems,
-      customerName: json['customerName'] ?? '',
-      customerPhone: json['customerPhone'] ?? '',
+      customerName: _extractCustomerName(json),
+      customerPhone: _extractCustomerPhone(json),
       orderType: json['orderType'] ?? 'DELIVERY',
-      areaId: json['areaId'],
-      deliveryAddress: json['deliveryAddress'],
+      areaId: _extractAreaId(json),
+      deliveryAddress: _extractDeliveryAddress(json),
       deliveryFee: (json['deliveryFee'] ?? 0).toDouble(),
       subtotal: (json['subtotal'] ?? 0).toDouble(),
       total: (json['total'] ?? 0).toDouble(),

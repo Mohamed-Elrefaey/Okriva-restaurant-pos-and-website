@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:restaurant_system/providers/branch_provider.dart';
-import 'package:restaurant_system/providers/pos_provider.dart';
+import 'package:restaurant_system/providers/shift_provider.dart';
 import 'package:restaurant_system/services/local_auth_service.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/shift_receipt_builder.dart';
 import 'package:restaurant_system/services/shift_service.dart';
+import 'package:restaurant_system/services/socket_service.dart';
 
 class ShiftButton extends StatefulWidget {
   const ShiftButton({super.key});
@@ -23,57 +23,52 @@ class _ShiftButtonState extends State<ShiftButton> {
   Timer? _ticker;
   Duration _elapsed = Duration.zero;
 
-  // Track last loaded branchId so we reload once the branchId becomes
-  // available (initState runs before AuthProvider is fully seeded).
   String _lastLoadedBranchId = '';
-  AuthProvider? _authListener;
+  BranchProvider? _branchListener;
 
   @override
   void initState() {
     super.initState();
-    _loadActiveShift();
+    ShiftService().addListener(_onShiftServiceChanged);
+    final id = _branchId;
+    if (id.isNotEmpty) _loadActiveShift();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Subscribe to AuthProvider so we reload when the user's branchId arrives.
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    if (_authListener != auth) {
-      _authListener?.removeListener(_onAuthChanged);
-      _authListener = auth;
-      _authListener!.addListener(_onAuthChanged);
+    final bp = Provider.of<BranchProvider>(context, listen: false);
+    if (_branchListener != bp) {
+      _branchListener?.removeListener(_onBranchChanged);
+      _branchListener = bp;
+      _branchListener!.addListener(_onBranchChanged);
     }
     _reloadIfBranchChanged();
   }
 
-  void _onAuthChanged() => _reloadIfBranchChanged();
+  void _onShiftServiceChanged() => _loadActiveShift();
+  void _onBranchChanged() => _reloadIfBranchChanged();
 
   void _reloadIfBranchChanged() {
     final id = _branchId;
-    if (id.isNotEmpty && id != _lastLoadedBranchId && !_loading) {
+    if (id.isNotEmpty && id != _lastLoadedBranchId) {
       _loadActiveShift();
     }
   }
 
   @override
   void dispose() {
-    _authListener?.removeListener(_onAuthChanged);
+    ShiftService().removeListener(_onShiftServiceChanged);
+    _branchListener?.removeListener(_onBranchChanged);
     _ticker?.cancel();
     super.dispose();
   }
 
   String get _branchId {
     try {
-      final fromBranch = Provider.of<BranchProvider>(context, listen: false).currentBranchId;
-      if (fromBranch != null && fromBranch.isNotEmpty) return fromBranch;
-      // BranchProvider is not seeded for cashier sessions — fall back to AuthProvider.
-      final auth = Provider.of<AuthProvider>(context, listen: false);
-      return auth.currentUser?.branchId
-          ?? auth.currentUser?.restaurantId
-          ?? LocalAuthService.currentUser?.restaurantId
-          ?? '';
-    } catch (_) {
+      return Provider.of<BranchProvider>(context, listen: false).currentBranchId ?? '';
+    } catch (e) {
+      debugPrint('ShiftButton._branchId: ERROR → $e');
       return '';
     }
   }
@@ -81,22 +76,29 @@ class _ShiftButtonState extends State<ShiftButton> {
   Future<void> _loadActiveShift() async {
     if (!mounted) return;
     final branchId = _branchId;
-    setState(() => _loading = true);
-    final shift = await ShiftService.getActiveShift(branchId);
-    if (!mounted) return;
-    // Pre-compute elapsed so the counter shows the correct time immediately
-    // (no 1-second flash of 00:00:00 after login/resume).
-    final elapsed = shift != null
-        ? DateTime.now().difference(
-            DateTime.fromMillisecondsSinceEpoch(shift['started_at'] as int))
-        : Duration.zero;
-    _lastLoadedBranchId = branchId;
-    setState(() {
-      _activeShift = shift;
-      _elapsed     = elapsed;
-      _loading     = false;
-    });
-    if (shift != null) _startTicker(shift);
+    if (branchId.isEmpty) {
+      if (mounted) setState(() { _activeShift = null; _loading = false; });
+      return;
+    }
+    try {
+      setState(() => _loading = true);
+      final shift = await ShiftService.getActiveShift(branchId);
+      if (!mounted) return;
+      final elapsed = shift != null
+          ? DateTime.now().difference(
+              DateTime.fromMillisecondsSinceEpoch(shift['started_at'] as int))
+          : Duration.zero;
+      _lastLoadedBranchId = branchId;
+      setState(() {
+        _activeShift = shift;
+        _elapsed     = elapsed;
+        _loading     = false;
+      });
+      if (shift != null) _startTicker(shift);
+    } catch (e) {
+      debugPrint('ShiftButton._loadActiveShift error: $e');
+      if (mounted) setState(() { _activeShift = null; _loading = false; });
+    }
   }
 
   void _startTicker(Map<String, dynamic> shift) {
@@ -147,16 +149,17 @@ class _ShiftButtonState extends State<ShiftButton> {
     );
     if (confirmed != true || !mounted) return;
 
-    final auth     = Provider.of<AuthProvider>(context, listen: false);
+    final cu       = LocalAuthService.currentUser;
     final shift    = await ShiftService.startShift(
-      cashierId:   auth.currentUser?.id ?? '',
-      cashierName: auth.currentUser?.name ?? '',
+      cashierId:   cu?.id ?? '',
+      cashierName: cu?.name ?? '',
       branchId:    _branchId,
     );
     if (!mounted) return;
     setState(() => _activeShift = shift);
     _startTicker(shift);
-    Provider.of<PosProvider>(context, listen: false).setShiftActive(true);
+    Provider.of<ShiftProvider>(context, listen: false).setShiftActive(true);
+    SocketService.emit('shift:start', {});
   }
 
   Future<void> _confirmEnd() async {
@@ -192,7 +195,8 @@ class _ShiftButtonState extends State<ShiftButton> {
     );
     _ticker?.cancel();
     if (!mounted) return;
-    Provider.of<PosProvider>(context, listen: false).setShiftActive(false);
+    Provider.of<ShiftProvider>(context, listen: false).setShiftActive(false);
+    SocketService.emit('shift:end', {});
     setState(() {
       _activeShift = null;
       _elapsed     = Duration.zero;
@@ -389,7 +393,7 @@ class _ShiftButtonState extends State<ShiftButton> {
           size: 20,
         ),
         label: Text(
-          isActive ? _formatElapsed(_elapsed) : 'شيفت',
+          isActive ? (_activeShift?['shift_name'] != null ? '${_activeShift!['shift_name']} — ${_formatElapsed(_elapsed)}' : _formatElapsed(_elapsed)) : 'شيفت',
           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
         ),
       ),

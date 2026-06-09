@@ -34,14 +34,12 @@ class SocketService {
   static final List<Function(Map<String, dynamic>)> _orderExpiredCallbacks = [];
   static final List<Function(Map<String, dynamic>)> _orderStatusBroadcastCallbacks = [];
   static final List<Function(Map<String, dynamic>)> _areasUpdatedCallbacks = [];
+  static final List<Function(Map<String, dynamic>)> _systemResetCallbacks = [];
   static final List<VoidCallback> _connectCallbacks = [];
   static final List<VoidCallback> _disconnectCallbacks = [];
 
   // ── Permanent callbacks (survive disconnect/reconnect) ──────────────────
-  // Used by BranchSyncService which must re-register on every socket connect.
   static final List<VoidCallback> _permanentConnectCallbacks = [];
-  static final List<Function(Map<String, dynamic>)> _branchOrderCallbacks = [];
-  static final List<Function(Map<String, dynamic>)> _catalogSyncCallbacks = [];
 
   static bool get isConnected => _isConnected;
   static String? get currentToken => _currentToken;
@@ -57,9 +55,12 @@ class SocketService {
     _currentRestaurantId = restaurantId;
     _currentType = type;
 
-    debugPrint('🔌 Connecting socket for restaurant: $restaurantId (type: $type)');
+    final url = ApiConstants.socketUrl;
+    debugPrint('🔌 Connecting socket to: $url');
+    debugPrint('   restaurantId: $restaurantId, type: $type');
+    debugPrint('   reconnection: true, attempts: 10, delay: 2s');
 
-    _socket = io.io(ApiConstants.socketUrl, <String, dynamic>{
+    _socket = io.io(url, <String, dynamic>{
       'transports': ['websocket'],
       'autoConnect': false,
       'reconnection': true,
@@ -100,11 +101,13 @@ class SocketService {
     });
 
     _socket?.onReconnect((attempt) {
-      // socket.io also fires 'connect' on reconnect — callbacks are handled
-      // there. Only update state here to avoid double-firing everything.
       _isConnected = true;
       _connectionController.add(true);
       debugPrint('✅ Socket reconnected (attempt $attempt)');
+      // Fire connect callbacks to re-register state (some socket.io-client
+      // versions do NOT fire 'connect' on reconnect, only 'reconnect').
+      for (var cb in _permanentConnectCallbacks) { _safeInvoke(cb, label: 'onConnectPermanent'); }
+      for (var cb in _connectCallbacks) { _safeInvoke(cb, label: 'onConnect'); }
     });
 
     _socket?.onReconnectAttempt((_) {
@@ -284,6 +287,15 @@ class SocketService {
       }
     });
 
+    _socket?.off('system:reset');
+    _socket?.on('system:reset', (data) {
+      debugPrint('🔄 Socket event: system:reset received');
+      final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+      for (var callback in _systemResetCallbacks) {
+        _safeInvoke(() => callback(map), label: 'system:reset');
+      }
+    });
+
     _socket?.off('force_logout');
     _socket?.on('force_logout', (data) {
       debugPrint('🔴 Force logout received: ${data['reason']}');
@@ -296,29 +308,8 @@ class SocketService {
       }
     });
 
-    // ── Branch-to-branch events ─────────────────────────────────────────────
-
-    _socket?.off('branch:order_received');
-    _socket?.on('branch:order_received', (data) {
-      debugPrint('📦 Socket: branch:order_received');
-      if (data is Map) {
-        final map = Map<String, dynamic>.from(data);
-        for (var callback in _branchOrderCallbacks) {
-          _safeInvoke(() => callback(map), label: 'branch:order_received');
-        }
-      }
-    });
-
-    _socket?.off('catalog:sync');
-    _socket?.on('catalog:sync', (data) {
-      debugPrint('📡 Socket: catalog:sync received');
-      if (data is Map) {
-        final map = Map<String, dynamic>.from(data);
-        for (var callback in _catalogSyncCallbacks) {
-          _safeInvoke(() => callback(map), label: 'catalog:sync');
-        }
-      }
-    });
+    // NOTE: Branch-to-branch events (branch:order_received, catalog:sync)
+    // have been removed — this is a single-branch system.
   }
 
   static void onConnect(VoidCallback callback) {
@@ -373,6 +364,10 @@ class SocketService {
     _areasUpdatedCallbacks.add(callback);
   }
 
+  static void onSystemReset(Function(Map<String, dynamic>) callback) {
+    _systemResetCallbacks.add(callback);
+  }
+
   static void on(String event, Function(dynamic) callback) {
     _socket?.on(event, (data) {
       debugPrint('📡 Socket event received: $event');
@@ -400,6 +395,7 @@ class SocketService {
     _orderExpiredCallbacks.remove(callback);
     _orderStatusBroadcastCallbacks.remove(callback);
     _areasUpdatedCallbacks.remove(callback);
+    _systemResetCallbacks.remove(callback);
   }
 
   static void removeConnectCallback(VoidCallback callback) {
@@ -411,55 +407,26 @@ class SocketService {
     _disconnectCallbacks.remove(callback);
   }
 
-  // ── Branch-to-branch API ──────────────────────────────────────────────────
+  /// Force a reconnection if the socket is disconnected but credentials exist.
+  static void reconnect() {
+    if (_socket != null && !_isConnected) {
+      debugPrint('🔌 Force reconnecting socket...');
+      _socket?.connect();
+    } else if (_socket == null && _currentRestaurantId != null && _currentToken != null) {
+      debugPrint('🔌 Socket was null — re-creating connection for $_currentRestaurantId');
+      connect(_currentRestaurantId!, _currentToken!, type: _currentType ?? 'pos');
+    } else {
+      debugPrint('🔌 Cannot reconnect: no saved credentials');
+    }
+  }
 
-  /// Register permanently called on every connect — survives disconnect().
+  // ── Single-branch: no branch-to-branch forwarding ──────────────────────
+
+  /// Register callback invoked on every connect — survives disconnect().
   static void onConnectPermanent(VoidCallback callback) {
     if (!_permanentConnectCallbacks.contains(callback)) {
       _permanentConnectCallbacks.add(callback);
     }
-  }
-
-  /// Listen for orders forwarded from other branches (main branch only).
-  static void onBranchOrderReceived(Function(Map<String, dynamic>) callback) {
-    if (!_branchOrderCallbacks.contains(callback)) {
-      _branchOrderCallbacks.add(callback);
-    }
-  }
-
-  /// Listen for catalog sync events from main branch (other branches only).
-  static void onCatalogSync(Function(Map<String, dynamic>) callback) {
-    if (!_catalogSyncCallbacks.contains(callback)) {
-      _catalogSyncCallbacks.add(callback);
-    }
-  }
-
-  /// Emit branch registration as main branch (admin HQ).
-  static void registerAsMainBranch(String branchId, String branchName) {
-    _socket?.emit('register_main_branch', {
-      'branchId': branchId,
-      'branchName': branchName,
-    });
-    debugPrint('🏢 SocketService: register_main_branch emitted for $branchId');
-  }
-
-  /// Emit branch registration as a regular branch (cashier POS).
-  static void registerAsBranch(String branchId, String branchName) {
-    _socket?.emit('register_branch', {
-      'branchId': branchId,
-      'branchName': branchName,
-    });
-    debugPrint('🏪 SocketService: register_branch emitted for $branchId');
-  }
-
-  /// Emit a newly created order to the server for forwarding to main branch.
-  static void emitBranchOrder(Map<String, dynamic> orderData) {
-    _socket?.emit('branch:order_created', orderData);
-  }
-
-  /// Emit a catalog change from main branch to target branches.
-  static void emitCatalogSync(Map<String, dynamic> syncData) {
-    _socket?.emit('catalog:sync', syncData);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -497,12 +464,12 @@ class SocketService {
     _orderExpiredCallbacks.clear();
     _orderStatusBroadcastCallbacks.clear();
     _areasUpdatedCallbacks.clear();
+    _systemResetCallbacks.clear();
     _connectCallbacks.clear();
     _disconnectCallbacks.clear();
     _connectionController.add(false);
-    // NOTE: _permanentConnectCallbacks, _branchOrderCallbacks, and
-    // _catalogSyncCallbacks are intentionally kept — BranchSyncService
-    // must survive login/logout cycles.
+    // NOTE: _permanentConnectCallbacks are intentionally kept so that
+    // BranchSyncService survives login/logout cycles.
     debugPrint('🔌 Socket disconnected and cleaned up');
   }
 }

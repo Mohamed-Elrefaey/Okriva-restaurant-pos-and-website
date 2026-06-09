@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
+import 'services/user_status_service.dart';
 
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
@@ -14,28 +18,27 @@ import 'package:quickserve_shared/providers/menu_provider.dart';
 import 'package:quickserve_shared/providers/customers_provider.dart';
 import 'package:quickserve_shared/providers/settings_provider.dart';
 import 'package:quickserve_shared/providers/time_settings_provider.dart';
+import 'package:quickserve_shared/providers/drivers_provider.dart';
 import 'package:quickserve_shared/providers/global_extras_provider.dart';
 import 'screens/setup/local_login_screen.dart';
 
 import 'providers/pos_provider.dart';
+import 'providers/shift_provider.dart';
 import 'providers/branch_provider.dart';
 import 'providers/connection_provider.dart';
 import 'providers/session_provider.dart';
 import 'providers/users_provider.dart';
+
 import 'services/print_service.dart';
 import 'services/restaurant_api_service.dart';
 import 'services/socket_service.dart';
 import 'services/connectivity_service.dart';
 import 'services/local_auth_service.dart';
-import 'services/branch_sync_service.dart';
+import 'services/user_service.dart';
+import 'services/developer_auth_service.dart';
 import 'services/drivers_shift_service.dart';
 import 'services/shift_service.dart';
 import 'services/local_database.dart';
-// catalog_service intentionally not imported — server catalog pull is disabled
-import 'services/sync/sync_scheduler.dart';
-import 'services/sync_service.dart';
-import 'services/background_sync_service.dart';
-import 'services/catalog/catalog_server_sync.dart';
 import 'screens/admin/dashboard_screen.dart';
 import 'screens/admin/orders_screen.dart';
 import 'screens/admin/products_screen.dart';
@@ -48,13 +51,8 @@ import 'screens/admin/drivers_screen.dart';
 import 'screens/admin/global_extras_screen.dart';
 import 'screens/admin/expenses_screen.dart';
 import 'screens/admin/offers_screen.dart';
+import 'screens/admin/slides_screen.dart';
 import 'screens/admin/settings_screen.dart';
-import 'screens/admin/reports_screen.dart';
-import 'screens/admin/customers_screen.dart';
-import 'screens/admin/areas_screen.dart';
-import 'screens/admin/drivers_screen.dart';
-import 'screens/admin/global_extras_screen.dart';
-import 'screens/admin/expenses_screen.dart';
 import 'screens/pos/all_orders_screen.dart';
 import 'screens/pos/unpaid_orders_screen.dart';
 import 'screens/pos/web_orders_panel.dart';
@@ -64,6 +62,53 @@ import 'widgets/pos/menu_panel.dart';
 import 'widgets/pos/shift_button.dart';
 import 'themes/admin_theme.dart';
 import 'themes/pos_theme.dart';
+
+/// Global navigator key for showing dialogs outside widget tree (e.g. force-logout from socket).
+final GlobalKey<NavigatorState> forceLogoutNavigatorKey = GlobalKey<NavigatorState>();
+
+/// Handle force-logout event: clear session, show dialog, redirect to login.
+Future<void> handleForceLogout(Map<String, dynamic> data) async {
+  final message = data['message'] as String? ?? 'تم تعطيل حسابك من قبل المدير';
+  debugPrint('handleForceLogout: $message');
+
+  await LocalAuthService.logout();
+  await AuthProvider(null).logout();
+
+  final ctx = forceLogoutNavigatorKey.currentContext;
+  if (ctx == null) return;
+  if (!ctx.mounted) return;
+
+  showDialog(
+    context: ctx,
+    barrierDismissible: false,
+    builder: (context) => AlertDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.warning_amber_rounded, color: Colors.red),
+          SizedBox(width: 8),
+          Text('تم تعطيل الحساب'),
+        ],
+      ),
+      content: Text(message),
+      actions: [
+        ElevatedButton(
+          onPressed: () {
+            Navigator.of(context).pushAndRemoveUntil(
+              MaterialPageRoute(
+                builder: (_) => LocalLoginScreen(
+                  adminDestination: AdminLayout(),
+                  cashierDestination: PosLayout(),
+                ),
+              ),
+              (route) => false,
+            );
+          },
+          child: const Text('تسجيل الدخول'),
+        ),
+      ],
+    ),
+  );
+}
 
 // مثيل API مشترك بين الخدمات الخلفية والواجهة — يحمل التوكن الصحيح.
 final RestaurantApiService _sharedApiService = RestaurantApiService();
@@ -107,32 +152,143 @@ void main() async {
 
   await LocalDatabase.init();
 
+  // Pre-cache shift state so ShiftService.isShiftActiveSync() returns a
+  // meaningful value before the POS screen is first rendered, eliminating
+  // the async gap between the first frame and checkActiveShift().
+  await ShiftService.init();
+
   // Create default users if DB is empty (first launch)
   final createdDefaults = await LocalDatabase.ensureDefaultUsers();
 
   await LocalAuthService.tryAutoLogin();
 
-  // Restore the saved JWT so sync + API calls work immediately without
-  // requiring the user to go through server bootstrap again.
+  // Check if CASHIER should auto-login (skip PIN screen entirely)
+  final cashierAutoLogin = LocalAuthService.isLoggedIn &&
+      LocalAuthService.currentUser?.role.toUpperCase() == 'CASHIER';
+
+  // Restore the saved JWT so API calls work immediately. If the JWT payload
+  // contains an `exp` claim and it's past, clear the token to force re-login.
   final savedToken = await LocalAuthService.getDeviceToken();
   if (savedToken != null && savedToken.isNotEmpty) {
-    _sharedApiService.setToken(savedToken);
-    debugPrint('main: JWT token restored from storage');
+    bool expired = true;
+    try {
+      final parts = savedToken.split('.');
+      if (parts.length == 3) {
+        final payload = jsonDecode(
+          utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+        ) as Map<String, dynamic>;
+        final exp = payload['exp'] as int?;
+        if (exp != null) {
+          expired = DateTime.now().millisecondsSinceEpoch > exp * 1000;
+        }
+      }
+    } catch (_) {}
+    if (expired) {
+      debugPrint('main: stored JWT expired — clearing session');
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('device_branch_token');
+      await LocalDatabase.clearCurrentSession();
+    } else {
+      _sharedApiService.setToken(savedToken);
+      debugPrint('main: JWT token restored from storage');
+    }
   }
 
-  // Web-orders server sync (optional)
-  BranchSyncService.start();
-  SyncService.configure(apiService: _sharedApiService);
+  // Set active branch on the shared API service so X-Branch-ID header
+  // is sent during startup sync calls (customers, areas, etc.).
+  final autoBranchId = LocalAuthService.currentBranchId;
+  if (autoBranchId != null && autoBranchId.isNotEmpty) {
+    _sharedApiService.setActiveBranchId(autoBranchId);
+    debugPrint('main: set activeBranchId=$autoBranchId for startup sync');
+  }
 
-  // Buffer-sync: configure push so triggers work before the scheduler starts.
-  SyncScheduler.configure(_sharedApiService);
+  // Sync users, customers, areas + drivers to local cache for offline resilience
+  unawaited(_syncUsersOnStartup());
+  unawaited(_syncCustomersOnStartup());
+  unawaited(_syncAreasOnStartup());
+  unawaited(_syncDriversOnStartup());
 
-  runApp(QuickServeApp(showDefaultPinWarning: createdDefaults));
+  // Register force-logout handler once — survives socket disconnect/reconnect
+  SocketService.onForceLogout(handleForceLogout);
+
+  runApp(QuickServeApp(
+    showDefaultPinWarning: createdDefaults,
+    cashierAutoLogin: cashierAutoLogin,
+  ));
+}
+
+Future<void> _syncUsersOnStartup() async {
+  debugPrint('main: _syncUsersOnStartup — starting...');
+  try {
+    final online = await ConnectivityService.isOnline();
+    if (!online) {
+      debugPrint('main: _syncUsersOnStartup — server offline, keeping local cache');
+      return;
+    }
+    await LocalDatabase.syncUsersFromServer(_sharedApiService);
+    final count = await LocalDatabase.getLocalUsersCount();
+    debugPrint('main: _syncUsersOnStartup — done, $count users in local cache');
+  } catch (e) {
+    debugPrint('main: _syncUsersOnStartup — error: $e');
+  }
+}
+
+Future<void> _syncCustomersOnStartup() async {
+  try {
+    if (_sharedApiService.token == null) return;
+    final rid = await LocalDatabase.resolveRestaurantId();
+    if (rid == null || rid.isEmpty) return;
+    final serverCustomers = await _sharedApiService.getCustomers();
+    if (serverCustomers.isNotEmpty) {
+      await OfflineDatabaseService.syncCustomers(
+        serverCustomers.map((c) => c.toJson()).toList(), rid);
+      debugPrint('main: synced ${serverCustomers.length} customers from server');
+    }
+  } catch (e) {
+    debugPrint('main: customer sync skipped (offline?): $e');
+  }
+}
+
+Future<void> _syncAreasOnStartup() async {
+  try {
+    if (_sharedApiService.token == null) return;
+    final rid = await LocalDatabase.resolveRestaurantId();
+    if (rid == null || rid.isEmpty) return;
+    final serverAreas = await _sharedApiService.getAreas();
+    if (serverAreas.isNotEmpty) {
+      await OfflineDatabaseService.syncAreas(
+        serverAreas.map((a) => a.toJson()).toList(), rid);
+      debugPrint('main: synced ${serverAreas.length} areas from server');
+    }
+  } catch (e) {
+    debugPrint('main: area sync skipped (offline?): $e');
+  }
+}
+
+Future<void> _syncDriversOnStartup() async {
+  try {
+    if (_sharedApiService.token == null) return;
+    final rid = await LocalDatabase.resolveRestaurantId();
+    if (rid == null || rid.isEmpty) return;
+    final serverDrivers = await _sharedApiService.getDrivers();
+    if (serverDrivers.isNotEmpty) {
+      await OfflineDatabaseService.syncDrivers(
+        serverDrivers.map((d) => d.toJson()).toList(), rid);
+      debugPrint('main: synced ${serverDrivers.length} drivers from server');
+    }
+  } catch (e) {
+    debugPrint('main: driver sync skipped (offline?): $e');
+  }
 }
 
 class QuickServeApp extends StatefulWidget {
   final bool showDefaultPinWarning;
-  const QuickServeApp({super.key, this.showDefaultPinWarning = false});
+  final bool cashierAutoLogin;
+  const QuickServeApp({
+    super.key,
+    this.showDefaultPinWarning = false,
+    this.cashierAutoLogin = false,
+  });
 
   @override
   State<QuickServeApp> createState() => _QuickServeAppState();
@@ -160,28 +316,10 @@ class _QuickServeAppState extends State<QuickServeApp> with WindowListener {
   }
 
   /// Called when user clicks X or presses Alt+F4.
-  /// Ends the active shift before allowing the window to close.
   @override
   void onWindowClose() async {
-    try {
-      // Find active shift for any branch
-      final db = await LocalDatabase.database;
-      final activeShifts = await db.query('cashier_shifts',
-          where: 'ended_at IS NULL', limit: 1);
-      if (activeShifts.isNotEmpty) {
-        final shiftId = activeShifts.first['id'] as String;
-        debugPrint('App closing — ending active shift $shiftId');
-        await ShiftService.endShift(id: shiftId, reason: 'app_close');
-        debugPrint('Shift ended on app close');
-      }
-    } catch (e) {
-      debugPrint('Error ending shift on close: $e');
-    }
-    // Stop sync services
-    try { SyncService.stop(); } catch (_) {}
-    try { BackgroundSyncService.stop(); } catch (_) {}
-    try { SyncScheduler.stop(); } catch (_) {}
-    // Actually close the window
+    // Let the shift persist across app restarts — user ends shift manually.
+    // Just close the window cleanly.
     await windowManager.setPreventClose(false);
     await windowManager.close();
   }
@@ -210,17 +348,23 @@ class _QuickServeAppState extends State<QuickServeApp> with WindowListener {
         ChangeNotifierProvider(
           create: (_) => GlobalExtrasProvider(_apiService),
         ),
+        ChangeNotifierProvider(
+          create: (_) => DriversProvider(_apiService),
+        ),
         ChangeNotifierProvider(create: (_) => PosProvider(_apiService)),
+        ChangeNotifierProvider(create: (_) => ShiftProvider()),
         ChangeNotifierProvider(create: (_) => SessionProvider(_apiService)),
         ChangeNotifierProvider(create: (_) => UsersProvider(_apiService)),
         ChangeNotifierProvider(create: (_) => ConnectionProvider()),
+        ChangeNotifierProvider(
+          create: (_) => DeveloperAuthService()..setApi(_apiService)..checkExistingSession(),
+        ),
         Provider<PrintService>(create: (_) => PrintService(_apiService)),
       ],
-      child: Consumer4<AdminThemeProvider, PosThemeProvider, AuthProvider, BranchProvider>(
-        builder: (context, adminTheme, posTheme, auth, branchProvider, _) {
-          // Keep ApiService in sync with the currently selected branch (for admin switching)
-          _apiService.setActiveBranchId(branchProvider.currentBranchId);
+      child: Consumer3<AdminThemeProvider, PosThemeProvider, AuthProvider>(
+        builder: (context, adminTheme, posTheme, auth, _) {
           return MaterialApp(
+            navigatorKey: forceLogoutNavigatorKey,
             title: 'QuickServe POS',
             debugShowCheckedModeBanner: false,
             themeAnimationDuration: Duration.zero,
@@ -235,17 +379,27 @@ darkTheme: _isAdminRole(auth) ? AdminTheme.getDarkTheme() : PosTheme.getDarkThem
   }
 
   Widget _buildHome(AuthProvider auth) {
-    // ── Session restored on startup (AuthProvider or LocalAuthService) ─────
-    final user = auth.currentUser ?? LocalAuthService.currentUser;
-    if (user != null) {
-      final role    = user.role.toUpperCase();
-      final isAdmin = role == 'ADMIN' || role == 'MANAGER';
-      final branchId = user.branchId ?? user.restaurantId ?? '';
-      BranchSyncService.configure(isMainBranch: isAdmin, branchId: branchId);
-      return isAdmin ? const AdminLayout() : const PosLayout();
+    // CASHIER auto-login: skip PIN screen, go directly to POS
+    if (widget.cashierAutoLogin) {
+      // Set the user on AuthProvider + init socket after build completes
+      // so notifyListeners() doesn't trigger markNeedsBuild() during build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final currentUser = LocalAuthService.currentUser;
+        if (currentUser != null && auth.currentUser == null) {
+          auth.setCurrentUser(currentUser);
+        }
+        if (auth.currentUser == null) return;
+        final api = context.read<RestaurantApiService>();
+        final token = api.token;
+        if (token != null && token.isNotEmpty) {
+          final roomId = auth.currentUser!.branchId ?? auth.currentUser!.restaurantId;
+          SocketService.connect(roomId, token, type: 'pos');
+        }
+        UserStatusService.instance.startMonitoring(auth.currentUser!.id);
+      });
+      return const PosLayout();
     }
 
-    // ── No session → show login screen ───────────────────────────────────
     return LocalLoginScreen(
       adminDestination:       const AdminLayout(),
       cashierDestination:     const PosLayout(),
@@ -265,7 +419,6 @@ class AdminLayout extends StatefulWidget {
 
 class AdminLayoutState extends State<AdminLayout> {
   int _selectedIndex = 0;
-  Timer? _branchStatusTimer;
 
   /// Switch the admin navigation rail to the given tab index.
   void navigateToTab(int index) {
@@ -278,109 +431,68 @@ class AdminLayoutState extends State<AdminLayout> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadDataInBackground());
-    // Poll per-branch online status every 30s to drive the tab status dots.
-    _refreshBranchStatuses();
-    _branchStatusTimer = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => _refreshBranchStatuses(),
-    );
-  }
-
-  @override
-  void dispose() {
-    _branchStatusTimer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _refreshBranchStatuses() async {
-    if (!mounted) return;
-    try {
-      final api = context.read<RestaurantApiService>();
-      final statuses = await api.getBranchSyncStatus();
-      if (statuses.isNotEmpty && mounted) {
-        context.read<BranchProvider>().updateOnlineStatuses(statuses);
-      }
-    } catch (_) {}
   }
 
   void _loadDataInBackground() {
-    // Fire-and-forget — never block the UI, never show an error screen.
     Future.microtask(() async {
       if (!mounted) return;
 
-      // ── Load branches from local SQLite ────────────────────────────────────
       try {
-        final auth           = context.read<AuthProvider>();
+        final auth = context.read<AuthProvider>();
         final branchProvider = context.read<BranchProvider>();
+        final apiService = context.read<RestaurantApiService>();
+        String branchId = await LocalAuthService.getDeviceBranchId();
+        if (branchId.isEmpty) {
+          branchId = auth.currentUser?.branchId ?? '';
+        }
+        if (branchId.isNotEmpty) {
+          branchProvider.setFromLogin(
+            branchId: branchId,
+            restaurantId: auth.currentUser?.restaurantId ?? branchId,
+          );
+          apiService.setActiveBranchId(branchId);
+        }
 
-        if (branchProvider.branches.isEmpty) {
-          final branchId = auth.currentUser?.branchId
-              ?? auth.currentUser?.restaurantId
-              ?? '';
-
-          // Seed BranchProvider from local SQLite branch table
-          final localBranches = await LocalDatabase.getLocalBranches();
-          if (localBranches.isNotEmpty) {
-            branchProvider.setFromLocalBranches(localBranches);
-          }
-
-          // Override with server-validated branch ID so API calls use
-          // the UUID the server recognises (local DB may have a different UUID).
-          final serverBranchId = await LocalAuthService.getDeviceBranchId();
-          if (serverBranchId.isNotEmpty) {
-            branchProvider.setFromLogin(
-              branchId: serverBranchId,
-              branchSlug: branchProvider.currentBranch?.slug ?? 'main',
-              restaurantId: auth.currentUser?.restaurantId ?? serverBranchId,
-            );
-            debugPrint('AdminLayout: branch set to server UUID $serverBranchId');
-          } else if (localBranches.isNotEmpty) {
-            final main = localBranches.firstWhere(
-              (b) => (b['is_main'] as int? ?? 0) == 1,
-              orElse: () => localBranches.first,
-            );
-            branchProvider.selectBranchById(main['id'] as String? ?? '');
-          } else if (branchId.isNotEmpty) {
-            branchProvider.setFromLogin(
-              branchId: branchId,
-              branchSlug: 'local',
-              restaurantId: auth.currentUser?.restaurantId ?? branchId,
-            );
+        // Connect to socket as admin for real-time status updates
+        if (branchId.isNotEmpty) {
+          final token = apiService.token;
+          if (token != null && token.isNotEmpty) {
+            SocketService.connect(branchId, token, type: 'admin');
+            SocketService.onConnectPermanent(() {
+              if (auth.currentUser != null) {
+                SocketService.emit('register-admin', {
+                  'branchId': branchId,
+                  'userId': auth.currentUser!.id,
+                  'name': auth.currentUser!.name,
+                  'timestamp': DateTime.now().toIso8601String(),
+                });
+              }
+            });
+            // Also register immediately if already connected
+            if (SocketService.isConnected && auth.currentUser != null) {
+              SocketService.emit('register-admin', {
+                'branchId': branchId,
+                'userId': auth.currentUser!.id,
+                'name': auth.currentUser!.name,
+                'timestamp': DateTime.now().toIso8601String(),
+              });
+            }
           }
         }
       } catch (e) {
         debugPrint('Branch load failed (non-critical): $e');
       }
 
-      // Run the unified branch-ID migration now that BranchProvider is seeded.
-      // This ensures admin screens (orders, shifts) see consistent data even
-      // when the branchId stored in some tables differs from the resolved one.
+      if (!mounted) return;
+      // Sync users from server so local cache is fresh
       try {
-        final resolvedId = context.read<BranchProvider>().currentBranchId ?? '';
-        if (resolvedId.isNotEmpty) {
-          await LocalDatabase.migrateCatalogToBranchId(resolvedId);
-          await LocalDatabase.fixBranchIdMismatch(resolvedId);
-        }
-      } catch (e) {
-        debugPrint('Branch-ID migration (admin): $e');
-      }
+        final api = context.read<RestaurantApiService>();
+        await UserService.syncOnStartup(api);
+      } catch (_) {}
 
       if (!mounted) return;
       try {
-        // Use the branch-scoped path (branchId) rather than the global restaurantId path.
-        // After migrateCatalogToBranchId, all catalog rows live under BranchProvider.currentBranchId
-        // (the server UUID). auth.currentUser.restaurantId may be a stale local UUID,
-        // causing the global path to find 0 products.
-        final branchId = context.read<BranchProvider>().currentBranchId ?? '';
-        if (branchId.isNotEmpty) {
-          await context.read<ProductsProvider>().loadData(branchId: branchId);
-        } else {
-          final auth = context.read<AuthProvider>();
-          final rid  = auth.currentUser?.restaurantId ?? '';
-          await context.read<ProductsProvider>().loadData(
-            restaurantId: rid.isNotEmpty ? rid : null,
-          );
-        }
+        await context.read<ProductsProvider>().loadData();
       } catch (e) {
         debugPrint('Admin products load failed (non-critical): $e');
       }
@@ -388,11 +500,6 @@ class AdminLayoutState extends State<AdminLayout> {
       try {
         final auth = context.read<AuthProvider>();
         final rid  = auth.currentUser?.restaurantId ?? '';
-        // Local-only: avoid writing server orders (with server UUIDs) to local DB
-        // alongside local orders (with local UUIDs), which causes admin panel to
-        // show each order twice.  The admin orders screen reloads with the correct
-        // branchId via BranchProvider, so this startup call only needs to prime
-        // the UI while the screen initialises.
         if (rid.isNotEmpty) {
           await context.read<OrdersProvider>().loadLocalOrders(rid);
         }
@@ -436,27 +543,6 @@ class AdminLayoutState extends State<AdminLayout> {
       } catch (e) {
         debugPrint('Local time settings load failed (non-critical): $e');
       }
-
-      // Start the 30s buffer-sync loop. As admin, this also pulls buffered
-      // data from all branches and clears it from the server.
-      if (!mounted) return;
-      try {
-        final auth     = context.read<AuthProvider>();
-        final branchId = auth.currentUser?.branchId
-            ?? auth.currentUser?.restaurantId ?? '';
-        SyncScheduler.configure(
-          context.read<RestaurantApiService>(),
-          branchId: branchId,
-        );
-        SyncScheduler.start();
-      } catch (e) {
-        debugPrint('SyncScheduler start failed (non-critical): $e');
-      }
-
-      // Push catalog (categories, products, areas, drivers) to server so the
-      // customer web checkout always has up-to-date areas and branches data.
-      // Fire-and-forget — never blocks startup or shows an error.
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
     });
   }
 
@@ -473,6 +559,7 @@ class AdminLayoutState extends State<AdminLayout> {
     _NavItem(Icons.add_box, 'إضافات عامة'),
     _NavItem(Icons.money_off, 'المصروفات'),
     _NavItem(Icons.local_offer, 'العروض'),
+    _NavItem(Icons.image, 'إدارة الصور'),
     _NavItem(Icons.settings, 'الإعدادات'),
   ];
 
@@ -489,6 +576,7 @@ class AdminLayoutState extends State<AdminLayout> {
     GlobalExtrasScreen(),
     ExpensesScreen(),
     OffersScreen(),
+    SlidesScreen(),
     SettingsScreen(),
   ];
 
@@ -502,7 +590,7 @@ class AdminLayoutState extends State<AdminLayout> {
             Widget? logoWidget;
             if (sp.isLogoNetworkUrl && sp.logoUrl != null) {
               logoWidget = Image.network(sp.logoUrl!, height: 28, fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink());
+                  errorBuilder: (_, _, _) => const SizedBox.shrink());
             } else if (sp.logoBytes != null) {
               logoWidget = Image.memory(sp.logoBytes!, height: 28, fit: BoxFit.contain);
             }
@@ -516,10 +604,6 @@ class AdminLayoutState extends State<AdminLayout> {
           },
         ),
         actions: [
-          // ── Last-sync indicator + manual sync ───────────────
-          _SyncStatusButton(
-            onSynced: () => setState(() {}),
-          ),
           Consumer<AdminThemeProvider>(
             builder: (context, themeProvider, _) {
               return IconButton(
@@ -537,10 +621,15 @@ class AdminLayoutState extends State<AdminLayout> {
             onPressed: () async {
               final navigator = Navigator.of(context);
               final authProvider = context.read<AuthProvider>();
-              SocketService.disconnect();
-              SyncScheduler.stop();
+              final branchId = authProvider.currentUser?.branchId ?? '';
+              if (branchId.isNotEmpty) {
+                SocketService.emit('cashier:logout', {});
+              }
+              context.read<PosProvider>().resetShiftState();
               await LocalAuthService.logout();
               await authProvider.logout();
+              UserStatusService.instance.stopMonitoring();
+              SocketService.disconnect();
               navigator.pushAndRemoveUntil(
                 MaterialPageRoute(
                   builder: (_) => const LocalLoginScreen(
@@ -555,141 +644,32 @@ class AdminLayoutState extends State<AdminLayout> {
         ],
       ),
       body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: IntrinsicHeight(
-                  child: NavigationRail(
-                    selectedIndex: _selectedIndex,
-                    onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-                    labelType: NavigationRailLabelType.all,
-                    backgroundColor: colorScheme.surfaceVariant,
-                    destinations: _navItems
-                        .map(
-                          (item) => NavigationRailDestination(
-                            icon: Icon(item.icon),
-                            label: Text(
-                              item.label,
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    trailing: const SizedBox.shrink(),
-                  ),
-                ),
-              ),
+          SizedBox(
+            width: 80,
+            child: NavigationRail(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (i) => setState(() => _selectedIndex = i),
+              labelType: NavigationRailLabelType.selected,
+              backgroundColor: colorScheme.surfaceContainerHighest,
+              destinations: _navItems
+                  .map(
+                    (item) => NavigationRailDestination(
+                      icon: Icon(item.icon),
+                      label: Text(
+                        item.label,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                  )
+                  .toList(),
+              trailing: const SizedBox.shrink(),
             ),
           ),
           const VerticalDivider(width: 1),
           Expanded(child: _screens[_selectedIndex]),
         ],
-      ),
-    );
-  }
-}
-
-// ─── Sync status button ───────────────────────────────────────────────────────
-
-class _SyncStatusButton extends StatefulWidget {
-  final VoidCallback onSynced;
-  const _SyncStatusButton({required this.onSynced});
-
-  @override
-  State<_SyncStatusButton> createState() => _SyncStatusButtonState();
-}
-
-class _SyncStatusButtonState extends State<_SyncStatusButton> {
-  DateTime? _lastSync;
-  bool _isSyncing = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadLastSync();
-  }
-
-  Future<void> _loadLastSync() async {
-    final dt = await LocalDatabase.getLastSync('products');
-    if (mounted) setState(() => _lastSync = dt);
-  }
-
-  Future<void> _triggerSync() async {
-    if (_isSyncing) return;
-    setState(() => _isSyncing = true);
-    try {
-      await BackgroundSyncService.trySync();
-      await _loadLastSync();
-      widget.onSynced();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تمت المزامنة'),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشلت المزامنة: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isSyncing = false);
-    }
-  }
-
-  String _fmtSync(DateTime dt) {
-    final d = '${dt.day.toString().padLeft(2,'0')}/${dt.month.toString().padLeft(2,'0')}';
-    final t = '${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}';
-    return '$d $t';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: _lastSync != null
-          ? 'آخر مزامنة: ${_fmtSync(_lastSync!)}\nاضغط للمزامنة الآن'
-          : 'لم تتم المزامنة بعد — اضغط للمزامنة',
-      child: InkWell(
-        onTap: _triggerSync,
-        borderRadius: BorderRadius.circular(6),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _isSyncing
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(
-                      Icons.sync,
-                      size: 16,
-                      color: _lastSync != null
-                          ? Colors.green.shade400
-                          : Colors.orange,
-                    ),
-              const SizedBox(width: 4),
-              Text(
-                _lastSync != null
-                    ? _fmtSync(_lastSync!)
-                    : 'غير محدّث',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: _lastSync != null
-                      ? Colors.grey.shade400
-                      : Colors.orange,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -724,7 +704,24 @@ class _PosLayoutState extends State<PosLayout> {
   @override
   void initState() {
     super.initState();
+    // Keep PosProvider in sync when ShiftProvider changes (shift started/ended
+    // from shift_button or elsewhere).
+    ShiftService().addListener(_onShiftChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _initPos());
+  }
+
+  void _onShiftChanged() {
+    if (!mounted) return;
+    final pos = context.read<PosProvider>();
+    final shift = context.read<ShiftProvider>();
+    final cached = ShiftService.isShiftActiveSync();
+    if (cached != pos.hasActiveShift) {
+      debugPrint('PosLayout: syncing PosProvider → $cached');
+      pos.setShiftActive(cached);
+    }
+    if (cached != shift.isShiftActive) {
+      shift.setShiftActive(cached);
+    }
   }
 
   @override
@@ -734,6 +731,7 @@ class _PosLayoutState extends State<PosLayout> {
     if (_posListener != null) {
       try { context.read<PosProvider>().removeListener(_posListener!); } catch (_) {}
     }
+    try { ShiftService().removeListener(_onShiftChanged); } catch (_) {}
     super.dispose();
   }
 
@@ -745,54 +743,45 @@ class _PosLayoutState extends State<PosLayout> {
     final auth = context.read<AuthProvider>();
     final rid = auth.currentUser?.restaurantId ?? LocalAuthService.currentRestaurantId ?? '';
 
-    // Determine the correct branchId — must match the key admin screens used
-    // when saving categories/products (LocalDataService uses BranchProvider.currentBranchId).
-    // Seed BranchProvider from local SQLite first; then fall back to JWT branchId.
-    String branchId = auth.currentUser?.branchId ?? '';
-    try {
-      final bp = context.read<BranchProvider>();
-      if (bp.branches.isEmpty) {
-        final localBranches = await LocalDatabase.getLocalBranches();
-        if (localBranches.isNotEmpty) {
-          bp.setFromLocalBranches(localBranches);
-        } else if (branchId.isNotEmpty) {
-          bp.setFromLogin(
-            branchId: branchId,
-            branchSlug: 'local',
-            restaurantId: rid.isNotEmpty ? rid : branchId,
-          );
-        }
-      }
-      // Use BranchProvider's resolved ID — it matches what admin screens used
-      final bpId = bp.currentBranchId;
-      if (bpId != null && bpId.isNotEmpty) branchId = bpId;
-    } catch (_) {}
-
-    // Migrate catalog rows if they were saved under a different branchId.
-    // This fixes the case where admin used UUID-A (local branch table) but
-    // the cashier resolves to UUID-B (server-assigned user.branch_id).
-    // Safe no-op when both IDs already match.
+    // Single branch: read the persisted branch ID (set by refreshDeviceTokenIfOnline
+    // after the first server login).  BranchProvider is the canonical source.
+    final branchProvider = context.read<BranchProvider>();
+    final apiService = context.read<RestaurantApiService>();
+    final shiftProvider = context.read<ShiftProvider>();
+    String branchId = await LocalAuthService.getDeviceBranchId();
+    if (branchId.isEmpty) {
+      branchId = auth.currentUser?.branchId ?? '';
+    }
     if (branchId.isNotEmpty) {
-      await LocalDatabase.migrateCatalogToBranchId(branchId);
-      await LocalDatabase.fixBranchIdMismatch(branchId);
+      branchProvider.setFromLogin(
+        branchId: branchId,
+        restaurantId: rid.isNotEmpty ? rid : branchId,
+      );
+      apiService.setActiveBranchId(branchId);
     }
 
-    // Pass branchId so ProductsProvider uses the correct SQLite key.
-    // Categories/products are stored under branchId by admin screens.
+    debugPrint('_initPos: resolved branchId=$branchId');
+
+    // Sync users from server so local cache is fresh for offline PIN login
+    if (branchId.isNotEmpty && mounted) {
+      try {
+        final api = context.read<RestaurantApiService>();
+        await UserService.syncOnStartup(api);
+      } catch (_) {}
+    }
+
+    await pos.checkActiveShift(branchId);
+
+    if (branchId.isNotEmpty) {
+      await shiftProvider.loadShiftStatus(branchId);
+    }
+
     await pos.init(products, orders,
         restaurantId: rid.isNotEmpty ? rid : null,
         branchId: branchId.isNotEmpty ? branchId : null);
     await pos.loadWebOrdersStatus();
-    await pos.checkActiveShift(branchId);
     _startConnectivityWatcher();
-    // Socket needs the server-side branch ID (from JWT), not the local SQLite ID.
-    // Priority: 1) device_branch_id from server (saved by refreshDeviceTokenIfOnline)
-    //           2) local branchId fallback
-    String socketBranchId = await LocalAuthService.getDeviceBranchId();
-    if (socketBranchId.isEmpty) {
-      socketBranchId = auth.currentUser?.branchId ?? branchId;
-    }
-    if (socketBranchId.isNotEmpty) pos.connectSocket(socketBranchId);
+    if (branchId.isNotEmpty) pos.connectSocket(branchId);
     _checkPrinterStatus();
     _schedulePrinterCheck();
     _loadLogoIntoSettings();
@@ -802,22 +791,60 @@ class _PosLayoutState extends State<PosLayout> {
     // Reload time settings when admin broadcasts a change (web orders server only)
     SocketService.on('settings:time_updated', (_) => _reloadTimeSettings());
 
-    // NOTE: catalog sync from server is intentionally disabled.
-    // Local SQLite is the source of truth — pulling from server would restore
-    // deleted categories/products and overwrite local edits.
+    // Clear local cache when admin resets data from developer dashboard
+    SocketService.onSystemReset((data) {
+      debugPrint('🔄 System reset detected — clearing local cache');
+      final messenger = kDebugMode ? ScaffoldMessenger.maybeOf(context) : null;
+      LocalDatabase.clearAllOperationalData().then((_) {
+        debugPrint('✅ Local cache cleared after system reset');
+        messenger?.showSnackBar(const SnackBar(
+          content: Text('تم إعادة ضبط النظام — تم تحديث البيانات'),
+          backgroundColor: Colors.green,
+        ));
+      }).catchError((e) {
+        debugPrint('❌ Failed to clear local cache: $e');
+      });
+    });
 
-    // Start the 30s buffer-sync loop (pushes orders/shifts to server buffer).
-    SyncScheduler.configure(
-      context.read<RestaurantApiService>(),
+  }
+
+  Future<void> _startShift() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('بداية شيفت'),
+          content: const Text('هل تريد بدء شيفت جديد؟'),
+          actionsAlignment: MainAxisAlignment.spaceBetween,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('بداية'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final auth = context.read<AuthProvider>();
+    final branchId = context.read<BranchProvider>().currentBranchId ?? '';
+    if (branchId.isEmpty) return;
+
+    await ShiftService.startShift(
+      cashierId: auth.currentUser?.id ?? '',
+      cashierName: auth.currentUser?.name ?? '',
       branchId: branchId,
     );
-    SyncScheduler.start();
-
-    // Start the 5-min background catalog sync (pushes local catalog to server
-    // so the Customer Web always has up-to-date menu data).
-    final api = context.read<RestaurantApiService>();
-    BackgroundSyncService.configure(api);
-    BackgroundSyncService.startPeriodicSync();
+    if (!mounted) return;
+    context.read<PosProvider>().setShiftActive(true);
+    context.read<ShiftProvider>().setShiftActive(true);
+    SocketService.emit('shift:start', {});
   }
 
   /// Loads time settings from local SQLite and applies them.
@@ -864,7 +891,21 @@ class _PosLayoutState extends State<PosLayout> {
   Future<void> _checkConnectivity() async {
     final online = await ConnectivityService.isOnline();
     if (!mounted) return;
-    context.read<PosProvider>().updateServerReachable(online);
+    final pos = context.read<PosProvider>();
+    final wasOffline = !pos.isServerReachable;
+    pos.updateServerReachable(online);
+    // If the HTTP health check passes but the socket is still disconnected,
+    // force a reconnection attempt so the app re-registers as a POS.
+    if (online) {
+      // Transitioned from offline → online — refresh cached data from server
+      if (wasOffline) {
+        debugPrint('PosLayout: connection restored — refreshing products from server');
+        context.read<ProductsProvider>().loadData();
+      }
+      try {
+        context.read<ConnectionProvider>().checkConnection();
+      } catch (_) {}
+    }
   }
 
   Future<void> _loadUnpaidDeliveryCount() async {
@@ -950,7 +991,7 @@ class _PosLayoutState extends State<PosLayout> {
                     shrinkWrap: true,
                     padding: const EdgeInsets.all(8),
                     itemCount: drivers.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (_, i) => _DriverTile(
                       driver: drivers[i],
                       onTap: () {
@@ -1039,7 +1080,7 @@ class _PosLayoutState extends State<PosLayout> {
                   shrinkWrap: true,
                   padding: const EdgeInsets.all(8),
                   itemCount: driver.orders.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (_, i) {
                     final order = driver.orders[i];
                     return ListTile(
@@ -1098,6 +1139,16 @@ class _PosLayoutState extends State<PosLayout> {
     color: Colors.white24,
   );
 
+  Widget _statusDot(bool isMet) => Container(
+    width: 6,
+    height: 6,
+    margin: const EdgeInsets.symmetric(horizontal: 1),
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: isMet ? Colors.green : Colors.red,
+    ),
+  );
+
   Future<void> _checkPrinterStatus() async {
     try {
       final ok = await context.read<PrintService>().hasReadyPrinter();
@@ -1139,20 +1190,26 @@ class _PosLayoutState extends State<PosLayout> {
           appBar: _buildAppBar(context, pos, conn),
           body: Column(
             children: [
-              if (!pos.hasActiveShift)
+              if (!context.watch<ShiftProvider>().isShiftActive)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                  padding: const EdgeInsets.all(12),
                   color: Colors.orange.shade100,
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  child: Row(
                     children: [
-                      Icon(Icons.warning_amber, color: Colors.orange),
-                      SizedBox(width: 8),
-                      Text(
-                        'لا يوجد شيفت نشط — ابدأ الشيفت لإنشاء طلبات',
-                        style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
-                        textAlign: TextAlign.center,
+                      const Icon(Icons.warning_amber, color: Colors.orange, size: 24),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: const Text(
+                          'لا يوجد شيفت نشط — ابدأ الشيفت لإنشاء طلبات',
+                          style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
+                          textAlign: TextAlign.right,
+                        ),
+                      ),
+                      ElevatedButton(
+                        onPressed: _startShift,
+                        style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
+                        child: const Text('بدء شيفت', style: TextStyle(color: Colors.white)),
                       ),
                     ],
                   ),
@@ -1222,30 +1279,91 @@ class _PosLayoutState extends State<PosLayout> {
             ],
           ),
           const SizedBox(width: 4),
-          const ShiftButton(),
+          Builder(
+            builder: (context) {
+              final active = context.watch<PosProvider>().hasActiveShift;
+              return Tooltip(
+                message: active ? 'شيفت نشط' : 'لا يوجد شيفت',
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: active ? Colors.green : Colors.red,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const ShiftButton(),
+                  ],
+                ),
+              );
+            },
+          ),
           const SizedBox(width: 4),
 
           // Web orders toggle — compact, next to shift button
-          Tooltip(
-            message: !pos.hasActiveShift
-                ? 'ابدأ الشيفت أولاً لتفعيل استقبال الويب'
-                : !pos.isServerReachable
-                    ? 'السيرفر غير متصل'
-                    : (pos.isAcceptingWebOrders
-                        ? 'طلبات الويب: مفعلة'
-                        : 'طلبات الويب: متوقفة'),
-            child: Transform.scale(
-              scale: 0.75,
-              child: Switch(
-                value: pos.isServerReachable && pos.isAcceptingWebOrders && pos.hasActiveShift,
-                onChanged: (pos.isToggling || !pos.isServerReachable || !pos.hasActiveShift)
-                    ? null
-                    : (v) => pos.toggleWebOrders(v),
-                activeColor: Colors.green,
-                inactiveThumbColor: Colors.red,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-            ),
+          Builder(
+            builder: (context) {
+              final adminEnabled = context.watch<SettingsProvider>().webOrdersEnabled;
+              final canTurnOn = pos.isServerReachable && adminEnabled && pos.hasActiveShift;
+              final isOn = pos.isServerReachable && pos.isAcceptingWebOrders && pos.hasActiveShift;
+              final isBlocked = !isOn && !canTurnOn;
+
+              String tooltip;
+              Color labelColor;
+              String label;
+              if (!pos.isServerReachable) {
+                tooltip = 'السيرفر غير متصل';
+                label = 'غير متصل';
+                labelColor = Colors.red;
+              } else if (!adminEnabled) {
+                tooltip = 'الطلبات الإلكترونية موقفة في إعدادات الأدمن';
+                label = 'موقفة (أدمن)';
+                labelColor = Colors.red;
+              } else if (!pos.hasActiveShift) {
+                tooltip = 'يجب بدء شيفت أولاً';
+                label = 'بدون شيفت';
+                labelColor = Colors.orange;
+              } else if (isOn) {
+                tooltip = 'طلبات الويب: مفعلة';
+                label = 'مفعلة';
+                labelColor = Colors.green;
+              } else {
+                tooltip = 'طلبات الويب: متوقفة';
+                label = 'متوقفة';
+                labelColor = Colors.red;
+              }
+
+              return Tooltip(
+                message: tooltip,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _statusDot(pos.isServerReachable),
+                    _statusDot(adminEnabled),
+                    _statusDot(pos.hasActiveShift),
+                    const SizedBox(width: 4),
+                    Transform.scale(
+                      scale: 0.75,
+                      child: Switch(
+                        value: isOn,
+                        onChanged: (pos.isToggling || isBlocked)
+                            ? null
+                            : (v) => pos.toggleWebOrders(v),
+                        activeThumbColor: Colors.green,
+                        inactiveThumbColor: Colors.red,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Text(label, style: TextStyle(fontSize: 10, color: labelColor)),
+                  ],
+                ),
+              );
+            },
           ),
           const SizedBox(width: 4),
 
@@ -1362,12 +1480,15 @@ class _PosLayoutState extends State<PosLayout> {
             onPressed: () async {
               final navigator = Navigator.of(context);
               final authProvider = context.read<AuthProvider>();
-              SocketService.disconnect();
-              SyncService.stop();
-              BackgroundSyncService.stop();
-              SyncScheduler.stop();
+              final branchId = authProvider.currentUser?.branchId ?? '';
+              if (branchId.isNotEmpty) {
+                SocketService.emit('cashier:logout', {});
+              }
+              context.read<PosProvider>().resetShiftState();
               await LocalAuthService.logout();
               await authProvider.logout();
+              UserStatusService.instance.stopMonitoring();
+              SocketService.disconnect();
               navigator.pushAndRemoveUntil(
                 MaterialPageRoute(
                   builder: (_) => const LocalLoginScreen(
@@ -1379,7 +1500,6 @@ class _PosLayoutState extends State<PosLayout> {
               );
             },
           ),
-          const SizedBox(width: 8),
         ],
       ),
     );
@@ -1391,7 +1511,7 @@ class _PosLayoutState extends State<PosLayout> {
         settings.logoUrl!,
         height: 36,
         fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => Text(
+        errorBuilder: (_, _, _) => Text(
           settings.restaurantName,
           style: TextStyle(
             fontSize: 18,

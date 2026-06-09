@@ -11,6 +11,7 @@ import 'package:quickserve_shared/models/web_order_model.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:restaurant_system/services/esc_pos_helper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // ---------------------------------------------------------------------------
@@ -99,7 +100,7 @@ class PrintService {
       final name = (printer['name'] as String? ?? '').trim();
       final target = address.isNotEmpty ? address : name;
 
-      if ((connection == 'USB' || connection == 'WINDOWS') &&
+      if ((connection == 'USB' || connection == 'WINDOWS' || connection == 'BLUETOOTH') &&
           target.isNotEmpty) {
         final info = await getPrinterStatus(target);
         return info['online'] == true
@@ -329,19 +330,20 @@ public class RawPrint {
     bool asciiOnly = false,
   }) async {
     final pdf = await _buildTestPdf();
+    final escPos = await EscPosHelper.buildTestReceipt();
     final conn = (connection ?? '').toUpperCase();
     // 'address' carries the Windows printer name for USB/WINDOWS printers.
     // Fall back to printerName for legacy call-sites.
     final target = (address?.isNotEmpty == true ? address : printerName) ?? '';
 
-    if ((conn == 'USB' || conn == 'WINDOWS') && target.isNotEmpty) {
+    if ((conn == 'USB' || conn == 'WINDOWS' || conn == 'BLUETOOTH') && target.isNotEmpty) {
       // Silent — no Windows dialog.
       await Printing.directPrintPdf(
         printer: Printer(url: target),
         onLayout: (_) async => pdf,
       );
     } else if (conn == 'TCP' && target.isNotEmpty) {
-      await _dispatchViaTcp(pdf, address: target);
+      await _dispatchViaTcp(Uint8List.fromList(escPos), address: target);
     } else {
       // PDF / unknown → intentional preview (for inkjet / laser testing).
       await Printing.layoutPdf(onLayout: (_) async => pdf);
@@ -409,15 +411,20 @@ public class RawPrint {
 
   Future<void> _printKitchen(Order order) async {
     final categories = await _loadProductCategories(order.items);
-    final bytes = await _buildKitchenPdf(order, categories: categories);
-    await _dispatch(bytes, role: 'KITCHEN');
+    final pdfBytes = await _buildKitchenPdf(order, categories: categories);
+    final escPosBytes = EscPosHelper.buildKitchenReceipt(order);
+    await _dispatch(
+      pdfBytes,
+      escPosBytes: escPosBytes,
+      role: 'KITCHEN',
+    );
   }
 
   Future<void> _printInvoice(Order order, {required String role}) async {
     final logoBytes = await _loadLogoBytes();
     final info = await _loadRestaurantHeaderInfo();
     final categories = await _loadProductCategories(order.items);
-    final bytes = await _buildInvoicePdf(
+    final pdfBytes = await _buildInvoicePdf(
       order,
       logoBytes: logoBytes,
       nameAr: info['nameAr'],
@@ -425,10 +432,23 @@ public class RawPrint {
       phoneNumbers: info['phoneNumbers'],
       categories: categories,
     );
-    await _dispatch(bytes, role: role);
+    final escPosBytes = await EscPosHelper.buildInvoiceReceipt(
+      order,
+      restaurantName: info['nameAr'],
+      phoneNumbers: info['phoneNumbers'],
+    );
+    await _dispatch(
+      pdfBytes,
+      escPosBytes: escPosBytes,
+      role: role,
+    );
   }
 
-  Future<void> _dispatch(Uint8List pdfBytes, {required String role}) async {
+  Future<void> _dispatch(
+    Uint8List pdfBytes, {
+    List<int>? escPosBytes,
+    required String role,
+  }) async {
     try {
       final printers = await _getPrinters();
       final relevant = printers.where((p) {
@@ -450,7 +470,7 @@ public class RawPrint {
                     '')
                 .toUpperCase();
 
-        // 'address' holds the Windows printer name (USB/WINDOWS) or IP:port (TCP).
+        // 'address' holds the Windows printer name (USB/WINDOWS/BLUETOOTH) or IP:port (TCP).
         // 'name' is the human label and doubles as printer name for legacy rows.
         final address = (printer['address'] as String? ?? '').trim();
         final name = (printer['name'] as String? ?? '').trim();
@@ -460,9 +480,9 @@ public class RawPrint {
           '🖨️ Dispatching [$role] → connection=$connection target=$target',
         );
 
-        if ((connection == 'USB' || connection == 'WINDOWS') &&
+        if ((connection == 'USB' || connection == 'WINDOWS' || connection == 'BLUETOOTH') &&
             target.isNotEmpty) {
-          // ── USB / Windows thermal printer ────────────────────────────────
+          // ── USB / Bluetooth / Windows thermal printer ────────────────────
           // directPrintPdf renders the PDF via Win32 GDI and sends to the
           // Windows print spooler WITHOUT showing any dialog.
           await Printing.directPrintPdf(
@@ -471,8 +491,13 @@ public class RawPrint {
           );
         } else if (connection == 'TCP' && target.isNotEmpty) {
           // ── Network (TCP) thermal printer ────────────────────────────────
-          // Send PDF bytes directly over the raw socket port (9100).
-          await _dispatchViaTcp(pdfBytes, address: target);
+          if (escPosBytes != null && escPosBytes.isNotEmpty) {
+            // Send native ESC/POS commands — better than raw PDF for thermal printers
+            await _dispatchViaTcp(Uint8List.fromList(escPosBytes), address: target);
+          } else {
+            // Fallback: send raw PDF bytes
+            await _dispatchViaTcp(pdfBytes, address: target);
+          }
         } else if (connection == 'PDF') {
           // ── Inkjet / laser printer — intentional print-preview dialog ────
           await Printing.layoutPdf(onLayout: (_) async => pdfBytes);

@@ -11,7 +11,7 @@ import '../config/app_config.dart';
 /// private data directory so cashiers and admins can log in offline for
 /// up to 15 days after their last successful online login.
 ///
-/// File: <appDataDir>/offline_sessions_v1.enc
+/// File: &lt;appDataDir&gt;/offline_sessions_v1.enc
 /// Format: AES-256-CBC encrypted JSON array, each element:
 ///   { userId, name, username, role, restaurantId, restaurantSlug,
 ///     pinHash (BCrypt), expiresAt (ms epoch) }

@@ -4,6 +4,7 @@ import 'package:quickserve_shared/models/user_model.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import '../../services/local_database.dart';
+import '../../services/restaurant_api_service.dart';
 import '../../providers/users_provider.dart';
 
 class UsersScreen extends StatefulWidget {
@@ -24,12 +25,27 @@ class _UsersScreenState extends State<UsersScreen> {
   }
 
   Future<void> _loadData() async {
-    await context.read<UsersProvider>().loadUsers();
+    final usersProvider = context.read<UsersProvider>();
+    final api = context.read<RestaurantApiService>();
+    await usersProvider.loadUsers();
     try {
-      final branchData = await LocalDatabase.getLocalBranches();
+      // Fetch branches from server API first, then fall back to local DB
+      List<Map<String, dynamic>> branchData;
+      try {
+        branchData = await api.getAdminBranches();
+        // Cache branches locally for offline use
+        for (final b in branchData) {
+          await LocalDatabase.saveBranchLocal(b);
+        }
+      } catch (_) {
+        branchData = [];
+      }
+      if (branchData.isEmpty) {
+        branchData = await LocalDatabase.getLocalBranches();
+      }
       if (mounted) {
         setState(() {
-          _branches = branchData.map((e) => BranchInfo.fromLocal(e)).toList();
+          _branches = branchData.map((e) => BranchInfo.fromJson(e)).toList();
         });
       }
     } catch (_) {}
@@ -42,7 +58,27 @@ class _UsersScreenState extends State<UsersScreen> {
         if (provider.isLoading) {
           return const Center(child: CircularProgressIndicator());
         }
-        final users = provider.users;
+        final error = provider.error;
+        if (error != null) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
+                const SizedBox(height: 12),
+                Text(error, textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.red[700], fontSize: 14)),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('إعادة المحاولة'),
+                  onPressed: () => provider.loadUsers(),
+                ),
+              ],
+            ),
+          );
+        }
+        final users = provider.users.where((u) => u.role != 'DEVELOPER').toList();
         final branches = _branches;
         return Column(children: [
           Padding(
@@ -134,9 +170,15 @@ class _UsersScreenState extends State<UsersScreen> {
                                                 case 'reset-pin':
                                                   _showResetPinDialog(
                                                       context, user);
+                                                case 'toggle-active':
+                                                  context
+                                                      .read<UsersProvider>()
+                                                      .updateUser(user.id, {
+                                                    'isActive': !user.isActive,
+                                                  });
                                                 case 'delete':
                                                   _confirmDelete(
-                                                      context, user.id);
+                                                      context, user);
                                               }
                                             },
                                             itemBuilder: (_) => [
@@ -146,6 +188,12 @@ class _UsersScreenState extends State<UsersScreen> {
                                                   const PopupMenuItem(
                                                       value: 'reset-pin',
                                                       child: Text('إعادة PIN')),
+                                                  PopupMenuItem(
+                                                      value: 'toggle-active',
+                                                      child: Text(user.isActive
+                                                          ? 'تعطيل'
+                                                          : 'تفعيل')),
+                                                  if (user.role == 'CASHIER')
                                                   const PopupMenuItem(
                                                       value: 'delete',
                                                       child: Text('حذف')),
@@ -202,16 +250,13 @@ class _UsersScreenState extends State<UsersScreen> {
                                       : null),
                               const SizedBox(height: 16),
                               DropdownButtonFormField<String>(
-                                  value: selectedRole,
+                                  initialValue: selectedRole,
                                   decoration: const InputDecoration(
                                       labelText: 'الدور'),
                                   items: const [
                                     DropdownMenuItem(
                                         value: 'ADMIN',
                                         child: Text('مدير')),
-                                    DropdownMenuItem(
-                                        value: 'MANAGER',
-                                        child: Text('مشرف')),
                                     DropdownMenuItem(
                                         value: 'CASHIER',
                                         child: Text('كاشير')),
@@ -221,7 +266,7 @@ class _UsersScreenState extends State<UsersScreen> {
                               if (selectedRole == 'CASHIER') ...[
                                 const SizedBox(height: 16),
                                 DropdownButtonFormField<String>(
-                                    value: selectedBranchId,
+                                    initialValue: selectedBranchId,
                                     decoration: const InputDecoration(
                                         labelText: 'الفرع *'),
                                     hint: const Text('اختر الفرع'),
@@ -267,14 +312,10 @@ class _UsersScreenState extends State<UsersScreen> {
                           if (selectedRole == 'CASHIER')
                             'branchId': selectedBranchId,
                         };
-                        bool success;
-                        dynamic createdUser;
                         if (isEditing) {
-                          success =
-                              await provider.updateUser(user.id, data);
+                          await provider.updateUser(user.id, data);
                         } else {
-                          createdUser = await provider.createUser(data);
-                          success = createdUser != null;
+                          await provider.createUser(data);
                           // User already saved to local SQLite by UsersProvider.createUser()
                         }
                         if (ctx.mounted) {
@@ -317,7 +358,7 @@ class _UsersScreenState extends State<UsersScreen> {
                     final success = await context
                         .read<UsersProvider>()
                         .resetUserPin(user.id, newPinController.text);
-                    if (!success && mounted) {
+                    if (!success && context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                               content: Text('حدث خطأ أثناء إعادة التعيين'),
@@ -328,12 +369,12 @@ class _UsersScreenState extends State<UsersScreen> {
             ]));
   }
 
-  void _confirmDelete(BuildContext context, String userId) {
+  void _confirmDelete(BuildContext context, User user) {
     showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
             title: const Text('تأكيد الحذف'),
-            content: const Text('هل أنت متأكد من حذف هذا المستخدم؟'),
+            content: Text('هل أنت متأكد من حذف "${user.name}"؟'),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(ctx),
@@ -343,7 +384,7 @@ class _UsersScreenState extends State<UsersScreen> {
                       backgroundColor: AppTheme.errorColor),
                   onPressed: () async {
                     final provider = context.read<UsersProvider>();
-                    await provider.deleteUser(userId);
+                    await provider.deleteUser(user.id);
                     if (ctx.mounted) {
                       Navigator.pop(ctx);
                     }

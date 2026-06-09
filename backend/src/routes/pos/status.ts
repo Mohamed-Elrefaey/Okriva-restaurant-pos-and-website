@@ -1,12 +1,10 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-import { requireAuth, AuthRequest } from '../../middleware/auth';
+import type { AuthRequest } from '../../middleware/auth';
 import { emitWebOrdersStatusChanged } from '../../socket';
 
 const prisma = new PrismaClient();
 const router = Router();
-
-router.use(requireAuth);
 
 /**
  * POST /api/pos/branches/status
@@ -15,7 +13,7 @@ router.use(requireAuth);
  */
 router.post('/status', async (req: AuthRequest, res) => {
   try {
-    const accepting = Boolean((req.body ?? {}).acceptingWebOrders);
+    const accepting = req.body?.acceptingWebOrders === true;
     let branchId = req.user?.branchId ?? '';
 
     if (!branchId) {
@@ -34,8 +32,9 @@ router.post('/status', async (req: AuthRequest, res) => {
       select: { id: true, name: true, nameAr: true, acceptingWebOrders: true },
     });
 
+    // Broadcast via cache-based helper (instant, no DB round-trip).
     emitWebOrdersStatusChanged(updated.id, updated.acceptingWebOrders);
-    console.log(`📣 web orders for ${updated.name}: ${updated.acceptingWebOrders ? 'ON' : 'OFF'}`);
+    console.log(`🔄 Web orders toggled to: ${updated.acceptingWebOrders ? '✅' : '❌'} for branch ${updated.name} (${updated.id})`);
     return res.json(updated);
   } catch (err: any) {
     console.error('POS toggle web-orders:', err);

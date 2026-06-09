@@ -16,7 +16,7 @@ class CartBadgeButton extends StatelessWidget {
           icon: Stack(
             clipBehavior: Clip.none,
             children: [
-              Icon(
+              const Icon(
                 Icons.shopping_cart_outlined,
                 color: CustomerColors.onSurface,
               ),

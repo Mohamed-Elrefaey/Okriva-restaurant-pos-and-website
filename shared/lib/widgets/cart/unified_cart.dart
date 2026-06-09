@@ -27,6 +27,7 @@ class UnifiedCart extends StatefulWidget {
   final OnDeleteAddress? onDeleteAddress;
   final String? Function(String areaId)? onGetAreaName;
   final bool showDineIn;
+  final bool isShiftActive;
 
   const UnifiedCart({
     super.key,
@@ -40,6 +41,7 @@ class UnifiedCart extends StatefulWidget {
     this.onDeleteAddress,
     this.onGetAreaName,
     this.showDineIn = true,
+    this.isShiftActive = true,
   });
 
   @override
@@ -222,45 +224,74 @@ class UnifiedCartState extends State<UnifiedCart> {
       SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-          child: SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: FilledButton.icon(
-              onPressed: widget.isLoading
-                  ? null
-                  : () async {
-                      try {
-                        await _handleConfirm(cart);
-                        if (!mounted) return;
-                      } catch (e) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('خطأ: $e'),
-                              backgroundColor: Colors.red,
-                            ),
-                          );
-                        }
-                      }
-                    },
-              icon: widget.isLoading
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.check_circle, size: 18),
-              label: Text(
-                widget.isLoading ? 'جاري...' : 'تأكيد الطلب',
-                style: const TextStyle(fontSize: 13),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!widget.isShiftActive)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.orange.shade200),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.warning_amber, size: 16, color: Colors.orange),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'ابدأ شيفت أولاً لتفعيل الطلبات',
+                          style: TextStyle(color: Colors.orange, fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton.icon(
+                  onPressed: widget.isLoading || !widget.isShiftActive
+                      ? null
+                      : () async {
+                          try {
+                            await _handleConfirm(cart);
+                            if (!mounted) return;
+                          } catch (e) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('خطأ: $e'),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  icon: widget.isLoading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.check_circle, size: 18),
+                  label: Text(
+                    widget.isLoading ? 'جاري...' : 'تأكيد الطلب',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.green,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
               ),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.green,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
+            ],
           ),
         ),
       ),

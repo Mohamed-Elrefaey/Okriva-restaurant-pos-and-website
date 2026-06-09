@@ -32,7 +32,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _phoneController.text = cart.customerPhone;
       final checkout = context.read<CheckoutProvider>();
       checkout.loadAvailableAreas(forceRefresh: true);
-      checkout.loadAcceptingBranches(forceRefresh: true);
+      checkout.autoSelectDefaultBranch();
     });
   }
 
@@ -52,10 +52,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _showSnack('يرجى اختيار منطقة التوصيل');
       return;
     }
-    if (!checkout.isDelivery && checkout.selectedBranch == null) {
-      _showSnack('يرجى اختيار الفرع');
-      return;
-    }
+
     if (checkout.isDelivery && _addressController.text.trim().isEmpty) {
       _showSnack('يرجى إدخال العنوان المفصل');
       return;
@@ -142,7 +139,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     padding: const EdgeInsets.only(right: 8, bottom: 4),
                     child: Row(
                       children: [
-                        Icon(Icons.remove_circle_rounded,
+                        const Icon(Icons.remove_circle_rounded,
                             size: 14, color: CustomerColors.error),
                         const SizedBox(width: 6),
                         Expanded(
@@ -232,7 +229,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
-          icon: Icon(
+          icon: const Icon(
             Icons.arrow_back_rounded,
             color: CustomerColors.onSurface,
           ),
@@ -532,10 +529,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 icon: Icons.storefront_outlined,
                 label: 'استلام',
                 selected: !checkout.isDelivery,
-                onTap: () {
-                  checkout.setOrderType(OrderType.pickup);
-                  checkout.loadAcceptingBranches();
-                },
+                onTap: () => checkout.setOrderType(OrderType.pickup),
               ),
             ),
           ],
@@ -560,7 +554,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           children: [
             Row(
               children: [
-                Icon(Icons.person_outline,
+                const Icon(Icons.person_outline,
                     size: 16, color: CustomerColors.primary),
                 const SizedBox(width: 8),
                 Text(
@@ -620,7 +614,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           children: [
             Row(
               children: [
-                Icon(Icons.delivery_dining_rounded,
+                const Icon(Icons.delivery_dining_rounded,
                     size: 16, color: CustomerColors.primary),
                 const SizedBox(width: 8),
                 Text(
@@ -668,6 +662,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Widget _buildPickupSection(CheckoutProvider checkout) {
+    final branch = checkout.selectedBranch;
+    final branchName = branch?.displayName ?? 'المطعم';
     return Container(
       decoration: BoxDecoration(
         color: CustomerColors.surfaceContainer,
@@ -683,11 +679,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           children: [
             Row(
               children: [
-                Icon(Icons.storefront_outlined,
+                const Icon(Icons.storefront_outlined,
                     size: 16, color: CustomerColors.primary),
                 const SizedBox(width: 8),
                 Text(
-                  'اختر الفرع',
+                  'الاستلام من',
                   style: GoogleFonts.getFont(
                     CustomerFonts.bodyFont,
                     fontSize: CustomerFonts.bodyMd,
@@ -698,37 +694,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            if (checkout.isLoadingBranches)
-              const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: CircularProgressIndicator(
-                      color: CustomerColors.primary),
-                ),
-              )
-            else if (checkout.acceptingBranches.isEmpty)
-              _buildWarningBox('لا توجد فروع تستقبل طلبات حالياً')
-            else
-              _buildBranchDropdown(checkout),
-            const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: CustomerColors.tertiary.withAlpha(15),
+                color: CustomerColors.primary.withAlpha(15),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.info_outline_rounded,
-                      size: 14, color: CustomerColors.tertiary),
-                  const SizedBox(width: 8),
+                  const Icon(Icons.storefront_outlined,
+                      size: 18, color: CustomerColors.primary),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'سيتم إرسال موقع الفرع إليك بعد تأكيد الطلب',
+                      branchName,
                       style: GoogleFonts.getFont(
                         CustomerFonts.bodyFont,
-                        fontSize: CustomerFonts.bodySm,
-                        color: CustomerColors.tertiary.withAlpha(200),
+                        fontSize: CustomerFonts.bodyMd,
+                        fontWeight: FontWeight.w600,
+                        color: CustomerColors.onSurface,
                       ),
                     ),
                   ),
@@ -753,7 +737,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ),
       child: Row(
         children: [
-          Icon(Icons.warning_amber_rounded,
+          const Icon(Icons.warning_amber_rounded,
               size: 18, color: CustomerColors.tertiary),
           const SizedBox(width: 8),
           Expanded(
@@ -773,9 +757,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Widget _buildAreaDropdown(CheckoutProvider checkout) {
     return DropdownButtonFormField<AreaInfo>(
-      value: checkout.selectedArea,
+      initialValue: checkout.selectedArea,
       isExpanded: true,
       dropdownColor: CustomerColors.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
       decoration: InputDecoration(
         labelText: 'المنطقة *',
         labelStyle: GoogleFonts.getFont(
@@ -783,7 +768,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           fontSize: CustomerFonts.bodyMd,
           color: CustomerColors.onSurfaceVariant,
         ),
-        prefixIcon: Icon(Icons.map_outlined,
+        prefixIcon: const Icon(Icons.map_outlined,
             color: CustomerColors.onSurfaceVariant),
         filled: true,
         fillColor: CustomerColors.surfaceContainerHigh,
@@ -798,51 +783,65 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
           borderSide:
-              BorderSide(color: CustomerColors.primary, width: 1.5),
+              const BorderSide(color: CustomerColors.primary, width: 1.5),
         ),
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       ),
       style: GoogleFonts.getFont(
         CustomerFonts.bodyFont,
         fontSize: CustomerFonts.bodyMd,
         color: CustomerColors.onSurface,
       ),
+      hint: Text(
+        'اختر المنطقة',
+        style: GoogleFonts.getFont(
+          CustomerFonts.bodyFont,
+          fontSize: CustomerFonts.bodyMd,
+          color: CustomerColors.onSurfaceVariant.withAlpha(140),
+        ),
+      ),
       items: checkout.availableAreas.map((area) {
         return DropdownMenuItem<AreaInfo>(
           value: area,
           child: Row(
             children: [
+              Icon(Icons.location_on_outlined,
+                  size: 18, color: CustomerColors.primary.withAlpha(180)),
+              const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(area.displayName,
-                        overflow: TextOverflow.ellipsis),
-                    Text(
-                      area.branchName,
-                      style: GoogleFonts.getFont(
-                        CustomerFonts.bodyFont,
-                        fontSize: CustomerFonts.bodySm,
-                        color: CustomerColors.onSurfaceVariant,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+                child: Text(
+                  area.displayName,
+                  style: GoogleFonts.getFont(
+                    CustomerFonts.bodyFont,
+                    fontSize: CustomerFonts.bodyMd,
+                    fontWeight: FontWeight.w500,
+                    color: CustomerColors.onSurface,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                area.deliveryFee > 0
-                    ? '${area.deliveryFee.toStringAsFixed(0)} ج.م'
-                    : 'مجاناً',
-                style: GoogleFonts.getFont(
-                  CustomerFonts.bodyFont,
-                  fontSize: CustomerFonts.bodySm,
-                  fontWeight: FontWeight.w600,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
                   color: area.deliveryFee > 0
-                      ? CustomerColors.primary
-                      : CustomerColors.secondary,
+                      ? CustomerColors.primary.withAlpha(20)
+                      : CustomerColors.secondary.withAlpha(20),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  area.deliveryFee > 0
+                      ? '+${area.deliveryFee.toStringAsFixed(0)} ج.م'
+                      : 'مجاناً',
+                  style: GoogleFonts.getFont(
+                    CustomerFonts.bodyFont,
+                    fontSize: CustomerFonts.bodySm,
+                    fontWeight: FontWeight.w600,
+                    color: area.deliveryFee > 0
+                        ? CustomerColors.primary
+                        : CustomerColors.secondary,
+                  ),
                 ),
               ),
             ],
@@ -912,65 +911,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  Widget _buildBranchDropdown(CheckoutProvider checkout) {
-    return DropdownButtonFormField<BranchSummary>(
-      value: checkout.selectedBranch,
-      isExpanded: true,
-      dropdownColor: CustomerColors.surfaceContainerHigh,
-      decoration: InputDecoration(
-        labelText: 'الفرع *',
-        labelStyle: GoogleFonts.getFont(
-          CustomerFonts.bodyFont,
-          fontSize: CustomerFonts.bodyMd,
-          color: CustomerColors.onSurfaceVariant,
-        ),
-        prefixIcon: Icon(Icons.storefront_outlined,
-            color: CustomerColors.onSurfaceVariant),
-        filled: true,
-        fillColor: CustomerColors.surfaceContainerHigh,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
-          borderSide: BorderSide(color: CustomerColors.outline.withAlpha(60)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
-          borderSide: BorderSide(color: CustomerColors.outline.withAlpha(60)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
-          borderSide:
-              BorderSide(color: CustomerColors.primary, width: 1.5),
-        ),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      ),
-      style: GoogleFonts.getFont(
-        CustomerFonts.bodyFont,
-        fontSize: CustomerFonts.bodyMd,
-        color: CustomerColors.onSurface,
-      ),
-      items: checkout.acceptingBranches.map((branch) {
-        return DropdownMenuItem<BranchSummary>(
-          value: branch,
-          child: Row(
-            children: [
-              if (branch.isMain)
-                Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: Icon(Icons.star_rounded,
-                      size: 14, color: CustomerColors.tertiary),
-                ),
-              Expanded(
-                  child: Text(branch.displayName,
-                      overflow: TextOverflow.ellipsis)),
-            ],
-          ),
-        );
-      }).toList(),
-      onChanged: (branch) => checkout.selectBranch(branch),
-      validator: (v) => v == null ? 'يرجى اختيار الفرع' : null,
-    );
-  }
+
 
   Widget _buildNotesField() {
     return Container(
@@ -988,7 +929,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           children: [
             Row(
               children: [
-                Icon(Icons.notes_rounded,
+                const Icon(Icons.notes_rounded,
                     size: 16, color: CustomerColors.onSurfaceVariant),
                 const SizedBox(width: 8),
                 Text(
@@ -1061,15 +1002,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
           borderSide:
-              BorderSide(color: CustomerColors.primary, width: 1.5),
+              const BorderSide(color: CustomerColors.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
-          borderSide: BorderSide(color: CustomerColors.error),
+            borderSide: const BorderSide(color: CustomerColors.error),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
-          borderSide: BorderSide(color: CustomerColors.error, width: 1.5),
+            borderSide: const BorderSide(color: CustomerColors.error, width: 1.5),
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -1229,7 +1170,7 @@ class _CheckoutCartItem extends StatelessWidget {
                       color: CustomerColors.outline.withAlpha(60),
                     ),
                   ),
-                  child: Icon(Icons.remove_rounded,
+                  child: const Icon(Icons.remove_rounded,
                       size: 16, color: CustomerColors.onSurfaceVariant),
                 ),
               ),
@@ -1254,7 +1195,7 @@ class _CheckoutCartItem extends StatelessWidget {
                     color: CustomerColors.primary.withAlpha(30),
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: Icon(Icons.add_rounded,
+                  child: const Icon(Icons.add_rounded,
                       size: 16, color: CustomerColors.primary),
                 ),
               ),

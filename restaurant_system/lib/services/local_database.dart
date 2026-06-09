@@ -5,6 +5,7 @@ import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
+import 'connectivity_service.dart';
 
 /// Sync-queue layer on top of [OfflineDatabaseService].
 ///
@@ -152,6 +153,9 @@ class LocalDatabase {
     // Add missing columns to the shared "user" table (safe no-ops if already present)
     try { await db.execute('ALTER TABLE "user" ADD COLUMN branch_id TEXT'); } catch (_) {}
     try { await db.execute('ALTER TABLE "user" ADD COLUMN phone TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE "user" ADD COLUMN last_modified INTEGER'); } catch (_) {}
+    try { await db.execute('ALTER TABLE "user" ADD COLUMN is_synced INTEGER DEFAULT 0'); } catch (_) {}
+    try { await db.execute('ALTER TABLE "user" ADD COLUMN server_id TEXT'); } catch (_) {}
 
     // Branch table for offline device setup (Phase 1 of 3-phase login flow)
     await db.execute('''
@@ -203,6 +207,7 @@ class LocalDatabase {
     try { await db.execute('ALTER TABLE restaurant ADD COLUMN logo_base64 TEXT'); } catch (_) {}
     try { await db.execute('ALTER TABLE restaurant ADD COLUMN phone_numbers TEXT'); } catch (_) {}
     try { await db.execute('ALTER TABLE restaurant ADD COLUMN name_en TEXT'); } catch (_) {}
+    try { await db.execute('ALTER TABLE restaurant ADD COLUMN slug TEXT'); } catch (_) {}
 
     // Extend branch table for full local branch management
     try { await db.execute('ALTER TABLE branch ADD COLUMN address TEXT'); } catch (_) {}
@@ -860,7 +865,7 @@ class LocalDatabase {
       {
         'is_synced': 1,
         'synced_at': DateTime.now().toIso8601String(),
-        if (serverId != null) 'server_id': serverId,
+        'server_id': ?serverId,
       },
       where: 'id = ?',
       whereArgs: [queueId],
@@ -886,6 +891,20 @@ class LocalDatabase {
   static Future<void> clearSynced() async {
     final db = await _db;
     await db.delete('sync_queue', where: 'is_synced = 1');
+  }
+
+  /// Update the retry count for a failed sync queue item.
+  static Future<void> updateRetry(int queueId, int retryCount) async {
+    final db = await _db;
+    await db.update(
+      'sync_queue',
+      {
+        'retry_count': retryCount,
+        'last_attempt': DateTime.now().toIso8601String(),
+      },
+      where: 'id = ?',
+      whereArgs: [queueId],
+    );
   }
 
   /// Remove any pending sync queue entries for a deleted order.
@@ -954,7 +973,7 @@ class LocalDatabase {
       {
         'is_synced': 1,
         'synced_at': DateTime.now().toIso8601String(),
-        if (serverId != null) 'server_id': serverId,
+        'server_id': ?serverId,
       },
       where: 'entity = ? AND entity_id = ? AND is_synced = 0',
       whereArgs: [entity, entityId],
@@ -1356,6 +1375,7 @@ class LocalDatabase {
   static Future<void> updateRestaurantProfile({
     String? nameAr,
     String? nameEn,
+    String? slug,
     String? logoBase64,
     bool clearLogo = false,
     String? phoneNumbers,
@@ -1367,6 +1387,7 @@ class LocalDatabase {
       fields['name'] = nameEn ?? nameAr;
     }
     if (nameEn != null) fields['name_en'] = nameEn;
+    if (slug != null) fields['slug'] = slug;
     if (logoBase64 != null) fields['logo_base64'] = logoBase64;
     if (clearLogo) fields['logo_base64'] = null;
     if (phoneNumbers != null) fields['phone_numbers'] = phoneNumbers;
@@ -1416,6 +1437,7 @@ class LocalDatabase {
   }) async {
     final hashedPin = BCrypt.hashpw(pin, BCrypt.gensalt());
     final db = await _db;
+    final now = DateTime.now().millisecondsSinceEpoch;
     await db.insert('"user"', {
       'id': id,
       'restaurant_id': restaurantId,
@@ -1426,6 +1448,8 @@ class LocalDatabase {
       'is_active': 1,
       'branch_id': branchId,
       'phone': phone ?? '',
+      'last_modified': now,
+      'is_synced': 0,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
@@ -1433,16 +1457,24 @@ class LocalDatabase {
   static Future<void> updateLocalUserPin(String userId, String newPin) async {
     final hashedPin = BCrypt.hashpw(newPin, BCrypt.gensalt());
     final db = await _db;
-    await db.update('"user"', {'pin': hashedPin},
-        where: 'id = ?', whereArgs: [userId]);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.update('"user"', {
+      'pin': hashedPin,
+      'last_modified': now,
+      'is_synced': 0,
+    }, where: 'id = ?', whereArgs: [userId]);
   }
 
   /// Updates user fields (name, role, phone, branch_id, is_active).
   static Future<void> updateLocalUserData(
       String id, Map<String, dynamic> fields) async {
     final db = await _db;
-    await db.update('"user"', fields,
-        where: 'id = ?', whereArgs: [id]);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.update('"user"', {
+      ...fields,
+      'last_modified': now,
+      'is_synced': 0,
+    }, where: 'id = ?', whereArgs: [id]);
   }
 
   // ─── Users (offline-first) ────────────────────────────────────────────────
@@ -1461,6 +1493,7 @@ class LocalDatabase {
   /// Upserts a single user into local SQLite (used after create/update via API).
   static Future<void> saveUser(Map<String, dynamic> user, String restaurantId) async {
     final db = await _db;
+    final now = DateTime.now().millisecondsSinceEpoch;
     await db.insert('"user"', {
       'id': user['id'],
       'restaurant_id': restaurantId,
@@ -1471,6 +1504,8 @@ class LocalDatabase {
       'is_active': user['isActive'] == true ? 1 : 0,
       'branch_id': user['branchId'],
       'phone': user['phone'],
+      'last_modified': now,
+      'is_synced': 1,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
@@ -1485,6 +1520,138 @@ class LocalDatabase {
   static Future<void> deleteLocalUser(String id) async {
     final db = await _db;
     await db.delete('"user"', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Hard-deletes ALL users from the local "user" table.
+  /// Used before a full server sync to remove stale/deleted users.
+  /// Clears all operational/cache data from local DB but preserves:
+  /// restaurant, user, printer, local_users, current_session tables.
+  static Future<void> clearAllOperationalData() async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.delete('order_item_extra');
+      await txn.delete('order_item');
+      await txn.delete('cashier_shifts');
+      await txn.delete('branch_orders');
+      await txn.delete('"order"');
+      await txn.delete('customer_address');
+      await txn.delete('customer');
+      await txn.delete('area');
+      await txn.delete('driver');
+      await txn.delete('global_extra');
+      await txn.delete('product_extra_relation');
+      await txn.delete('product_size');
+      await txn.delete('product');
+      await txn.delete('category');
+      await txn.delete('branch');
+      await txn.delete('sync_queue');
+      await txn.delete('sync_conflicts');
+      await txn.delete('local_serial_counter');
+      await txn.delete('web_order_counter');
+      await txn.delete('shift_order_counter');
+      await txn.delete('expenses');
+      // reset auto-increment for sync_queue
+      await txn.execute("DELETE FROM sqlite_sequence WHERE name='sync_queue'");
+    });
+    debugPrint('🗑️ All operational data cleared from local cache');
+  }
+
+  static Future<void> clearAllUsers() async {
+    final db = await _db;
+    await db.delete('"user"');
+  }
+
+  /// Returns count of all users in the local `"user"` table.
+  static Future<int> getLocalUsersCount() async {
+    final db = await _db;
+    final rows = await db.rawQuery('SELECT COUNT(*) as cnt FROM "user"');
+    return (rows.first['cnt'] as int?) ?? 0;
+  }
+
+  /// Returns all user IDs from the local `"user"` table.
+  static Future<Set<String>> getAllLocalUserIds() async {
+    final db = await _db;
+    final rows = await db.rawQuery('SELECT id FROM "user"');
+    return rows.map((r) => r['id'] as String).toSet();
+  }
+
+  static bool _syncInProgress = false;
+
+  /// Fetches all users (with pins) from the server, replaces the local cache
+  /// so the same PIN works online and offline, and deleted users don't linger.
+  /// Server is source of truth — ALWAYS clears local before writing.
+  /// If server returns empty (or error), local is cleared to match.
+  static Future<void> syncUsersFromServer(dynamic api, {bool force = false}) async {
+    if (_syncInProgress) {
+      debugPrint('LocalDatabase: syncUsersFromServer — already in progress, skipping');
+      return;
+    }
+    _syncInProgress = true;
+    try {
+      final online = await ConnectivityService.isOnline();
+      if (!online) {
+        debugPrint('LocalDatabase: syncUsersFromServer — server offline, keeping local cache');
+        _syncInProgress = false;
+        return;
+      }
+
+      debugPrint('LocalDatabase: syncUsersFromServer — fetching from server...');
+      final serverUsers = await api.getCashiersForOffline() as List<Map<String, dynamic>>?;
+      debugPrint('LocalDatabase: syncUsersFromServer — server returned ${serverUsers?.length ?? 0} users');
+
+      final db = await _db;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final list = serverUsers ?? [];
+      final restaurantId = await resolveRestaurantId() ?? '';
+      await db.transaction((txn) async {
+        await txn.delete('"user"');
+        await txn.delete('local_users');
+        debugPrint('LocalDatabase: syncUsersFromServer — cleared all local users');
+
+        for (final u in list) {
+          final id = u['id'] as String? ?? '';
+          if (id.isEmpty) continue;
+          final name = u['name'] as String? ?? '';
+          final role = u['role'] as String? ?? 'CASHIER';
+          final branchId = u['branchId'] as String?;
+          final phone = u['phone'] as String?;
+          final isActive = u['isActive'] == true ? 1 : 0;
+          final pin = u['pin'] as String? ?? '';
+
+          await txn.insert('"user"', {
+            'id': id,
+            'restaurant_id': restaurantId,
+            'name': name,
+            'username': '',
+            'pin': pin,
+            'role': role,
+            'is_active': isActive,
+            'branch_id': branchId,
+            'phone': phone,
+            'last_modified': now,
+            'is_synced': 1,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+          if (pin.isNotEmpty) {
+            await txn.insert('local_users', {
+              'id': id,
+              'name': name,
+              'role': role,
+              'branch_id': branchId,
+              'pin_hash': pin,
+              'is_active': isActive,
+              'cached_at': now,
+              'server_validated_at': now,
+            }, conflictAlgorithm: ConflictAlgorithm.replace);
+          }
+        }
+      });
+      debugPrint('LocalDatabase: syncUsersFromServer — done, local now has ${list.length} users');
+    } catch (e) {
+      debugPrint('LocalDatabase: syncUsersFromServer error: $e');
+    } finally {
+      _syncInProgress = false;
+    }
   }
 
   /// Returns all active users across all restaurants, sorted by role (admins first) then name.
@@ -1512,61 +1679,7 @@ class LocalDatabase {
   /// Creates default admin (PIN 1234) + cashier (PIN 0000) if user table is empty.
   /// Returns true if defaults were created.
   static Future<bool> ensureDefaultUsers() async {
-    final db = await _db;
-    final count = await db.rawQuery('SELECT COUNT(*) as cnt FROM "user"');
-    final existing = (count.first['cnt'] as int?) ?? 0;
-    if (existing > 0) return false;
-
-    // Need a restaurant + branch to link users to
-    String restaurantId = '';
-    String branchId = '';
-
-    final restaurants = await db.query('restaurant', limit: 1);
-    if (restaurants.isNotEmpty) {
-      restaurantId = restaurants.first['id'] as String? ?? '';
-    }
-    final branches = await db.query('branch', limit: 1);
-    if (branches.isNotEmpty) {
-      branchId = branches.first['id'] as String? ?? '';
-    }
-
-    // If no restaurant yet, create a placeholder
-    if (restaurantId.isEmpty) {
-      const uuid = Uuid();
-      restaurantId = uuid.v4();
-      branchId = uuid.v4();
-      await saveRestaurantProfile(id: restaurantId, nameAr: 'مطعمي');
-      await saveBranchLocal({
-        'id': branchId,
-        'restaurant_id': restaurantId,
-        'name': 'الفرع الرئيسي',
-        'name_ar': 'الفرع الرئيسي',
-        'slug': 'main',
-        'is_main': 1,
-        'is_active': 1,
-        'web_orders_enabled': 0,
-      });
-    }
-
-    const uuid = Uuid();
-    await createLocalUser(
-      id: uuid.v4(),
-      name: 'الأدمن',
-      role: 'ADMIN',
-      pin: '1234',
-      branchId: branchId.isNotEmpty ? branchId : null,
-      restaurantId: restaurantId,
-    );
-    await createLocalUser(
-      id: uuid.v4(),
-      name: 'كاشير',
-      role: 'CASHIER',
-      pin: '0000',
-      branchId: branchId.isNotEmpty ? branchId : null,
-      restaurantId: restaurantId,
-    );
-    debugPrint('LocalDatabase: created default admin (1234) + cashier (0000)');
-    return true;
+    return false;
   }
 
   // ─── Catalog sync timestamps ─────────────────────────────────────────────
@@ -2275,7 +2388,7 @@ class LocalDatabase {
       'branch_id':  branchId,
       'created_at': now,
       'updated_at': now,
-      if (shiftId != null) 'shift_id': shiftId,
+        'shift_id': ?shiftId,
     });
   }
 
@@ -2393,12 +2506,22 @@ class LocalDatabase {
     return rows.isEmpty ? null : rows.first;
   }
 
+  /// Returns true if this branch has ever had any shift (active or closed).
+  static Future<bool> hasAnyShift(String branchId) async {
+    final db = await _db;
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM cashier_shifts WHERE branch_id = ?',
+      [branchId],
+    );
+    return (result.first['cnt'] as int? ?? 0) > 0;
+  }
+
   static Future<void> endShift({
     required String id,
     required String reason,
   }) async {
     final db = await _db;
-    await db.update(
+    final affected = await db.update(
       'cashier_shifts',
       {
         'ended_at':   DateTime.now().millisecondsSinceEpoch,
@@ -2407,6 +2530,9 @@ class LocalDatabase {
       where: 'id = ?',
       whereArgs: [id],
     );
+    if (affected == 0) {
+      throw Exception('endShift: shift not found (id=$id)');
+    }
   }
 
   /// Backfills `shift_name` for any existing shifts that were saved before
@@ -2577,6 +2703,26 @@ class LocalDatabase {
     debugPrint('LocalDatabase: deleted shift $shiftId with all its data');
   }
 
+  /// Marks a shift as archived (closed) without deleting it or its orders.
+  /// Preserves all shift data, orders, and expenses for history.
+  static Future<void> archiveShift(String shiftId, {String? reason}) async {
+    final db = await _db;
+    final affected = await db.update(
+      'cashier_shifts',
+      {
+        'ended_at': DateTime.now().millisecondsSinceEpoch,
+        'end_reason': reason ?? 'manual_archive',
+      },
+      where: 'id = ?',
+      whereArgs: [shiftId],
+    );
+    if (affected == 0) {
+      debugPrint('archiveShift: shift not found (id=$shiftId)');
+    } else {
+      debugPrint('archiveShift: shift $shiftId archived (orders preserved)');
+    }
+  }
+
   /// Soft-delete any [restaurantId] orders whose [shift_id] doesn't match any
   /// existing row in [cashier_shifts].  These are orphaned — their parent shift
   /// was deleted without properly cascading (pre-fix bug, time-range edge case,
@@ -2681,7 +2827,7 @@ class LocalDatabase {
   ///   order_item_extra, order_item, "order",
   ///   branch_orders, sync_queue
   ///
-  /// Returns a map: { 'count': int, 'ids': List<String> }
+///   Returns a map: { 'count': int, 'ids': List&lt;String&gt; }
   static Future<Map<String, dynamic>> hardDeleteOrphanedOrders(
     String restaurantId,
   ) async {

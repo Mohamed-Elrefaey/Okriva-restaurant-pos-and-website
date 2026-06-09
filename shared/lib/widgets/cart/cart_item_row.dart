@@ -66,11 +66,12 @@ class _CartItemRowState extends State<CartItemRow> {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(widget.item.productName,
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                _buildVariationInfo(context),
-              ],
+                  children: [
+                    Text(widget.item.productName,
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    _buildVariationInfo(context),
+                    _buildExtrasButton(context),
+                  ],
             ),
           ),
           Consumer<CartProvider>(
@@ -123,13 +124,12 @@ class _CartItemRowState extends State<CartItemRow> {
           style: TextStyle(color: Colors.purple[600], fontSize: 12)));
     }
     if (item.extras.isNotEmpty) {
-      children.add(Wrap(
-        spacing: 4,
-        children: item.extras
-            .map((e) => Text('+${e.extraName}',
-                style: const TextStyle(fontSize: 11, color: Colors.brown)))
-            .toList(),
-      ));
+      for (final e in item.extras) {
+        children.add(Text(
+          '${e.extraName} (+${e.unitPrice.toStringAsFixed(0)} ج.م)',
+          style: const TextStyle(fontSize: 11, color: Colors.brown),
+        ));
+      }
     }
     if (item.notes != null && item.notes!.isNotEmpty) {
       children.add(Text(item.notes!,
@@ -146,10 +146,8 @@ class _CartItemRowState extends State<CartItemRow> {
     final prod = widget.displayProduct;
     final isWeight = prod?.isWeightProduct ?? (item.weightGrams != null && item.weightGrams! > 0);
     final hasSizes = prod?.isSizedProduct ?? (item.sizeId != null);
-    final hasExtras = prod?.extras.where((e) => e.isActive).isNotEmpty ?? item.extras.isNotEmpty;
     final canEditSize = prod != null && hasSizes;
     final canEditWeight = prod != null && isWeight;
-    final canEditExtras = prod != null && hasExtras;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
@@ -234,7 +232,7 @@ class _CartItemRowState extends State<CartItemRow> {
               ),
             ),
             // Row 2: variation edit buttons
-            if (canEditSize || canEditWeight || canEditExtras)
+            if (canEditSize || canEditWeight)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Wrap(
@@ -247,43 +245,47 @@ class _CartItemRowState extends State<CartItemRow> {
                     if (canEditWeight)
                       _editChip(context, 'تغيير الوزن', Icons.monitor_weight,
                           () => _editWeight(context)),
-                    if (canEditExtras)
-                      _editChip(context, 'تغيير الإضافات', Icons.add_circle_outline,
-                          () => _editExtras(context)),
                   ],
                 ),
               ),
-            // Row 3: expandable notes
+            // Row 3: expandable notes + extras button
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: InkWell(
-                onTap: () => setState(() => _notesExpanded = !_notesExpanded),
-                borderRadius: BorderRadius.circular(4),
-                child: Row(
-                  children: [
-                    Icon(
-                      _notesExpanded ? Icons.expand_less : Icons.notes,
-                      size: 14,
-                      color: Colors.grey[500],
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _notesExpanded ? 'إخفاء الملاحظات' : 'ملاحظات على المنتج',
-                      style: TextStyle(fontSize: 11, color: Colors.grey[500]),
-                    ),
-                    if (item.notes != null && item.notes!.isNotEmpty)
-                      Container(
-                        margin: const EdgeInsets.only(right: 4),
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: Colors.orange.withAlpha(30),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text('ملاحظة موجودة',
-                            style: TextStyle(fontSize: 9, color: Colors.orange[700])),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() => _notesExpanded = !_notesExpanded),
+                      borderRadius: BorderRadius.circular(4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _notesExpanded ? Icons.expand_less : Icons.notes,
+                            size: 14,
+                            color: Colors.grey[500],
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _notesExpanded ? 'إخفاء الملاحظات' : 'ملاحظات على المنتج',
+                            style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                          ),
+                          if (item.notes != null && item.notes!.isNotEmpty)
+                            Container(
+                              margin: const EdgeInsets.only(right: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: Colors.orange.withAlpha(30),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text('ملاحظة موجودة',
+                                  style: TextStyle(fontSize: 9, color: Colors.orange[700])),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
+                    ),
+                  ),
+                  _buildExtrasButton(context),
+                ],
               ),
             ),
             if (_notesExpanded) _buildNotesField(context),
@@ -305,30 +307,58 @@ class _CartItemRowState extends State<CartItemRow> {
           style: TextStyle(color: Colors.purple[600], fontSize: 10)));
     }
     if (item.extras.isNotEmpty) {
-      chips.add(Padding(
-        padding: const EdgeInsets.only(top: 2),
-        child: Wrap(
-          spacing: 3,
-          runSpacing: 2,
-          children: item.extras
-              .map((e) => Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 4, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.withAlpha(20),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text('+${e.extraName}',
-                        style: const TextStyle(
-                            fontSize: 9, color: Colors.white)),
-                  ))
-              .toList(),
-        ),
-      ));
+      chips.add(const SizedBox(height: 2));
+      for (final e in item.extras) {
+        chips.add(Text(
+          '${e.extraName} (+${e.unitPrice.toStringAsFixed(0)} ج.م)',
+          style: const TextStyle(fontSize: 10, color: Colors.brown),
+        ));
+      }
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: chips,
+    );
+  }
+
+  Widget _buildExtrasButton(BuildContext context) {
+    final prod = widget.displayProduct;
+    if (prod == null) return const SizedBox.shrink();
+    final hasAvailable = prod.extras.where((e) => e.isActive).isNotEmpty;
+    if (!hasAvailable) return const SizedBox.shrink();
+    final hasSelected = widget.item.extras.isNotEmpty;
+    return InkWell(
+      onTap: () => _editExtras(context),
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              hasSelected ? Icons.edit_note : Icons.add_circle_outline,
+              size: 14,
+              color: Colors.grey[500],
+            ),
+            const SizedBox(width: 4),
+            Text(
+              'إضافات',
+              style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+            ),
+            if (hasSelected)
+              Container(
+                margin: const EdgeInsets.only(right: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: Colors.brown.withAlpha(25),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text('${widget.item.extras.length}',
+                    style: TextStyle(fontSize: 9, color: Colors.brown[700])),
+              ),
+          ],
+        ),
+      ),
     );
   }
 

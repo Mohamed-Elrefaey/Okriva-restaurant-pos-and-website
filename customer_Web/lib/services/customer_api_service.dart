@@ -461,7 +461,11 @@ class CustomerApiService implements ApiService {
       throw UnsupportedError('');
 
   @override
-  Future<RestaurantInfo> getRestaurantSettings() => throw UnsupportedError('');
+  Future<RestaurantInfo> getRestaurantSettings() async {
+    final resp = await _dio.get('/public/settings',
+        options: Options(headers: _headers));
+    return RestaurantInfo.fromJson(resp.data as Map<String, dynamic>);
+  }
 
   @override
   Future<UpdateWebOrdersResult> updateWebOrdersStatus(bool accepting) =>
@@ -537,7 +541,7 @@ class CustomerApiService implements ApiService {
   @override
   Future<Customer?> getCustomer(String id) => throw UnsupportedError('');
   @override
-  Future<Customer> findOrCreateCustomer(String phone, {String? name}) =>
+  Future<Customer> findOrCreateCustomer(String phone, {String? name, Map<String, dynamic>? address}) =>
       throw UnsupportedError('');
   @override
   Future<List<Order>> getCustomerOrders(String customerId) =>
@@ -578,6 +582,8 @@ class CustomerApiService implements ApiService {
           {String? status,
           String? type,
           String? date,
+          String? startDate,
+          String? endDate,
           String? source,
           int limit = 500}) =>
       throw UnsupportedError('');
@@ -830,6 +836,10 @@ class CustomerApiService implements ApiService {
           String branchId, String customerId) =>
       throw UnsupportedError('');
   @override
+  Future<List<Order>> getBranchCustomerOrders(
+          String branchId, String customerId) =>
+      throw UnsupportedError('');
+  @override
   Future<Customer> reactivateBranchCustomer(
           String branchId, String customerId) =>
       throw UnsupportedError('');
@@ -892,7 +902,7 @@ class CustomerApiService implements ApiService {
   Future<bool> deleteLogo() => throw UnsupportedError('');
   @override
   Future<bool> updateRestaurantNameAndPhones(
-          {String? nameAr, String? nameEn, String? phoneNumbers}) =>
+          {String? nameAr, String? nameEn, String? phoneNumbers, String? slug}) =>
       throw UnsupportedError('');
   @override
   Future<Map<String, dynamic>?> getTimeSettings() => throw UnsupportedError('');
@@ -918,6 +928,20 @@ class CustomerApiService implements ApiService {
 
   @override
   Future<Offer?> toggleOffer(String id) => throw UnsupportedError('');
+
+  Future<List<Slide>> getSlides() async {
+    try {
+      final response = await http.get(
+        Uri.parse('${UrlHelper.getApiUrl()}/public/slides'),
+      );
+      if (response.statusCode == 200) {
+        return (jsonDecode(response.body) as List)
+            .map((s) => Slide.fromJson(s))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
 
   @override
   Future<List<Offer>> getCustomerOffers() async {

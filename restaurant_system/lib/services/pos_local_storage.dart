@@ -57,10 +57,11 @@ class PosLocalStorage {
   static Future<void> saveOrder(Order order) async {
     final orders = await getOrders();
     final index = orders.indexWhere((o) => o.id == order.id);
-    if (index >= 0)
+    if (index >= 0) {
       orders[index] = order;
-    else
+    } else {
       orders.insert(0, order);
+    }
     await _prefs?.setString(
       'orders',
       jsonEncode(orders.map((o) => o.toJson()).toList()),

@@ -1,11 +1,9 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-import { requireAuth, AuthRequest } from '../../middleware/auth';
+import type { AuthRequest } from '../../middleware/auth';
 
 const prisma = new PrismaClient();
 const router = Router();
-
-router.use(requireAuth);
 
 /**
  * Resolve the active branch the JWT user is operating on.  Falls back to the
@@ -118,16 +116,23 @@ router.post('/areas', async (req: AuthRequest, res) => {
     let upserted = 0;
     for (const it of items) {
       const id = pickString(it.id);
-      if (!id) continue;
       const name   = pickString(it.name   ?? it.nameAr);
       const nameAr = pickString(it.nameAr ?? it.name);
       if (!name && !nameAr) continue;
       const deliveryFee = pickNumber(it.deliveryFee ?? it.delivery_fee);
-      await prisma.area.upsert({
-        where:  { id },
-        create: { id, name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
-        update: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
-      });
+      if (id) {
+        await prisma.area.upsert({
+          where:  { id },
+          create: { id, name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
+          update: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
+        });
+      } else {
+        await prisma.area.upsert({
+          where:  { name_branchId: { name: name || nameAr, branchId } },
+          create: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
+          update: { nameAr: nameAr || name, deliveryFee },
+        });
+      }
       upserted++;
     }
     return res.json({ success: true, count: upserted });

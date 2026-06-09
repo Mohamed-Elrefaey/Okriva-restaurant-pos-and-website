@@ -7,6 +7,7 @@ import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:restaurant_system/providers/pos_provider.dart';
 import 'package:restaurant_system/providers/branch_provider.dart';
+import 'package:quickserve_shared/providers/drivers_provider.dart';
 import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/local_data_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
@@ -937,7 +938,7 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
   @override
   void initState() {
     super.initState();
-    _loadDrivers();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadDrivers());
   }
 
   @override
@@ -948,14 +949,52 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
   }
 
   Future<void> _loadDrivers() async {
-    // Load from local SQLite cache (offline-first — no server call).
+    // Capture restaurant ID synchronously before any async gaps
+    final restaurantId = context.read<BranchProvider>().restaurantId ?? '';
+
+    // Try server API first (drivers added via admin panel are there).
+    try {
+      final provider = context.read<DriversProvider>();
+      await provider.loadDrivers();
+      final active = provider.drivers.where((d) => d.isActive).toList();
+      if (mounted && active.isNotEmpty) {
+        setState(() {
+          _drivers = active;
+          _loading = false;
+        });
+        return;
+      }
+    } catch (_) {
+      // Server unavailable — fall through to local cache.
+    }
+    // Fall back to local SQLite cache (offline).
+    // Use restaurant ID (not branch ID) since syncDrivers stores with restaurant_id.
     List<Driver> drivers = [];
-    if (widget.branchId.isNotEmpty) {
-      final rows = await OfflineDatabaseService.getDrivers(widget.branchId);
+    String rid = restaurantId;
+    try {
+      if (rid.isEmpty) {
+        rid = (await OfflineDatabaseService.getPreference('last_restaurant_slug')) ?? '';
+        if (rid.isNotEmpty) {
+          final r = await OfflineDatabaseService.getRestaurant(rid);
+          rid = r?['id'] as String? ?? '';
+        }
+      }
+      if (rid.isEmpty) {
+        final db = await OfflineDatabaseService.database;
+        final rows = await db.query('restaurant', limit: 1);
+        rid = rows.isNotEmpty ? (rows.first['id'] as String? ?? '') : '';
+      }
+    } catch (_) {
+      rid = '';
+    }
+    debugPrint('DriverSelectionDialog: resolved restaurantId=$rid, branchId=${widget.branchId}');
+    if (rid.isNotEmpty) {
+      final rows = await OfflineDatabaseService.getDrivers(rid);
       drivers = rows.map((row) => Driver.fromJson({
         'id': row['id'],
-        'restaurantId': row['restaurant_id'] ?? widget.branchId,
+        'restaurantId': row['restaurant_id'] ?? rid,
         'name': row['name'] ?? '',
+        'nameAr': row['name_ar'] ?? row['name'] ?? '',
         'phone': row['phone'] ?? '',
         'isActive': (row['is_active'] as int?) == 1,
         'totalDeliveries': row['total_deliveries'] ?? 0,
@@ -963,6 +1002,9 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
         'createdAt': DateTime.now().toIso8601String(),
         'updatedAt': DateTime.now().toIso8601String(),
       })).toList();
+      debugPrint('DriverSelectionDialog: found ${drivers.length} drivers in local cache');
+    } else {
+      debugPrint('DriverSelectionDialog: could not resolve restaurantId');
     }
     // In-memory dedup in case DB still has duplicates
     final seen = <String>{};
@@ -982,12 +1024,19 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
   Future<void> _saveNewDriver() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
+    final name = _nameCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
     try {
-      await LocalDataService.saveDriver({
-        'name': _nameCtrl.text.trim(),
-        'phone': _phoneCtrl.text.trim(),
-        'isActive': true,
-      }, restaurantId: widget.branchId);
+      // Save to server via DriversProvider.
+      await context.read<DriversProvider>().addDriver(name, phone);
+      // Also save locally for offline fallback.
+      try {
+        await LocalDataService.saveDriver({
+          'name': name,
+          'phone': phone,
+          'isActive': true,
+        }, restaurantId: widget.branchId);
+      } catch (_) {}
       _nameCtrl.clear();
       _phoneCtrl.clear();
       if (!mounted) return;

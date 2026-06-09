@@ -21,11 +21,18 @@ class ConnectionProvider extends ChangeNotifier {
 
   bool get isConnected => _isConnected;
 
+  /// Check current socket state and attempt reconnect if disconnected.
   void checkConnection() {
     final connected = SocketService.isConnected;
     if (_isConnected != connected) {
       _isConnected = connected;
       notifyListeners();
+    }
+    // If socket thinks it's disconnected but we have saved credentials,
+    // force a reconnection attempt.
+    if (!connected) {
+      debugPrint('🔌 ConnectionProvider: socket disconnected, attempting reconnect...');
+      SocketService.reconnect();
     }
   }
 

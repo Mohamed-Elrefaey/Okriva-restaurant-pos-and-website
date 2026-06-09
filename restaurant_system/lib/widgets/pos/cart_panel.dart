@@ -7,14 +7,13 @@ import 'package:quickserve_shared/providers/cart_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/widgets/cart/unified_cart.dart';
 import 'package:restaurant_system/providers/pos_provider.dart';
+import 'package:restaurant_system/providers/shift_provider.dart';
 import 'package:restaurant_system/providers/branch_provider.dart';
-import 'package:restaurant_system/services/branch_sync_service.dart';
 import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/shift_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/local_auth_service.dart';
-import 'package:restaurant_system/services/sync_service.dart';
 
 class CartPanel extends StatefulWidget {
   const CartPanel({super.key});
@@ -108,19 +107,19 @@ class _CartPanelState extends State<CartPanel> {
         }
         // If we have a local customer but no addresses, try to synthesize one
         // from the most recent delivery order's delivery_address field.
-        if (localCustomer != null && localCustomer!.addresses.isEmpty) {
+        if (localCustomer != null && localCustomer.addresses.isEmpty) {
           final deliveryAddr = orderRow['delivery_address'] as String? ?? '';
           if (deliveryAddr.isNotEmpty) {
             localCustomer = Customer(
-              id: localCustomer!.id,
-              phone: localCustomer!.phone,
-              name: localCustomer!.name,
-              totalOrders: localCustomer!.totalOrders,
-              totalSpent: localCustomer!.totalSpent,
+              id: localCustomer.id,
+              phone: localCustomer.phone,
+              name: localCustomer.name,
+              totalOrders: localCustomer.totalOrders,
+              totalSpent: localCustomer.totalSpent,
               addresses: [
                 CustomerAddress(
-                  id: 'synth_${localCustomer!.id}',
-                  customerId: localCustomer!.id,
+                  id: 'synth_${localCustomer.id}',
+                  customerId: localCustomer.id,
                   address: deliveryAddr,
                   isDefault: true,
                 ),
@@ -189,7 +188,7 @@ class _CartPanelState extends State<CartPanel> {
   }
 
   Future<void> _confirmOrder(Map<String, dynamic> payload) async {
-    if (!context.read<PosProvider>().hasActiveShift) {
+    if (!context.read<ShiftProvider>().isShiftActive) {
       _showNoShiftWarning();
       return;
     }
@@ -201,6 +200,7 @@ class _CartPanelState extends State<CartPanel> {
       final auth = context.read<AuthProvider>();
       final cart = context.read<CartProvider>();
       final printService = context.read<PrintService>();
+      final posProvider = context.read<PosProvider>();
       // Fall back to LocalAuthService when offline (AuthProvider.currentUser is null)
       final offlineUser   = LocalAuthService.currentUser;
       final userId        = auth.currentUser?.id         ?? offlineUser?.id         ?? '';
@@ -241,8 +241,6 @@ class _CartPanelState extends State<CartPanel> {
         resolvedCustomerName = customerName;
       }
 
-      final posProvider = context.read<PosProvider>();
-
       final orderType = (payload['type'] as String? ?? '').toUpperCase();
       final bool localIsPaid = orderType == 'PICKUP' || orderType == 'PICKUP_PAID';
       // ACCEPTED = active unpaid order visible in UnpaidOrdersScreen.
@@ -262,7 +260,7 @@ class _CartPanelState extends State<CartPanel> {
       // and skips the insert — preventing the duplicate-order bug.
       final localOrderId = const Uuid().v4();
 
-      final orderData = {
+      final orderData = <String, dynamic>{
         ...payload,
         'id': localOrderId,
         'offlineId': localOrderId,
@@ -271,8 +269,10 @@ class _CartPanelState extends State<CartPanel> {
         'simpleOrderNumber': localOrderNumber,
         if (restaurantId.isNotEmpty) 'restaurantId': restaurantId,
         if (restaurantId.isNotEmpty) 'branchId': restaurantId,
-        if (activeShiftId != null) 'shiftId': activeShiftId,
       };
+      if (activeShiftId != null) {
+        orderData['shiftId'] = activeShiftId;
+      }
 
       // Override customerName with the resolved saved name so the order
       // always stores the original name, not what the cashier typed.
@@ -290,6 +290,23 @@ class _CartPanelState extends State<CartPanel> {
 
       if (!mounted) return;
 
+      // ── حفظ عنوان التوصيل كعنوان عميل للاستخدام دون اتصال ─────
+      if (customerPhone.isNotEmpty && customerRestaurantId.isNotEmpty) {
+        final deliveryAddress = orderData['deliveryAddress'] as String? ?? '';
+        final areaId = orderData['areaId'] as String? ?? '';
+        if (deliveryAddress.isNotEmpty) {
+          _saveDeliveryAddressAsCustomerAddress(
+            customerPhone: customerPhone,
+            customerName: resolvedCustomerName,
+            deliveryAddress: deliveryAddress,
+            areaId: areaId,
+            restaurantId: customerRestaurantId,
+            api: api,
+            hasCustomer: hasCustomer,
+          );
+        }
+      }
+
       // ── إشعار فوري لصفحة الطلبات غير المدفوعة ────────────────
       // يجعل الطلب يظهر فوراً بدون انتظار 5 ثواني للـ poll timer
       if (!localIsPaid) posProvider.notifyLocalOrderCreated();
@@ -303,24 +320,10 @@ class _CartPanelState extends State<CartPanel> {
         cashierName: cashierName,
       ).catchError((e) { debugPrint('⚠️ خطأ طباعة المطبخ المحلي: $e'); });
 
-      // ── الخطوة 2b: إرسال الطلب للفرع الرئيسي عبر Socket.io ──
-      BranchSyncService.emitNewOrder({
-        ...orderData,
-        'id': localId,
-      });
-
       // مسح السلة فوراً
       cart.clearCart();
 
       // ── الخطوة 3: إرسال للسيرفر ──────────────────────────────
-      // For immediately-paid orders (PICKUP/PICKUP_PAID): _syncOrderToServer
-      // handles the push AND prints the customer receipt from the server response.
-      //
-      // For unpaid orders (DINE_IN/DELIVERY/PICKUP_UNPAID): skip _syncOrderToServer
-      // and use SyncService as the sole push path. Running both concurrently creates
-      // a race condition where the server may create two UUIDs (S1 via createOrder,
-      // S2 via syncPush); SyncService pull then inserts S2 as a new local row,
-      // causing the order to appear twice in UnpaidOrdersScreen.
       if (localIsPaid) {
         _syncOrderToServer(
           api: api,
@@ -333,21 +336,24 @@ class _CartPanelState extends State<CartPanel> {
           restaurantId: customerRestaurantId,
         );
       } else {
-        // Trigger an immediate sync cycle so the order reaches the server quickly.
-        SyncService.trySync().catchError((_) => false);
         // Save new customer record for offline lookup (best-effort).
         // Phone = unique key: only pass name for genuinely new customers.
         if (customerPhone.isNotEmpty && !hasCustomer && customerRestaurantId.isNotEmpty) {
           final savedName = await _getSavedCustomerName(customerPhone, customerRestaurantId);
           final nameToSend = savedName ?? (customerName.isNotEmpty ? customerName : null);
+          final deliveryAddress = orderData['deliveryAddress'] as String? ?? '';
+          final areaId = orderData['areaId'] as String? ?? '';
+          final addressPayload = deliveryAddress.isNotEmpty
+              ? <String, dynamic>{'address': deliveryAddress, if (areaId.isNotEmpty) 'areaId': areaId}
+              : null;
           if (nameToSend != null) {
-            api.findOrCreateCustomer(customerPhone, name: nameToSend)
+            api.findOrCreateCustomer(customerPhone, name: nameToSend, address: addressPayload)
                 .then((customer) {
               OfflineDatabaseService.saveCustomer(customer.toJson(), customerRestaurantId)
                   .catchError((_) {});
             }).catchError((_) {});
           } else {
-            api.findOrCreateCustomer(customerPhone)
+            api.findOrCreateCustomer(customerPhone, address: addressPayload)
                 .then((customer) {
               OfflineDatabaseService.saveCustomer(customer.toJson(), customerRestaurantId)
                   .catchError((_) {});
@@ -421,9 +427,67 @@ class _CartPanelState extends State<CartPanel> {
     await printService.printKitchenReceiptFromOrder(syntheticOrder);
   }
 
+  /// Saves the delivery address from an order as a customer address record
+  /// so it can be loaded from local DB on subsequent offline lookups,
+  /// AND syncs it to the server via find-or-create (dedup by address text).
+  Future<void> _saveDeliveryAddressAsCustomerAddress({
+    required String customerPhone,
+    required String customerName,
+    required String deliveryAddress,
+    required String areaId,
+    required String restaurantId,
+    RestaurantApiService? api,
+    bool hasCustomer = false,
+  }) async {
+    try {
+      var customerId = '';
+      final existing = await OfflineDatabaseService.getCustomer(restaurantId, customerPhone);
+      if (existing != null) {
+        customerId = existing['id'] as String? ?? '';
+      } else {
+        customerId = const Uuid().v4();
+        await OfflineDatabaseService.saveCustomer({
+          'id': customerId,
+          'phone': customerPhone,
+          'name': customerName,
+        }, restaurantId);
+      }
+      if (customerId.isEmpty) return;
+      final addrId = 'del_${customerId}_${DateTime.now().millisecondsSinceEpoch}';
+      await OfflineDatabaseService.saveCustomerAddress({
+        'id': addrId,
+        'customerId': customerId,
+        'customer_id': customerId,
+        'address': deliveryAddress,
+        'areaId': areaId,
+        'area_id': areaId,
+        'isDefault': true,
+        'is_default': 1,
+      });
+
+      // Sync address to server (best-effort) — dedup is handled on the server
+      if (api != null && !hasCustomer && customerPhone.isNotEmpty) {
+        final savedName = await _getSavedCustomerName(customerPhone, restaurantId);
+        final nameToSend = savedName ?? (customerName.isNotEmpty ? customerName : null);
+        final addressPayload = <String, dynamic>{
+          'address': deliveryAddress,
+          if (areaId.isNotEmpty) 'areaId': areaId,
+        };
+        api
+            .findOrCreateCustomer(customerPhone,
+                name: nameToSend, address: addressPayload)
+            .then((customer) {
+          OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
+              .catchError((_) {});
+        }).catchError((_) {});
+      }
+    } catch (e) {
+      debugPrint('⚠️ CartPanel: failed to save delivery address: $e');
+    }
+  }
+
   /// Looks up an existing customer by phone in the local DB and returns the
   /// saved name. Returns null if the phone is not registered yet.
-  /// Phone = unique key — name is set at first registration and never changes.
   Future<String?> _getSavedCustomerName(String phone, String restaurantId) async {
     if (phone.isEmpty || restaurantId.isEmpty) return null;
     try {
@@ -461,14 +525,19 @@ class _CartPanelState extends State<CartPanel> {
         if (customerPhone.isNotEmpty && !hasCustomer && restaurantId.isNotEmpty) {
           final savedName = await _getSavedCustomerName(customerPhone, restaurantId);
           final nameToSend = savedName ?? (customerName.isNotEmpty ? customerName : null);
+          final deliveryAddress = orderData['deliveryAddress'] as String? ?? '';
+          final areaId = orderData['areaId'] as String? ?? '';
+          final addressPayload = deliveryAddress.isNotEmpty
+              ? <String, dynamic>{'address': deliveryAddress, if (areaId.isNotEmpty) 'areaId': areaId}
+              : null;
           if (nameToSend != null) {
-            api.findOrCreateCustomer(customerPhone, name: nameToSend)
+            api.findOrCreateCustomer(customerPhone, name: nameToSend, address: addressPayload)
                 .then((customer) {
               OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
                   .catchError((_) {});
             }).catchError((_) {});
           } else {
-            api.findOrCreateCustomer(customerPhone)
+            api.findOrCreateCustomer(customerPhone, address: addressPayload)
                 .then((customer) {
               OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
                   .catchError((_) {});
@@ -494,10 +563,7 @@ class _CartPanelState extends State<CartPanel> {
         debugPrint('⚠️ السيرفر رفض الطلب — محفوظ محلياً');
       }
     } catch (_) {
-      // خطأ شبكة — الطلب محفوظ محلياً بالفعل
       debugPrint('⚠️ لا اتصال — الطلب محفوظ محلياً');
-      // تشغيل دورة مزامنة فورية عند عودة الاتصال
-      SyncService.trySync().catchError((_) => false);
     }
   }
 
@@ -520,7 +586,9 @@ class _CartPanelState extends State<CartPanel> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final restaurantId = auth.currentUser?.restaurantId ?? '';
-    final areas = context.watch<PosProvider>().areas;
+    final pos = context.watch<PosProvider>();
+    final shift = context.watch<ShiftProvider>();
+    final areas = pos.areas;
 
     return Container(
       decoration: BoxDecoration(
@@ -532,6 +600,7 @@ class _CartPanelState extends State<CartPanel> {
         restaurantId: restaurantId,
         areas: areas.isEmpty ? null : areas,
         isLoading: _isSubmitting,
+        isShiftActive: shift.isShiftActive,
         onConfirmOrder: _confirmOrder,
         onSearchCustomer: _searchCustomer,
         onGetAreaName: _getAreaName,

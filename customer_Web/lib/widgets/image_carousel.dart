@@ -1,0 +1,162 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:quickserve_shared/models/slide_model.dart';
+import '../services/customer_api_service.dart';
+
+class ImageCarousel extends StatefulWidget {
+  const ImageCarousel({super.key});
+
+  @override
+  State<ImageCarousel> createState() => _ImageCarouselState();
+}
+
+class _ImageCarouselState extends State<ImageCarousel>
+    with SingleTickerProviderStateMixin {
+  List<Slide> _slides = [];
+  late PageController _pageController;
+  Timer? _autoSlideTimer;
+  int _currentPage = 0;
+  late AnimationController _breatheController;
+  late Animation<double> _breatheAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+    _breatheController = AnimationController(
+      duration: const Duration(seconds: 6),
+      vsync: this,
+    )..repeat(reverse: true);
+    _breatheAnimation = Tween<double>(begin: 1.0, end: 1.06).animate(
+      CurvedAnimation(
+        parent: _breatheController,
+        curve: Curves.easeInOutSine,
+      ),
+    );
+    _loadSlides();
+    _startAutoSlide();
+  }
+
+  @override
+  void dispose() {
+    _autoSlideTimer?.cancel();
+    _pageController.dispose();
+    _breatheController.dispose();
+    super.dispose();
+  }
+
+  void _startAutoSlide() {
+    _autoSlideTimer = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (_slides.length < 2) return;
+      final next = (_currentPage + 1) % _slides.length;
+      _pageController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 1000),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  Future<void> _loadSlides() async {
+    try {
+      final api = context.read<CustomerApiService>();
+      final slides = await api.getSlides();
+      if (mounted) setState(() => _slides = slides);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_slides.isEmpty) return const SizedBox.shrink();
+
+    return SizedBox(
+      height: 280,
+      child: Column(
+        children: [
+          Expanded(
+            child: PageView.builder(
+              controller: _pageController,
+              onPageChanged: (i) => setState(() => _currentPage = i),
+              itemCount: _slides.length,
+              itemBuilder: (context, index) =>
+                  _buildSlide(_slides[index], index == _currentPage),
+            ),
+          ),
+          if (_slides.length > 1)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                  _slides.length,
+                  (i) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOutCubic,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: _currentPage == i ? 28 : 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: _currentPage == i
+                          ? const Color(0xFFd32f2f)
+                          : Colors.grey.withAlpha(80),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSlide(Slide slide, bool isActive) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(isActive ? 25 : 10),
+            blurRadius: isActive ? 12 : 6,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Stack(
+          children: [
+            AnimatedBuilder(
+              animation: _breatheAnimation,
+              builder: (context, child) => Transform.scale(
+                scale: isActive ? _breatheAnimation.value : 1.0,
+                child: child,
+              ),
+              child: Image.memory(
+                base64Decode(slide.imageUrl),
+                width: double.infinity,
+                height: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _buildPlaceholder(),
+                filterQuality: FilterQuality.high,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlaceholder() {
+    return Container(
+      color: Colors.grey[200],
+      child: Center(
+        child: Icon(Icons.broken_image, size: 48, color: Colors.grey[400]),
+      ),
+    );
+  }
+}

@@ -142,6 +142,7 @@ class Order {
   final String? paidByName;
   final String? handedToDriverById;
   final String? handedToDriverByName;
+  final String? shiftId;
   final DateTime? handedToDriverAt;
   final String? rejectionReason;
   final DateTime? rejectedAt;
@@ -195,6 +196,7 @@ class Order {
     this.acceptedAt,
     this.items = const [],
     this.driverDelivery,
+    this.shiftId,
     required this.createdAt,
     required this.updatedAt,
     this.completedAt,
@@ -218,7 +220,26 @@ class Order {
     return int.tryParse(value.toString()) ?? fallback;
   }
 
+  static double calculateTotal(List<OrderItem> itemList) {
+    return itemList.fold(0.0, (sum, item) => sum + item.totalPrice);
+  }
+
   factory Order.fromJson(Map<String, dynamic> json) {
+    final items = (json['items'] as List?)
+            ?.map((i) => OrderItem.fromJson(i as Map<String, dynamic>))
+            .toList() ??
+        [];
+    final storedSubtotal = (json['subtotal'] ?? 0).toDouble();
+    final storedTotal = (json['total'] ?? 0).toDouble();
+    final deliveryFee = (json['deliveryFee'] ?? json['delivery_fee'] ?? 0).toDouble();
+    final itemsTotal =
+        items.fold(0.0, (sum, item) => sum + item.totalPrice);
+    final fallbackSubtotal =
+        (storedSubtotal == 0 && itemsTotal > 0) ? itemsTotal : storedSubtotal;
+    final fallbackTotal = (storedTotal == 0 && itemsTotal > 0)
+        ? itemsTotal + deliveryFee
+        : storedTotal;
+
     return Order(
       id: json['id']?.toString() ?? '',
       branchId: (json['branchId'] ?? json['branch_id'] ?? json['restaurant_id'])?.toString(),
@@ -235,13 +256,13 @@ class Order {
       areaId: (json['areaId'] ?? json['area_id'])?.toString(),
       areaName: json['area'] is Map ? json['area']['name']?.toString() : null,
       deliveryAddress: (json['deliveryAddress'] ?? json['delivery_address'])?.toString(),
-      deliveryFee: (json['deliveryFee'] ?? json['delivery_fee'] ?? 0).toDouble(),
+      deliveryFee: deliveryFee,
       tax: (json['tax'] ?? 0).toDouble(),
       paymentMethod: json['paymentMethod']?.toString(),
       isPaid: _bool(json['isPaid'] ?? json['is_paid']),
       paidAt: _dt(json['paidAt'] ?? json['paid_at']),
-      subtotal: (json['subtotal'] ?? 0).toDouble(),
-      total: (json['total'] ?? 0).toDouble(),
+      subtotal: fallbackSubtotal,
+      total: fallbackTotal,
       discount: (json['discount'] ?? 0).toDouble(),
       notes: json['notes']?.toString(),
       tableNumber: (json['tableNumber'] ?? json['table_number'])?.toString(),
@@ -260,13 +281,11 @@ class Order {
       rejectionReason: (json['rejectionReason'] ?? json['rejection_reason'])?.toString(),
       rejectedAt: _dt(json['rejectedAt'] ?? json['rejected_at']),
       acceptedAt: _dt(json['acceptedAt']),
-      items: (json['items'] as List?)
-              ?.map((i) => OrderItem.fromJson(i as Map<String, dynamic>))
-              .toList() ??
-          [],
+      items: items,
       driverDelivery: json['driverDelivery'] is Map
           ? Map<String, dynamic>.from(json['driverDelivery'] as Map)
           : null,
+      shiftId: (json['shiftId'] ?? json['shift_id'])?.toString(),
       createdAt: _dt(json['createdAt'] ?? json['created_at']) ?? DateTime.now(),
       updatedAt: _dt(json['updatedAt'] ?? json['updated_at']) ?? DateTime.now(),
       completedAt: _dt(json['completedAt'] ?? json['completed_at']),
@@ -316,6 +335,7 @@ class Order {
         'acceptedAt': acceptedAt?.toIso8601String(),
         'items': items.map((i) => i.toJson()).toList(),
         'driverDelivery': driverDelivery,
+        'shiftId': shiftId,
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         'completedAt': completedAt?.toIso8601String(),

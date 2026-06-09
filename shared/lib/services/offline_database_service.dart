@@ -23,7 +23,7 @@ class OfflineDatabaseService {
     final path = join(documentsPath.path, 'quickserve_offline.db');
     return await openDatabase(
       path,
-      version: 12,
+      version: 14,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -118,6 +118,7 @@ class OfflineDatabaseService {
         min_order REAL,
         estimated_time INTEGER,
         is_active INTEGER,
+        is_deleted INTEGER DEFAULT 0,
         FOREIGN KEY (restaurant_id) REFERENCES restaurant(id)
       )
     ''');
@@ -324,6 +325,18 @@ class OfflineDatabaseService {
       try { await db.execute('ALTER TABLE global_extra ADD COLUMN description TEXT'); } catch (_) {}
       debugPrint('DB migration v12: catalog timestamps + global_extra.description');
     }
+    if (oldVersion < 13) {
+      try {
+        await db.execute('ALTER TABLE area ADD COLUMN is_deleted INTEGER DEFAULT 0');
+        debugPrint('DB migration v13: added is_deleted to area');
+      } catch (_) {}
+    }
+    if (oldVersion < 14) {
+      try {
+        await db.execute('ALTER TABLE product ADD COLUMN price REAL DEFAULT 0');
+        debugPrint('DB migration v14: added price to product');
+      } catch (_) {}
+    }
   }
 
   // ============ SYNC METHODS ============
@@ -421,6 +434,7 @@ class OfflineDatabaseService {
           'description':  product['description'],
           'image_url':    product['imageUrl'] ?? product['image_url'],
           'type':         product['type'] ?? 'FIXED',
+          'price':        (product['price'] as num?)?.toDouble() ?? 0.0,
           'is_active':    _boolToInt(product['isActive'] ?? product['is_active'] ?? true),
           'is_available': _boolToInt(product['isAvailable'] ?? product['is_available'] ?? true),
           'updated_at':   now,
@@ -498,18 +512,39 @@ class OfflineDatabaseService {
   static Future<void> syncAreas(List<Map<String, dynamic>> areas, String restaurantId) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.delete('area', where: 'restaurant_id = ?', whereArgs: [restaurantId]);
       for (final area in areas) {
-        await txn.insert('area', {
-          'id': area['id'],
-          'restaurant_id': restaurantId,
-          'name': area['name'],
-          'name_ar': area['nameAr'],
-          'delivery_fee': area['deliveryFee'],
-          'min_order': area['minOrder'] ?? 0,
-          'estimated_time': area['estimatedTime'] ?? 30,
-          'is_active': area['isActive'] ? 1 : 0,
-        });
+        final id = area['id'] as String? ?? '';
+        if (id.isEmpty) continue;
+        // Check if area exists locally and is soft-deleted — skip restore.
+        final existing = await txn.query('area',
+            columns: ['is_deleted'],
+            where: 'id = ? AND restaurant_id = ?',
+            whereArgs: [id, restaurantId]);
+        if (existing.isNotEmpty) {
+          final isDeleted = (existing.first['is_deleted'] as int?) ?? 0;
+          if (isDeleted == 1) continue; // keep deleted
+          // Update existing non-deleted area with server data.
+          await txn.update('area', {
+            'name': area['name'],
+            'name_ar': area['nameAr'],
+            'delivery_fee': area['deliveryFee'],
+            'min_order': area['minOrder'] ?? 0,
+            'estimated_time': area['estimatedTime'] ?? 30,
+            'is_active': area['isActive'] ? 1 : 0,
+          }, where: 'id = ?', whereArgs: [id]);
+        } else {
+          // Insert new area from server.
+          await txn.insert('area', {
+            'id': id,
+            'restaurant_id': restaurantId,
+            'name': area['name'],
+            'name_ar': area['nameAr'],
+            'delivery_fee': area['deliveryFee'],
+            'min_order': area['minOrder'] ?? 0,
+            'estimated_time': area['estimatedTime'] ?? 30,
+            'is_active': area['isActive'] ? 1 : 0,
+          });
+        }
       }
     });
   }
@@ -803,8 +838,57 @@ class OfflineDatabaseService {
   static Future<List<Map<String, dynamic>>> getDrivers(String restaurantId) async {
     final db = await database;
     return await db.query('driver',
-        where: 'restaurant_id = ? AND is_active = 1',
+        where: 'restaurant_id = ?',
         whereArgs: [restaurantId]);
+  }
+
+  /// All delivery orders assigned to [driverId] (recent first).
+  static Future<List<Map<String, dynamic>>> getDriverOrders(String driverId) async {
+    final db = await database;
+    return await db.rawQuery('''
+      SELECT id, order_number, simple_order_number, customer_name, total, is_paid,
+             status, created_at
+      FROM "order"
+      WHERE driver_id = ? AND deleted = 0
+        AND status NOT IN ('CANCELLED', 'REJECTED')
+      ORDER BY created_at DESC
+      LIMIT 100
+    ''', [driverId]);
+  }
+
+  /// Computes delivery count and collected amount for each driver from orders.
+  static Future<Map<String, Map<String, dynamic>>> getDriverStats(String restaurantId) async {
+    final db = await database;
+    final deliveryRows = await db.rawQuery('''
+      SELECT driver_id, COUNT(*) as count FROM "order"
+      WHERE driver_id IS NOT NULL AND deleted = 0
+        AND status NOT IN ('CANCELLED', 'REJECTED')
+      GROUP BY driver_id
+    ''');
+    final collectionRows = await db.rawQuery('''
+      SELECT driver_id, COALESCE(SUM(total), 0) as collected FROM "order"
+      WHERE driver_id IS NOT NULL AND is_paid = 1 AND deleted = 0
+      GROUP BY driver_id
+    ''');
+
+    final Map<String, Map<String, dynamic>> stats = {};
+    for (final row in deliveryRows) {
+      final id = row['driver_id'] as String;
+      stats[id] = {
+        'totalDeliveries': (row['count'] as int?) ?? 0,
+        'totalCollected': 0.0,
+      };
+    }
+    for (final row in collectionRows) {
+      final id = row['driver_id'] as String;
+      final collected = ((row['collected'] as num?) ?? 0).toDouble();
+      if (stats.containsKey(id)) {
+        stats[id]!['totalCollected'] = collected;
+      } else {
+        stats[id] = {'totalDeliveries': 0, 'totalCollected': collected};
+      }
+    }
+    return stats;
   }
 
   static Future<Map<String, dynamic>?> getUserByPin(String pin, String restaurantId) async {
@@ -1216,9 +1300,16 @@ class OfflineDatabaseService {
   /// Permanently deletes an area row from the local database.
   static Future<bool> deleteArea(String areaId) async {
     final db = await database;
-    final count = await db.delete('area',
+    final count = await db.update('area',
+        {'is_deleted': 1, 'is_active': 0},
         where: 'id = ?', whereArgs: [areaId]);
     return count > 0;
+  }
+
+  /// Permanently removes an area row (used during sync only).
+  static Future<void> hardDeleteArea(String areaId) async {
+    final db = await database;
+    await db.delete('area', where: 'id = ?', whereArgs: [areaId]);
   }
 
   /// Permanently deletes a global extra row from the local database.
@@ -1366,7 +1457,8 @@ class OfflineDatabaseService {
   static Future<List<Map<String, dynamic>>> getAllAreas(String restaurantId) async {
     final db = await database;
     return db.query('area',
-        where: 'restaurant_id = ?', whereArgs: [restaurantId],
+        where: 'restaurant_id = ? AND (is_deleted IS NULL OR is_deleted = 0)',
+        whereArgs: [restaurantId],
         orderBy: 'name_ar ASC');
   }
 

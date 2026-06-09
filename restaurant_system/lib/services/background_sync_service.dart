@@ -1,119 +1,122 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:quickserve_shared/services/offline_database_service.dart';
-import 'package:restaurant_system/services/restaurant_api_service.dart';
-import 'catalog/catalog_server_sync.dart';
+import 'local_database.dart';
+import 'restaurant_api_service.dart';
+import '../services/connectivity_service.dart';
 
-/// خدمة المزامنة الخلفية — تجلب الطلبات الويب وتحديثات الكتالوج كل 5 دقائق.
-/// إرسال التغييرات المحلية للسيرفر يتولاه [SyncService] (كل 10 ثوانٍ).
 class BackgroundSyncService {
-  static bool _isSyncing = false;
-  static Timer? _syncTimer;
-  static bool _isInitialized = false;
-  static StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
-  static RestaurantApiService? _api;
+  final RestaurantApiService _api;
+  Timer? _timer;
+  bool _running = false;
 
-  /// ضبط مثيل API المشترك الذي يحمل التوكن الصحيح.
-  static void configure(RestaurantApiService api) {
-    _api = api;
+  BackgroundSyncService(this._api);
+
+  void start({Duration interval = const Duration(seconds: 10)}) {
+    if (_running) return;
+    _running = true;
+    _timer = Timer.periodic(interval, (_) => processQueue());
+    debugPrint('[BackgroundSync] started (interval=${interval.inSeconds}s)');
   }
 
-  static void startPeriodicSync() {
-    if (_isInitialized) return;
-    _isInitialized = true;
-
-    _syncTimer = Timer.periodic(const Duration(minutes: 5), (_) async {
-      await trySync();
-    });
-
-    _connectivitySubscription = Connectivity().onConnectivityChanged.listen((results) async {
-      if (results.contains(ConnectivityResult.mobile) ||
-          results.contains(ConnectivityResult.wifi) ||
-          results.contains(ConnectivityResult.ethernet)) {
-        await trySync();
-      }
-    });
-
-    debugPrint('BackgroundSyncService: بدأت (كل 5 دقائق)');
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+    _running = false;
+    debugPrint('[BackgroundSync] stopped');
   }
 
-  static Future<bool> trySync() async {
-    if (_isSyncing) return false;
-
-    final results = await Connectivity().checkConnectivity();
-    final hasInternet = results.contains(ConnectivityResult.mobile) ||
-        results.contains(ConnectivityResult.wifi) ||
-        results.contains(ConnectivityResult.ethernet);
-
-    if (!hasInternet) return false;
-
-    _isSyncing = true;
+  Future<void> processQueue() async {
     try {
-      // Web orders: server → POS relay (allowed).
-      await _fetchNewWebOrders();
-      // Catalog: push local → server (for web customer).
-      // Never pull from server — local SQLite is the source of truth.
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
-      return true;
+      final online = await ConnectivityService.isOnline();
+      if (!online) return;
+      final pending = await LocalDatabase.getPendingSync();
+      if (pending.isEmpty) return;
+      debugPrint('[BackgroundSync] processing ${pending.length} pending item(s)');
+      for (final row in pending) {
+        await _processRow(row);
+      }
+      await LocalDatabase.clearSynced();
     } catch (e) {
-      debugPrint('BackgroundSyncService: خطأ $e');
-      return false;
-    } finally {
-      _isSyncing = false;
+      debugPrint('[BackgroundSync] processQueue error: $e');
     }
   }
 
-  static Future<void> _fetchNewWebOrders() async {
-    final api = _api;
-    if (api == null) return;
+  Future<void> _processRow(Map<String, dynamic> row) async {
+    final id = row['id'] as int;
+    final entity = row['entity'] as String;
+    final action = row['sync_action'] as String;
+    final data = jsonDecode(row['data'] as String) as Map<String, dynamic>;
 
     try {
-      final webOrders = await api.getPendingWebOrders();
-      for (final wo in webOrders) {
-        final existing = await OfflineDatabaseService.getOrderById(wo.id);
-        if (existing != null) continue;
-
-        final mappedItems = wo.items.map((item) => {
-          'id': '${wo.id}_${item.productId}',
-          'productId': item.productId,
-          'productName': item.productName,
-          'sizeId': item.sizeId,
-          'sizeName': item.sizeName,
-          'sizePrice': item.sizePrice,
-          'quantity': item.quantity,
-          'unitPrice': item.unitPrice,
-          'totalPrice': item.totalPrice,
-          'notes': null,
-          'extras': item.extras.map((e) => {
-            'extraId': e.extraId,
-            'extraName': e.extraName,
-            'quantity': e.quantity,
-            'unitPrice': e.unitPrice,
-            'totalPrice': e.totalPrice,
-          }).toList(),
-        }).toList();
-
-        final orderData = wo.toJson();
-        orderData['type'] = wo.orderType;
-        orderData['customerId'] = '';
-        orderData['isSynced'] = true;
-        orderData['source'] = 'WEB';
-        orderData['items'] = mappedItems;
-
-        await OfflineDatabaseService.saveOrder(orderData);
-        debugPrint('BackgroundSyncService: حفظ طلب ويب ${wo.orderNumber}');
+      bool ok = false;
+      switch ('$entity:$action') {
+        case 'orders:INSERT':
+          ok = await _syncOrderInsert(data);
+          break;
+        case 'orders:UPDATE':
+          ok = await _syncOrderUpdate(data);
+          break;
+        case 'orders:DELETE':
+          ok = await _syncOrderDelete(data);
+          break;
+        case 'shifts:INSERT':
+          ok = await _syncShiftInsert(data);
+          break;
+        case 'shifts:UPDATE':
+          ok = await _syncShiftUpdate(data);
+          break;
+        default:
+          debugPrint('[BackgroundSync] unhandled $entity:$action, marking synced');
+          ok = true;
+      }
+      if (ok) {
+        await LocalDatabase.markSynced(id);
+      } else {
+        await _incrementRetry(row);
       }
     } catch (e) {
-      debugPrint('BackgroundSyncService: خطأ جلب طلبات الويب $e');
+      debugPrint('[BackgroundSync] _processRow error: $e');
+      await _incrementRetry(row);
     }
   }
 
+  Future<bool> _syncOrderInsert(Map<String, dynamic> data) async {
+    final result = await _api.createOrder(data);
+    return result != null;
+  }
 
+  Future<bool> _syncOrderUpdate(Map<String, dynamic> data) async {
+    final orderId = data['id'] as String?;
+    if (orderId == null) return false;
+    final result = await _api.updateOrder(orderId, data);
+    return result != null;
+  }
 
-  static void stop() {
-    _syncTimer?.cancel();
-    _connectivitySubscription?.cancel();
-    _isInitialized = false;
+  Future<bool> _syncOrderDelete(Map<String, dynamic> data) async {
+    final orderId = data['id'] as String?;
+    if (orderId == null) return false;
+    return _api.deleteOrder(orderId);
+  }
+
+  Future<bool> _syncShiftInsert(Map<String, dynamic> data) async {
+    return _api.createShift(data);
+  }
+
+  Future<bool> _syncShiftUpdate(Map<String, dynamic> data) async {
+    final shiftId = data['id'] as String?;
+    if (shiftId == null) return false;
+    return _api.updateShift(shiftId, data);
+  }
+
+  Future<void> _incrementRetry(Map<String, dynamic> row) async {
+    final id = row['id'] as int;
+    final retryCount = (row['retry_count'] as int?) ?? 0;
+    if (retryCount >= 5) {
+      debugPrint('[BackgroundSync] max retries reached for queue id=$id, skipping');
+      await LocalDatabase.markSynced(id);
+    } else {
+      await LocalDatabase.updateRetry(id, retryCount + 1);
+    }
   }
 }

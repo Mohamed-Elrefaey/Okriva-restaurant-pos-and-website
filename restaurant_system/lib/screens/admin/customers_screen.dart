@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:quickserve_shared/models/customer_model.dart';
+import 'package:quickserve_shared/models/order_model.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
+import 'package:quickserve_shared/providers/customers_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/utils/formatters.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
-import 'package:restaurant_system/services/local_data_service.dart';
+import 'package:restaurant_system/services/local_database.dart';
+import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/socket_service.dart';
 
 class CustomersScreen extends StatefulWidget {
@@ -18,7 +22,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
   final _searchController = TextEditingController();
   List<Map<String, dynamic>> _all      = [];
   List<Map<String, dynamic>> _filtered = [];
-  bool    _isLoading   = false;
   bool    _showInactive = false;
   String  _sortBy      = 'last_order_at';
   bool    _sortAsc     = false;
@@ -68,21 +71,59 @@ class _CustomersScreenState extends State<CustomersScreen> {
     } catch (_) {}
   }
 
+  Map<String, dynamic> _customerToRow(Customer c) => {
+    'id': c.id,
+    'name': c.name ?? '',
+    'phone': c.phone,
+    'total_orders': c.totalOrders,
+    'total_spent': c.totalSpent,
+    'last_order_at': c.lastOrderAt?.toIso8601String(),
+    'is_active': c.isActive ? 1 : 0,
+  };
+
   Future<void> _load(String? branchId) async {
     if (branchId == null || branchId.isEmpty) return;
     _currentBranchId = branchId;
-    final storedBranchId = await OfflineDatabaseService.getPreference('device_branch_id');
-    final rows = await LocalDataService.getCustomers(search:
-        _searchController.text.trim().isNotEmpty
-            ? _searchController.text.trim()
-            : null);
     if (!mounted) return;
-    setState(() {
-      _all      = rows.where(_isValid).toList();
-      _applyFilter();
-      _isLoading = false;
-    });
-    debugPrint('CustomersScreen: branchId=$branchId | stored=${storedBranchId ?? '?'} → ${_all.length} customers');
+
+    final api = context.read<RestaurantApiService>();
+    final provider = context.read<CustomersProvider>();
+
+    // Push local customers to server first so Admin Panel sees them
+    try {
+      await api.syncCustomersToServer();
+    } catch (_) {}
+
+    try {
+      await provider.loadCustomers(branchId);
+      if (!mounted) return;
+      setState(() {
+        _all = provider.customers
+            .map(_customerToRow)
+            .where(_isValid)
+            .toList();
+        _applyFilter();
+      });
+
+      // Sync to local SQLite for offline resilience
+      _syncToLocalCache(branchId);
+    } catch (e) {
+      debugPrint('CustomersScreen: failed to load customers: $e');
+    }
+  }
+
+  Future<void> _syncToLocalCache(String branchId) async {
+    try {
+      final api = context.read<RestaurantApiService>();
+      final customers = await api.getBranchCustomers(branchId);
+      if (customers.isEmpty) return;
+      final restaurantId = await LocalDatabase.resolveRestaurantId();
+      if (restaurantId == null || restaurantId.isEmpty) return;
+      await OfflineDatabaseService.syncCustomers(
+        customers.map((c) => c.toJson()).toList(),
+        restaurantId,
+      );
+    } catch (_) {}
   }
 
   bool _isValid(Map<String, dynamic> r) {
@@ -150,14 +191,17 @@ class _CustomersScreenState extends State<CustomersScreen> {
         if (_currentBranchId != branchId) {
           WidgetsBinding.instance.addPostFrameCallback((_) => _load(branchId));
         }
-        return _buildContent(branchId);
+        return Consumer<CustomersProvider>(
+          builder: (context, provider, _) {
+            return _buildContent(branchId, provider);
+          },
+        );
       },
     );
   }
 
-  Widget _buildContent(String branchId) {
+  Widget _buildContent(String branchId, CustomersProvider provider) {
     return Column(children: [
-      // ── Toolbar ─────────────────────────────────────────────
       Container(
         padding: const EdgeInsets.all(12),
         decoration: const BoxDecoration(
@@ -240,9 +284,28 @@ class _CustomersScreenState extends State<CustomersScreen> {
       ),
       const Divider(height: 1),
 
-      // ── Body ────────────────────────────────────────────────
-      if (_isLoading)
+      if (provider.isLoading)
         const Expanded(child: Center(child: CircularProgressIndicator()))
+      else if (provider.error != null)
+        Expanded(
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
+                const SizedBox(height: 12),
+                Text(provider.error!, textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.red[700], fontSize: 14)),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('إعادة المحاولة'),
+                  onPressed: () => _load(branchId),
+                ),
+              ],
+            ),
+          ),
+        )
       else if (_filtered.isEmpty)
         Expanded(
           child: Center(
@@ -371,42 +434,304 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   void _showEditDialog(Map<String, dynamic> r) {
     final nameCtrl = TextEditingController(text: r['name'] as String? ?? '');
+    final phoneCtrl = TextEditingController(text: r['phone'] as String? ?? '');
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تعديل العميل'),
-        content: SizedBox(
-          width: 350,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('رقم الهاتف: ${Formatters.formatPhoneNumber(r['phone'] as String? ?? '')}',
-                style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'الاسم', border: OutlineInputBorder()),
-            ),
-          ]),
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+        child: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _dialogHeader(ctx, r),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _statsRow(r),
+                      const SizedBox(height: 16),
+                      _editFields(nameCtrl, phoneCtrl),
+                      const SizedBox(height: 20),
+                      _ordersSection(r['id'] as String),
+                    ],
+                  ),
+                ),
+              ),
+              _dialogActions(ctx, r, nameCtrl, phoneCtrl),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _dialogHeader(BuildContext ctx, Map<String, dynamic> r) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: Colors.black12)),
+      ),
+      child: Row(children: [
+        Expanded(
+          child: Text('تعديل العميل',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleMedium
+                  ?.copyWith(fontWeight: FontWeight.bold)),
+        ),
+        IconButton(
+          icon: const Icon(Icons.close, size: 20),
+          onPressed: () => Navigator.pop(ctx),
+        ),
+      ]),
+    );
+  }
+
+  Widget _statsRow(Map<String, dynamic> r) {
+    final orders = (r['total_orders'] as num?)?.toInt() ?? 0;
+    final spent = (r['total_spent'] as num?)?.toDouble() ?? 0.0;
+    return Row(children: [
+      _statChip('الطلبات', '$orders'),
+      const SizedBox(width: 8),
+      _statChip('المشتريات', Formatters.formatCurrency(spent)),
+    ]);
+  }
+
+  Widget _statChip(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.grey.withAlpha(15),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text('$label: ',
+            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+        Text(value,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+      ]),
+    );
+  }
+
+  Widget _editFields(
+      TextEditingController nameCtrl, TextEditingController phoneCtrl) {
+    return Column(children: [
+      TextField(
+        controller: nameCtrl,
+        decoration: const InputDecoration(
+            labelText: 'الاسم', border: OutlineInputBorder()),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        controller: phoneCtrl,
+        decoration: const InputDecoration(
+            labelText: 'رقم الهاتف', border: OutlineInputBorder()),
+        keyboardType: TextInputType.phone,
+      ),
+    ]);
+  }
+
+  Widget _ordersSection(String customerId) {
+    final branchId = _currentBranchId;
+    if (branchId == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('الطلبات السابقة',
+            style: Theme.of(context)
+                .textTheme
+                .titleSmall
+                ?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        FutureBuilder<List<Order>>(
+          future: context
+              .read<RestaurantApiService>()
+              .getBranchCustomerOrders(branchId, customerId),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(
+                  child: Padding(
+                padding: EdgeInsets.all(16),
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ));
+            }
+            if (snapshot.hasError) {
+              return Text('فشل تحميل الطلبات: ${snapshot.error}',
+                  style: TextStyle(color: Colors.red[400], fontSize: 12));
+            }
+            final orders = snapshot.data ?? [];
+            if (orders.isEmpty) {
+              return const Text('لا يوجد طلبات سابقة',
+                  style:
+                      TextStyle(color: AppTheme.textSecondary, fontSize: 12));
+            }
+            return Column(
+              children: orders.map((o) => _orderRow(o)).toList(),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _orderRow(Order o) {
+    String statusLabel;
+    Color statusColor;
+    switch (o.status) {
+      case 'COMPLETED':
+        statusLabel = 'مكتمل';
+        statusColor = Colors.green;
+        break;
+      case 'CANCELLED':
+        statusLabel = 'ملغي';
+        statusColor = Colors.red;
+        break;
+      case 'DELIVERED':
+        statusLabel = 'تم التوصيل';
+        statusColor = Colors.blue;
+        break;
+      default:
+        statusLabel = o.status;
+        statusColor = Colors.orange;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: Colors.black12)),
+      ),
+      child: Row(children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                  '#${o.simpleOrderNumber.isNotEmpty ? o.simpleOrderNumber : o.id.substring(0, 7)}',
+                  style:
+                      const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 2),
+              Text(Formatters.formatRelativeTime(o.createdAt),
+                  style: const TextStyle(
+                      fontSize: 11, color: AppTheme.textSecondary)),
+            ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: statusColor.withAlpha(20),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(statusLabel,
+              style: TextStyle(fontSize: 11, color: statusColor)),
+        ),
+        const SizedBox(width: 12),
+        Text(Formatters.formatCurrency(o.total),
+            style:
+                const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+      ]),
+    );
+  }
+
+  Widget _dialogActions(BuildContext ctx, Map<String, dynamic> r,
+      TextEditingController nameCtrl, TextEditingController phoneCtrl) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: Colors.black12)),
+      ),
+      child: Row(children: [
+        OutlinedButton.icon(
+          icon: const Icon(Icons.delete_outline, size: 18),
+          label: const Text('حذف'),
+          style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+          onPressed: () => _confirmDelete(ctx, r),
+        ),
+        const Spacer(),
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+        const SizedBox(width: 8),
+        ElevatedButton(
+          onPressed: () => _saveCustomer(ctx, r, nameCtrl, phoneCtrl),
+          child: const Text('حفظ'),
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _confirmDelete(
+      BuildContext dialogCtx, Map<String, dynamic> r) async {
+    final confirmed = await showDialog<bool>(
+      context: dialogCtx,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف العميل'),
+        content: Text('هل أنت متأكد من حذف العميل "${r['name'] ?? ''}"؟'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: () => Navigator.pop(ctx, false),
               child: const Text('إلغاء')),
           ElevatedButton(
-              onPressed: () async {
-                try {
-                  await LocalDataService.saveCustomer({
-                    'id':    r['id'],
-                    'name':  nameCtrl.text.trim(),
-                    'phone': r['phone'],
-                  });
-                } catch (_) {}
-                if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted) _load(_currentBranchId);
-              },
-              child: const Text('حفظ')),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حذف', style: TextStyle(color: Colors.white)),
+          ),
         ],
       ),
     );
+    if (confirmed != true) return;
+    if (!dialogCtx.mounted || !mounted) return;
+    final api = context.read<RestaurantApiService>();
+    final branchId = _currentBranchId;
+    final customerId = r['id'] as String;
+    try {
+      if (branchId != null) {
+        await api.deleteBranchCustomer(branchId, customerId);
+      }
+      await OfflineDatabaseService.deleteCustomer(customerId);
+      if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+      if (mounted) _load(branchId);
+    } catch (e) {
+      if (dialogCtx.mounted) {
+        ScaffoldMessenger.of(dialogCtx).showSnackBar(
+          SnackBar(content: Text('فشل حذف العميل: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _saveCustomer(BuildContext dialogCtx, Map<String, dynamic> r,
+      TextEditingController nameCtrl, TextEditingController phoneCtrl) async {
+    final api = context.read<RestaurantApiService>();
+    final branchId = _currentBranchId;
+    if (branchId == null) return;
+    try {
+      await api.updateBranchCustomer(branchId, r['id'] as String, {
+        'name': nameCtrl.text.trim(),
+        'phone': phoneCtrl.text.trim(),
+      });
+    } catch (e) {
+      if (dialogCtx.mounted) {
+        ScaffoldMessenger.of(dialogCtx).showSnackBar(
+          SnackBar(content: Text('فشل حفظ التغييرات: $e')),
+        );
+      }
+      return;
+    }
+    try {
+      final restaurantId = await LocalDatabase.resolveRestaurantId();
+      if (restaurantId != null && restaurantId.isNotEmpty) {
+        await OfflineDatabaseService.saveCustomer({
+          'id': r['id'],
+          'name': nameCtrl.text.trim(),
+          'phone': phoneCtrl.text.trim(),
+        }, restaurantId);
+      }
+    } catch (_) {}
+    if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+    if (mounted) _load(branchId);
   }
 }

@@ -5,15 +5,21 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:quickserve_shared/models/display_product.dart';
+import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/models/product_size_model.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
 import 'package:quickserve_shared/widgets/menu/extras_selection_sheet.dart';
 import 'package:quickserve_shared/widgets/menu/size_selection_dialog.dart';
 import 'package:quickserve_shared/widgets/menu/weight_selection_dialog.dart';
 import '../providers/restaurant_menu_provider.dart';
+import '../services/customer_api_service.dart';
 import '../utils/customer_theme.dart';
-import '../widgets/cart_badge_button.dart';
+import '../widgets/image_carousel.dart';
 import '../widgets/offer_carousel.dart';
+import '../widgets/horizontal_product_card.dart';
+import '../widgets/floating_image.dart';
+import '../widgets/decorative_blob.dart';
+import '../widgets/glassmorphic_image.dart';
 
 class RestaurantMenuScreen extends StatefulWidget {
   const RestaurantMenuScreen({super.key});
@@ -26,6 +32,8 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _categoryScrollController = ScrollController();
   String? _selectedCategoryId;
+  RestaurantInfo? _restaurantSettings;
+  bool _hasActiveOffers = false;
 
   @override
   void initState() {
@@ -35,6 +43,8 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
       final cart = context.read<CartProvider>();
       cart.setStorageKey('default');
       cart.loadSavedCart();
+      _loadRestaurantSettings();
+      _checkOffers();
     });
   }
 
@@ -43,6 +53,30 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     _searchController.dispose();
     _categoryScrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadRestaurantSettings() async {
+    try {
+      final api = context.read<CustomerApiService>();
+      final settings = await api.getRestaurantSettings();
+      if (mounted) {
+        setState(() => _restaurantSettings = settings);
+      }
+    } catch (_) {
+      // Server unavailable — name from provider.restaurant?.displayName suffices.
+    }
+  }
+
+  Future<void> _checkOffers() async {
+    try {
+      final api = context.read<CustomerApiService>();
+      final offers = await api.getCustomerOffers();
+      if (mounted) {
+        setState(() => _hasActiveOffers = offers.isNotEmpty);
+      }
+    } catch (_) {
+      // Silently degrade — ImageCarousel will load slides independently.
+    }
   }
 
   List<DisplayProduct> _filterProducts(List<DisplayProduct> products) {
@@ -93,8 +127,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
 
     if (product.isSizedProduct) {
       if (!context.mounted) return;
-      final selectedSize =
-          await SizeSelectionDialog.show(context, product);
+      final selectedSize = await SizeSelectionDialog.show(context, product);
       if (selectedSize == null || !context.mounted) return;
       cart.addItemDirect(
         productId: product.id,
@@ -106,8 +139,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
 
     if (product.hasExtras) {
       if (!context.mounted) return;
-      final selectedExtras =
-          await ExtrasSelectionSheet.show(context, product);
+      final selectedExtras = await ExtrasSelectionSheet.show(context, product);
       if (selectedExtras == null || !context.mounted) return;
       final basePrice = product.branchPrices.first.price;
       final extrasTotal =
@@ -157,10 +189,83 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     return Scaffold(
       backgroundColor: CustomerColors.bg,
       endDrawer: _buildCartDrawer(context),
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildAppBar(context),
+      body: Stack(
+        children: [
+          // Background decorative blobs
+          const DecorativeBlob(
+            size: 300,
+            color: CustomerColors.primary,
+            position: Offset(-120, -80),
+            opacity: 0.08,
+          ),
+          DecorativeBlob(
+            size: 250,
+            color: CustomerColors.tertiary,
+            position: Offset(MediaQuery.of(context).size.width - 130, 250),
+            opacity: 0.06,
+          ),
+          const DecorativeBlob(
+            size: 200,
+            color: CustomerColors.primary,
+            position: Offset(40, 500),
+            opacity: 0.15,
+          ),
+          // Floating restaurant logo overlay
+          Consumer<RestaurantMenuProvider>(
+            builder: (_, p, __) {
+              final lUrl = p.restaurant?.logoUrl;
+              if (lUrl == null || lUrl.isEmpty) return const SizedBox.shrink();
+              final isNetwork = lUrl.startsWith('http://') || lUrl.startsWith('https://');
+              if (!isNetwork) return const SizedBox.shrink();
+              return Positioned(
+                top: 12,
+                right: 12,
+                child: FloatingImage(
+                  imageUrl: lUrl,
+                  width: 85,
+                  height: 85,
+                  rotation: 5,
+                  borderRadius: 28,
+                  shadowBlur: 25,
+                  floatDistance: 10,
+                  shadowColor: CustomerColors.primary.withValues(alpha: 0.35),
+                ),
+              );
+            },
+          ),
+          // Main content
+          SafeArea(
+            child: Column(
+              children: [
+                Consumer<RestaurantMenuProvider>(
+                  builder: (_, p, __) {
+                    final name = _restaurantSettings?.displayName ??
+                        p.restaurant?.displayName ??
+                        'القائمة';
+                    return Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildLogo(p.restaurant?.logoUrl),
+                          const SizedBox(width: 12),
+                          Text(
+                            name,
+                            style: GoogleFonts.getFont(
+                              CustomerFonts.displayFont,
+                              fontSize: CustomerFonts.titleLg,
+                              fontWeight: FontWeight.w700,
+                              color: CustomerColors.onSurface,
+                            ),
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
             Expanded(
               child: Consumer<RestaurantMenuProvider>(
                 builder: (context, provider, _) {
@@ -184,90 +289,53 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
             ),
             Consumer2<RestaurantMenuProvider, CartProvider>(
               builder: (_, provider, cart, __) {
-                if (cart.isEmpty || !provider.canOrder) return const SizedBox.shrink();
+                if (cart.isEmpty || !provider.canOrder) {
+                  return const SizedBox.shrink();
+                }
                 return _buildFloatingCartBar(context, cart);
               },
             ),
-
           ],
         ),
       ),
+      ],
+    ),
     );
   }
 
-  Widget _buildAppBar(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
-      decoration: BoxDecoration(
-        color: CustomerColors.surfaceContainerLow,
-        border: Border(
-          bottom: BorderSide(
-            color: CustomerColors.outlineVariant.withAlpha(30),
-            width: 0.5,
+  Widget _buildLogo(String? logoUrl) {
+    if (logoUrl == null || logoUrl.isEmpty) {
+      return Icon(
+        Icons.restaurant_rounded,
+        size: 48,
+        color: CustomerColors.primary.withAlpha(120),
+      );
+    }
+    if (logoUrl.startsWith('http://') || logoUrl.startsWith('https://')) {
+      return GlassmorphicImage(
+        imageUrl: logoUrl,
+        size: 80,
+      );
+    }
+    if (logoUrl.contains(',')) {
+      try {
+        final bytes = base64Decode(logoUrl.split(',').last);
+        return Image.memory(
+          bytes,
+          height: 80,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => Icon(
+            Icons.restaurant_rounded,
+            size: 48,
+            color: CustomerColors.primary.withAlpha(120),
           ),
-        ),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            icon: Icon(
-              Icons.arrow_back_rounded,
-              color: CustomerColors.onSurface,
-            ),
-            onPressed: () => context.go('/'),
-          ),
-          Expanded(
-            child: Consumer<RestaurantMenuProvider>(
-              builder: (_, p, __) {
-                final logoUrl = p.restaurant?.logoUrl;
-                if (logoUrl != null) {
-                  if (logoUrl.startsWith('http://') ||
-                      logoUrl.startsWith('https://')) {
-                    return Image.network(
-                      logoUrl,
-                      height: 28,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => Text(
-                        p.restaurant?.displayName ?? 'القائمة',
-                        style: GoogleFonts.getFont(
-                          CustomerFonts.displayFont,
-                          fontSize: CustomerFonts.titleMd,
-                          fontWeight: FontWeight.w700,
-                          color: CustomerColors.onSurface,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  }
-                  if (logoUrl.contains(',')) {
-                    try {
-                      final bytes = base64Decode(logoUrl.split(',').last);
-                      return Image.memory(
-                        bytes,
-                        height: 28,
-                        fit: BoxFit.contain,
-                      );
-                    } catch (_) {}
-                  }
-                }
-                return Text(
-                  p.restaurant?.displayName ?? 'القائمة',
-                  style: GoogleFonts.getFont(
-                    CustomerFonts.displayFont,
-                    fontSize: CustomerFonts.titleMd,
-                    fontWeight: FontWeight.w700,
-                    color: CustomerColors.onSurface,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                );
-              },
-            ),
-          ),
-          CartBadgeButton(
-            onTap: () => Scaffold.of(context).openEndDrawer(),
-          ),
-        ],
-      ),
+        );
+      } catch (_) {}
+    }
+    return Icon(
+      Icons.restaurant_rounded,
+      size: 48,
+      color: CustomerColors.primary.withAlpha(120),
     );
   }
 
@@ -304,8 +372,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
           suffixIcon: _searchController.text.isNotEmpty
               ? IconButton(
                   icon: Icon(Icons.close_rounded,
-                      color: CustomerColors.onSurfaceVariant
-                          .withAlpha(180),
+                      color: CustomerColors.onSurfaceVariant.withAlpha(180),
                       size: 18),
                   onPressed: () {
                     _searchController.clear();
@@ -316,8 +383,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
-          contentPadding:
-              const EdgeInsets.symmetric(vertical: 12),
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
           filled: false,
         ),
       ),
@@ -343,23 +409,24 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
               : _selectedCategoryId == categories[index - 1]['id'];
           final label = isAll
               ? 'الكل'
-              : (categories[index - 1]['nameAr'] ?? categories[index - 1]['name'] ?? '');
+              : (categories[index - 1]['nameAr'] ??
+                  categories[index - 1]['name'] ??
+                  '');
           return GestureDetector(
             onTap: () {
               setState(() {
-                _selectedCategoryId = isAll ? null : categories[index - 1]['id'];
+                _selectedCategoryId =
+                    isAll ? null : categories[index - 1]['id'];
               });
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
                 color: selected
                     ? CustomerColors.primary
                     : CustomerColors.surfaceContainerHigh,
-                borderRadius:
-                    BorderRadius.circular(CustomerSpacing.radiusXl),
+                borderRadius: BorderRadius.circular(CustomerSpacing.radiusXl),
                 border: Border.all(
                   color: selected
                       ? CustomerColors.primary
@@ -372,8 +439,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                   style: GoogleFonts.getFont(
                     CustomerFonts.bodyFont,
                     fontSize: CustomerFonts.bodySm,
-                    fontWeight:
-                        selected ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     color: selected
                         ? CustomerColors.onPrimary
                         : CustomerColors.onSurfaceVariant,
@@ -403,7 +469,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     return Column(
       children: [
         if (!canOrder) _buildOrdersPausedBanner(),
-        const OfferCarousel(),
+        _hasActiveOffers ? const OfferCarousel() : const ImageCarousel(),
         _buildSearchBar(),
         _buildCategoryPills(context, categories),
         Expanded(
@@ -418,7 +484,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                     ),
                   ),
                 )
-              : _buildProductGrid(filtered, canOrder: canOrder),
+              : _buildProductList(filtered, canOrder: canOrder),
         ),
       ],
     );
@@ -438,7 +504,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
       ),
       child: Row(
         children: [
-          Icon(Icons.pause_circle_outline_rounded,
+          const Icon(Icons.pause_circle_outline_rounded,
               size: 18, color: CustomerColors.tertiary),
           const SizedBox(width: 10),
           Expanded(
@@ -457,28 +523,17 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     );
   }
 
-  Widget _buildProductGrid(List<DisplayProduct> products,
+  Widget _buildProductList(List<DisplayProduct> products,
       {bool canOrder = true}) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final crossAxisCount = constraints.maxWidth > 700 ? 3 : 2;
-        return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            childAspectRatio: 0.68,
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-          ),
-          itemCount: products.length,
-          itemBuilder: (context, index) {
-            return _ProductCard(
-              product: products[index],
-              canOrder: canOrder,
-              onAdd: () => _onAddToCart(context, products[index]),
-              onTap: () => _onAddToCart(context, products[index]),
-            );
-          },
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
+      itemCount: products.length,
+      itemBuilder: (context, index) {
+        return HorizontalProductCard(
+          product: products[index],
+          canOrder: canOrder,
+          onAdd: () => _onAddToCart(context, products[index]),
+          onTap: () => _onAddToCart(context, products[index]),
         );
       },
     );
@@ -525,7 +580,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                       ),
                       const SizedBox(width: 8),
                       IconButton(
-                        icon: Icon(Icons.close_rounded,
+                        icon: const Icon(Icons.close_rounded,
                             color: CustomerColors.onSurfaceVariant),
                         onPressed: () => Navigator.pop(context),
                       ),
@@ -634,7 +689,9 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                                       ? Icons.shopping_cart_checkout_rounded
                                       : Icons.block_rounded),
                                   label: Text(
-                                    canCheckout ? 'إتمام الطلب' : 'الطلبات متوقفة',
+                                    canCheckout
+                                        ? 'إتمام الطلب'
+                                        : 'الطلبات متوقفة',
                                     style: GoogleFonts.getFont(
                                       CustomerFonts.bodyFont,
                                       fontSize: CustomerFonts.labelLg,
@@ -657,8 +714,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     );
   }
 
-  Widget _buildFloatingCartBar(
-      BuildContext context, CartProvider cart) {
+  Widget _buildFloatingCartBar(BuildContext context, CartProvider cart) {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
       decoration: BoxDecoration(
@@ -761,168 +817,6 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
   }
 }
 
-class _ProductCard extends StatelessWidget {
-  final DisplayProduct product;
-  final bool canOrder;
-  final VoidCallback onAdd;
-  final VoidCallback onTap;
-
-  const _ProductCard({
-    required this.product,
-    this.canOrder = true,
-    required this.onAdd,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final price = product.branchPrices.isNotEmpty
-        ? product.branchPrices.first.price
-        : 0.0;
-    final hasImage = product.imageUrl != null && product.imageUrl!.isNotEmpty;
-
-    return GestureDetector(
-      onTap: canOrder ? onTap : null,
-      child: Container(
-        decoration: BoxDecoration(
-          color: CustomerColors.surfaceContainer,
-          borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
-          border: Border.all(
-            color: CustomerColors.outline.withAlpha(30),
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              flex: 3,
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      CustomerColors.primary.withAlpha(15),
-                      CustomerColors.surfaceContainerLowest,
-                    ],
-                  ),
-                ),
-                child: Center(
-                  child: hasImage
-                      ? _buildProductImage()
-                      : Icon(
-                          Icons.restaurant_rounded,
-                          size: 40,
-                          color:
-                              CustomerColors.primary.withAlpha(60),
-                        ),
-                ),
-              ),
-            ),
-            Expanded(
-              flex: 2,
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      product.nameAr.isNotEmpty
-                          ? product.nameAr
-                          : product.name,
-                      style: GoogleFonts.getFont(
-                        CustomerFonts.bodyFont,
-                        fontSize: CustomerFonts.bodySm,
-                        fontWeight: FontWeight.w600,
-                        color: CustomerColors.onSurface,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const Spacer(),
-                    Row(
-                      mainAxisAlignment:
-                          MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '${price.toStringAsFixed(0)} ج.م',
-                          style: GoogleFonts.getFont(
-                            CustomerFonts.displayFont,
-                            fontSize: CustomerFonts.bodySm,
-                            fontWeight: FontWeight.w700,
-                            color: CustomerColors.tertiary,
-                          ),
-                        ),
-                        GestureDetector(
-                          onTap: canOrder ? onAdd : null,
-                          child: Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              color: canOrder
-                                  ? CustomerColors.primary
-                                  : CustomerColors.outlineVariant.withAlpha(80),
-                              borderRadius:
-                                  BorderRadius.circular(8),
-                            ),
-                            child: Icon(
-                              canOrder
-                                  ? Icons.add_rounded
-                                  : Icons.block_rounded,
-                              color: canOrder
-                                  ? Colors.white
-                                  : CustomerColors.onSurfaceVariant
-                                      .withAlpha(100),
-                              size: 18,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildProductImage() {
-    final url = product.imageUrl!;
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      return Padding(
-        padding: const EdgeInsets.all(8),
-        child: Image.network(
-          url,
-          fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => Icon(
-            Icons.restaurant_rounded,
-            size: 40,
-            color: CustomerColors.primary.withAlpha(60),
-          ),
-        ),
-      );
-    }
-    if (url.contains(',')) {
-      try {
-        final bytes = base64Decode(url.split(',').last);
-        return Padding(
-          padding: const EdgeInsets.all(8),
-          child: Image.memory(bytes, fit: BoxFit.contain),
-        );
-      } catch (_) {}
-    }
-    return Icon(
-      Icons.restaurant_rounded,
-      size: 40,
-      color: CustomerColors.primary.withAlpha(60),
-    );
-  }
-}
-
 class _CartDrawerItem extends StatelessWidget {
   final int index;
   final dynamic item;
@@ -1005,7 +899,7 @@ class _CartDrawerItem extends StatelessWidget {
                           color: CustomerColors.outline.withAlpha(60),
                         ),
                       ),
-                      child: Icon(Icons.remove_rounded,
+                      child: const Icon(Icons.remove_rounded,
                           size: 14, color: CustomerColors.onSurfaceVariant),
                     ),
                   ),
@@ -1030,7 +924,7 @@ class _CartDrawerItem extends StatelessWidget {
                         color: CustomerColors.primary.withAlpha(30),
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: Icon(Icons.add_rounded,
+                      child: const Icon(Icons.add_rounded,
                           size: 14, color: CustomerColors.primary),
                     ),
                   ),

@@ -91,22 +91,26 @@ class CheckoutProvider extends ChangeNotifier {
 
   Future<void> loadAcceptingBranches({bool forceRefresh = false}) async {
     if (_isLoadingBranches) return;
-    if (!forceRefresh && _acceptingBranches.isNotEmpty) {
-      debugPrint('CheckoutProvider: using cached branches (${_acceptingBranches.length})');
-      return;
-    }
+    if (!forceRefresh && _acceptingBranches.isNotEmpty) return;
     _isLoadingBranches = true;
     _error = null;
     notifyListeners();
     try {
       _acceptingBranches = await _api.getAcceptingBranches();
-      debugPrint('CheckoutProvider: loaded ${_acceptingBranches.length} branches');
     } catch (e) {
       _error = e.toString();
       debugPrint('CheckoutProvider: load branches error: $e');
     }
     _isLoadingBranches = false;
     notifyListeners();
+  }
+
+  Future<void> autoSelectDefaultBranch() async {
+    await loadAcceptingBranches();
+    if (_selectedBranch == null && _acceptingBranches.isNotEmpty) {
+      _selectedBranch = _acceptingBranches.first;
+      notifyListeners();
+    }
   }
 
   void selectArea(AreaInfo? area) {

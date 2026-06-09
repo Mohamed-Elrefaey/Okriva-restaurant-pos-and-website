@@ -54,8 +54,8 @@ class CustomerFonts {
   static const double labelMd = 12;
   static const double labelSm = 11;
 
-  static String get bodyFont => 'Plus Jakarta Sans';
-  static String get displayFont => 'Be Vietnam Pro';
+  static String get bodyFont => 'Cairo';
+  static String get displayFont => 'Cairo';
 }
 
 class CustomerSpacing {
@@ -96,7 +96,7 @@ TextStyle _plusJakartaSans(double size, FontWeight weight, Color color,
 
 class CustomerTheme {
   static ThemeData getDarkTheme() {
-    final colorScheme = ColorScheme.dark(
+    const colorScheme = ColorScheme.dark(
       primary: CustomerColors.primary,
       onPrimary: CustomerColors.onPrimary,
       primaryContainer: CustomerColors.primaryContainer,
@@ -199,11 +199,11 @@ class CustomerTheme {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
           borderSide:
-              BorderSide(color: CustomerColors.primary, width: 1.5),
+              const BorderSide(color: CustomerColors.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
-          borderSide: BorderSide(color: CustomerColors.error),
+          borderSide: const BorderSide(color: CustomerColors.error),
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -235,7 +235,7 @@ class CustomerTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: CustomerColors.primary,
-          side: BorderSide(color: CustomerColors.primary),
+          side: const BorderSide(color: CustomerColors.primary),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm)),

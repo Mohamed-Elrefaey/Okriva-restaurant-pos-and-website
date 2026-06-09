@@ -13,24 +13,46 @@ class UrlHelper {
   static const String _serverUrlEnv =
       String.fromEnvironment('SERVER_URL', defaultValue: '');
 
+  /// Backend port — kept in one place so the dev-mode redirect below can
+  /// recognise it and route off-port pages back to it.
+  static const int _backendPort = 5000;
+
   static String getBaseUrl() {
     // 1. Explicit override (dev: flutter run on a random port).
     if (_serverUrlEnv.isNotEmpty) return _stripTrailingSlash(_serverUrlEnv);
 
-    // 2. On the web the app is served by the backend itself, so use the origin
-    //    the page was loaded from (same-origin → no CORS, any host/port).
+    // 2. On the web the app is normally served by the backend on the same
+    //    origin. But when the developer runs `flutter run` (or `flutter run -d
+    //    chrome`), Flutter binds a random dev port (52709, 65133, …) and the
+    //    backend is still on :5000. Same-origin in that case would send API
+    //    calls to the Flutter dev server which has no /api routes — every call
+    //    fails and the menu shows "حدث خطأ في تحميل القائمة".
+    //    Resolve: keep the page's host but rewrite the port to the backend's
+    //    when they differ. CORS is open for all localhost/127.0.0.1 ports so
+    //    the cross-origin call still succeeds.
     if (kIsWeb) {
-      final origin = Uri.base.origin;
-      if (origin.isNotEmpty && origin.startsWith('http')) return origin;
+      final base = Uri.base;
+      if (base.scheme.startsWith('http')) {
+        final host = base.host.isEmpty ? 'localhost' : base.host;
+        final port = base.hasPort ? base.port : (base.scheme == 'https' ? 443 : 80);
+        // If the page is already on the backend port (production: backend
+        // serves the web build same-origin) just reuse the origin.
+        if (port == _backendPort) return base.origin;
+        // Otherwise route API calls to the backend on the same host.
+        // Use http (not https) — the dev backend is plain HTTP.
+        return 'http://$host:$_backendPort';
+      }
     }
 
     // 3. Desktop POS default.
-    return 'http://localhost:5000';
+    return 'http://localhost:$_backendPort';
   }
 
   static String getApiUrl() => '${getBaseUrl()}/api';
 
   static String getPosApiUrl() => '${getBaseUrl()}/api/pos';
+
+  static String getAdminApiUrl() => '${getBaseUrl()}/api/admin';
 
   static String _stripTrailingSlash(String url) =>
       url.endsWith('/') ? url.substring(0, url.length - 1) : url;

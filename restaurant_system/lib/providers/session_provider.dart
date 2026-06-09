@@ -20,7 +20,9 @@ class SessionProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       }
-    } catch (e) {}
+    } catch (e) {
+      // TODO: handle error
+    }
     return false;
   }
 
@@ -37,7 +39,9 @@ class SessionProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       }
-    } catch (e) {}
+    } catch (e) {
+      // TODO: handle error
+    }
     return false;
   }
 }

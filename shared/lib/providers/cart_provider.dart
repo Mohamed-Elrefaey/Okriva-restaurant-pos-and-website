@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -102,22 +103,27 @@ class CartProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Timer? _saveCartTimer;
+
   Future<void> _saveCart() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_storageKey, jsonEncode({
-      'items': _items.map((i) => i.toJson()).toList(),
-      'customer': _customer?.toJson(),
-      'notes': _notes,
-      'orderType': _orderType,
-      'customerPhone': _customerPhone,
-      'customerName': _customerName,
-      'areaId': _areaId,
-      'deliveryFee': _deliveryFee,
-      'isPaid': _isPaid,
-      'paymentMethod': _paymentMethod,
-      'tableNumber': _tableNumber,
-      'selectedAddress': _selectedAddress?.toJson(),
-    }));
+    _saveCartTimer?.cancel();
+    _saveCartTimer = Timer(const Duration(milliseconds: 300), () async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_storageKey, jsonEncode({
+        'items': _items.map((i) => i.toJson()).toList(),
+        'customer': _customer?.toJson(),
+        'notes': _notes,
+        'orderType': _orderType,
+        'customerPhone': _customerPhone,
+        'customerName': _customerName,
+        'areaId': _areaId,
+        'deliveryFee': _deliveryFee,
+        'isPaid': _isPaid,
+        'paymentMethod': _paymentMethod,
+        'tableNumber': _tableNumber,
+        'selectedAddress': _selectedAddress?.toJson(),
+      }));
+    });
   }
 
   void setOrderType(String type) {

@@ -170,12 +170,12 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
                   ),
                 ),
                 child: isConfirmed
-                    ? Icon(Icons.check_circle_rounded,
+                    ? const Icon(Icons.check_circle_rounded,
                         size: 44, color: CustomerColors.secondary)
                     : order.isRejected
-                        ? Icon(Icons.cancel_rounded,
+                        ? const Icon(Icons.cancel_rounded,
                             size: 44, color: CustomerColors.error)
-                        : Icon(Icons.hourglass_top_rounded,
+                        : const Icon(Icons.hourglass_top_rounded,
                             size: 44, color: CustomerColors.primary),
               ),
             ],
@@ -247,7 +247,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
 
   Widget _buildStatusTracker(WebOrder order) {
     final steps = [
-      _StepData('تم الاستلام', Icons.receipt_rounded, true),
+      const _StepData('تم الاستلام', Icons.receipt_rounded, true),
       _StepData(
         'قيد المراجعة',
         Icons.rate_review_outlined,
@@ -327,7 +327,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
         children: [
           Row(
             children: [
-              Icon(Icons.article_outlined,
+              const Icon(Icons.article_outlined,
                   size: 16, color: CustomerColors.primary),
               const SizedBox(width: 8),
               Text(
@@ -437,7 +437,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
         children: [
           Row(
             children: [
-              Icon(Icons.receipt_long_rounded,
+              const Icon(Icons.receipt_long_rounded,
                   size: 16, color: CustomerColors.primary),
               const SizedBox(width: 8),
               Text(
@@ -611,7 +611,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
           onPressed: () {
             // Contact support - could open phone or chat
           },
-          icon: Icon(Icons.headset_mic_outlined,
+          icon: const Icon(Icons.headset_mic_outlined,
               size: 18, color: CustomerColors.onSurfaceVariant),
           label: Text(
             'تواصل مع الدعم',
@@ -659,7 +659,7 @@ class _StepCircle extends StatelessWidget {
         ),
       ),
       child: data.isDone
-          ? Icon(Icons.check_rounded,
+          ? const Icon(Icons.check_rounded,
               size: 18, color: CustomerColors.secondary)
           : Icon(data.icon,
               size: 16,

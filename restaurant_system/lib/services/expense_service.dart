@@ -1,6 +1,6 @@
 import 'package:uuid/uuid.dart';
 import 'local_database.dart';
-import 'sync/sync_push_service.dart';
+
 
 class ExpenseCategory {
   static const rawMaterials = 'خامات';
@@ -36,8 +36,6 @@ class ExpenseService {
       category: category,
       shiftId:  shiftId,
     );
-    // Push the new expense to the server buffer (fire-and-forget).
-    SyncPushService.triggerAfterExpense();
   }
 
   static Future<List<Map<String, dynamic>>> getExpenses({

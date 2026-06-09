@@ -8,6 +8,7 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { resolveBranchId } from './_helpers';
+import { getPosStatusFromCache } from '../socket';
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -44,17 +45,22 @@ router.get('/restaurant', async (_req, res) => {
 router.get('/web-orders-status', async (req, res) => {
   try {
     const branchId = await resolveBranchId(req.query.branchId as string | undefined);
-    if (!branchId) return res.json({ acceptingWebOrders: false });
-    const b = await prisma.branch.findUnique({
+    if (!branchId) {
+      console.log(`Web orders status check: branchId=null, returning all false`);
+      return res.json({ acceptingWebOrders: false, isPosConnected: false, hasActiveCashier: false, hasActiveShift: false });
+    }
+    const branch = await prisma.branch.findUnique({
       where:  { id: branchId },
       select: { acceptingWebOrders: true },
     });
-    // isPosConnected: legacy field the customer-web Dart code ANDs with
-    // acceptingWebOrders to gate the checkout. The new backend has no POS-
-    // presence concept, so report true — the toggle is the only gate.
+    // Read POS status from in-memory cache (instant, no DB race).
+    const cached = getPosStatusFromCache(branchId);
+    console.log(`Web orders status: branchId=${branchId}, acceptingWebOrders=${branch?.acceptingWebOrders}, isPosConnected=${cached?.isPosConnected}, hasActiveCashier=${cached?.hasActiveCashier}, hasActiveShift=${cached?.hasActiveShift}`);
     res.json({
-      acceptingWebOrders: b?.acceptingWebOrders ?? false,
-      isPosConnected:     true,
+      acceptingWebOrders: branch?.acceptingWebOrders ?? false,
+      isPosConnected:     cached?.isPosConnected ?? false,
+      hasActiveCashier:   cached?.hasActiveCashier ?? false,
+      hasActiveShift:     cached?.hasActiveShift ?? false,
     });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
@@ -124,11 +130,11 @@ router.get('/unified-menu', async (_req, res) => {
 
     res.json({
       products:   Array.from(merged.values()),
-      categories: categories.map((c) => ({
+      categories: categories.map((c, i) => ({
         id:           c.id,
         name:         c.name,
         nameAr:       c.nameAr,
-        sortOrder:    0,
+        sortOrder:    i + 1,
         productCount: products.filter((p) => p.categoryId === c.id).length,
       })),
       branches: branches.map((b) => ({
@@ -223,7 +229,53 @@ router.get('/check-availability', async (req, res) => {
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/customer/offers — no Offer model in the new schema
-router.get('/offers', (_req, res) => res.json({ offers: [] }));
+// GET /api/customer/offers — active offers with their items
+router.get('/offers', async (_req, res) => {
+  try {
+    const now = new Date().toISOString();
+    const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(`
+      SELECT * FROM Offer
+      WHERE isActive = 1
+        AND (startDate IS NULL OR startDate <= ?)
+        AND (endDate IS NULL OR endDate >= ?)
+      ORDER BY displayOrder ASC, createdAt DESC
+    `, now, now);
+    const offers = await Promise.all((rows as any[]).map(async (o) => {
+      const items = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(`
+        SELECT * FROM OfferItem WHERE offerId = ?
+      `, o.id);
+      return {
+        id:               o.id,
+        name:             o.name,
+        nameAr:           o.nameAr,
+        imageUrl:         o.imageUrl,
+        normalPrice:      o.normalPrice,
+        offerPrice:       o.offerPrice,
+        discountPercent:  o.discountPercent ?? null,
+        discountAmount:   Math.round((o.normalPrice - o.offerPrice) * 100) / 100,
+        startDate:        o.startDate?.toISOString?.() ?? null,
+        endDate:          o.endDate?.toISOString?.() ?? null,
+        isActive:         o.isActive === 1 || o.isActive === true,
+        displayOrder:     o.displayOrder ?? 0,
+        branchId:         o.branchId,
+        items:            (items as any[]).map((i) => ({
+          id:           i.id,
+          offerId:      i.offerId,
+          productId:    i.productId,
+          productName:  i.productName,
+          sizeId:       i.sizeId,
+          sizeName:     i.sizeName,
+          quantity:     i.quantity ?? 1,
+          unitPrice:    i.unitPrice ?? null,
+          totalPrice:   i.totalPrice ?? null,
+        })),
+      };
+    }));
+    res.json({ offers });
+  } catch (e: any) {
+    console.error('GET /customer/offers error:', e);
+    res.json({ offers: [] });
+  }
+});
 
 export default router;

@@ -30,6 +30,7 @@ model Branch {
   restaurantId       String
   isActive           Boolean @default(true)
   acceptingWebOrders Boolean @default(false)
+  apiKey             String?
 
   restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
 
@@ -38,8 +39,27 @@ model Branch {
   areas        Area[]
   drivers      Driver[]
   globalExtras GlobalExtra[]
+  offers       Offer[]
+  customers    Customer[]
+  orders       Order[]
+
+  status BranchStatus?
+  users  User[]
+  shifts Shift[]
 
   @@index([restaurantId])
+}
+
+model BranchStatus {
+  branchId         String    @id
+  isPosConnected   Boolean   @default(false)
+  hasActiveCashier Boolean   @default(false)
+  hasActiveShift   Boolean   @default(false)
+  cashierName      String?
+  lastHeartbeat    DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 }
 
 model Category {
@@ -47,6 +67,7 @@ model Category {
   name     String
   nameAr   String
   branchId String
+  isActive Boolean @default(true)
 
   branch   Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
   products Product[]
@@ -78,8 +99,10 @@ model Area {
   branchId    String
   deliveryFee Float  @default(0)
 
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branch    Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  addresses CustomerAddress[]
 
+  @@unique([name, branchId])
   @@index([branchId])
 }
 
@@ -106,4 +129,184 @@ model GlobalExtra {
   branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
   @@index([branchId])
+}
+
+// ── Customers ────────────────────────────────────────────────────────────────
+
+model Customer {
+  id       String @id @default(cuid())
+  name     String
+  phone    String
+  branchId String
+
+  branch    Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  orders    Order[]
+  addresses CustomerAddress[]
+
+  @@unique([phone])
+  @@index([branchId])
+}
+
+model CustomerAddress {
+  id         String   @id @default(cuid())
+  customerId String
+  label      String?
+  address    String
+  areaId     String?
+  building   String?
+  floor      String?
+  apartment  String?
+  landmark   String?
+  isDefault  Boolean  @default(false)
+  lastUsedAt DateTime @default(now())
+
+  area     Area?    @relation(fields: [areaId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+// ── Shifts ────────────────────────────────────────────────────────────────────
+
+model Shift {
+  id          String    @id @default(cuid())
+  branchId    String
+  cashierId   String
+  cashierName String
+  shiftName   String?
+  startedAt   DateTime
+  endedAt     DateTime?
+  endReason   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  branch Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@index([branchId])
+}
+
+// ── Orders ───────────────────────────────────────────────────────────────────
+
+model Order {
+  id            String   @id @default(cuid())
+  branchId      String
+  type          String   @default("PICKUP")
+  status        String   @default("NEW")
+  total         Float
+  notes         String?
+  paymentMethod String?
+  shiftId       String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  branch     Branch      @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  customer   Customer?   @relation(fields: [customerId], references: [id])
+  customerId String?
+  shift      Shift?      @relation(fields: [shiftId], references: [id])
+  items      OrderItem[]
+
+  @@index([branchId])
+  @@index([shiftId])
+}
+
+model OrderItem {
+  id          String  @id @default(cuid())
+  orderId     String
+  productId   String
+  productName String?
+  quantity    Int     @default(1)
+  unitPrice   Float?
+  totalPrice  Float?
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+// ── Slides (carousel images) ─────────────────────────────────────────────────
+
+model Slide {
+  id           String   @id @default(cuid())
+  imageUrl     String // Base64-encoded image
+  displayOrder Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// ── Users (admin / cashier) ──────────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  pin       String // bcrypt hash
+  role      String   @default("CASHIER") // "DEVELOPER" | "ADMIN" | "CASHIER"
+  isSystem  Boolean  @default(false) // true for the initial developer account
+  branchId  String?
+  phone     String?
+  isActive  Boolean  @default(true)
+  serial    String? // optional: physical cashier serial number
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([branchId])
+}
+
+// ── Printers ─────────────────────────────────────────────────────────────────
+
+model Printer {
+  id         String   @id @default(cuid())
+  name       String
+  type       String // KITCHEN | INVOICE | BOTH
+  connection String // USB | TCP | PDF
+  address    String?
+  isDefault  Boolean  @default(false)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// ── Offers ───────────────────────────────────────────────────────────────────
+
+model Offer {
+  id              String    @id @default(cuid())
+  name            String
+  nameAr          String
+  imageUrl        String?
+  normalPrice     Float
+  offerPrice      Float
+  discountPercent Int?
+  startDate       DateTime?
+  endDate         DateTime?
+  isActive        Boolean   @default(true)
+  displayOrder    Int       @default(0)
+  branchId        String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  branch Branch      @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  items  OfferItem[]
+
+  @@index([branchId])
+  @@index([isActive])
+}
+
+model OfferItem {
+  id          String  @id @default(cuid())
+  offerId     String
+  productId   String
+  productName String?
+  sizeId      String?
+  sizeName    String?
+  quantity    Int     @default(1)
+  unitPrice   Float?
+  totalPrice  Float?
+
+  offer Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@index([offerId])
+  @@index([productId])
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/models.dart';
@@ -5,8 +7,6 @@ import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
-import 'package:restaurant_system/services/local_data_service.dart';
-import 'package:restaurant_system/services/catalog/catalog_server_sync.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 
 class AreasScreen extends StatefulWidget {
@@ -18,67 +18,80 @@ class AreasScreen extends StatefulWidget {
 class _AreasScreenState extends State<AreasScreen> {
   List<Area> _areas         = [];
   List<Area> _filteredAreas = [];
-  bool       _isLoading     = false;
+  bool       _isLoading     = true;
+  bool       _hasLoaded     = false;
+  String?    _error;
   final _searchController   = TextEditingController();
   String _searchFilter      = '';
-  String? _currentBranchId;
-
-  BranchProvider? _branchProvider;
-  String?         _lastBranchId;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initialLoad());
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final bp = Provider.of<BranchProvider>(context, listen: false);
-    if (_branchProvider != bp) {
-      _branchProvider?.removeListener(_onBranchChanged);
-      _branchProvider = bp;
-      _branchProvider!.addListener(_onBranchChanged);
-      _lastBranchId = bp.currentBranchId;
+  void _initialLoad() {
+    if (_hasLoaded) return;
+    final branchId = context.read<BranchProvider>().currentBranchId;
+    if (branchId != null && branchId.isNotEmpty) {
+      _hasLoaded = true;
+      _loadAreas(branchId);
+    } else {
+      context.read<BranchProvider>().addListener(_onBranchReady);
     }
   }
 
-  void _onBranchChanged() {
-    final id = _branchProvider?.currentBranchId;
-    if (id == null || id == _lastBranchId) return;
-    _lastBranchId = id;
-    if (mounted) _loadAreas(id);
+  void _onBranchReady() {
+    if (!mounted) return;
+    final branchId = context.read<BranchProvider>().currentBranchId;
+    if (branchId != null && branchId.isNotEmpty) {
+      context.read<BranchProvider>().removeListener(_onBranchReady);
+      if (!_hasLoaded) {
+        _hasLoaded = true;
+        _loadAreas(branchId);
+      }
+    }
   }
 
   @override
   void dispose() {
-    _branchProvider?.removeListener(_onBranchChanged);
+    try { context.read<BranchProvider>().removeListener(_onBranchReady); } catch (_) {}
     _searchController.dispose();
     super.dispose();
   }
 
   Future<void> _loadAreas(String? branchId) async {
-    if (branchId == null || branchId.isEmpty) return;
-    _currentBranchId = branchId;
-    // Verify branchId from SQLite preferences (most reliable source)
-    final storedBranchId = await OfflineDatabaseService.getPreference('device_branch_id');
-    // Use LocalDataService which queries restaurant_id IN (restaurantId, all branchIds)
-    final rows = await LocalDataService.getAreas();
     if (!mounted) return;
     setState(() {
-      _areas = rows.map((r) => Area(
-        id:           r['id']           as String? ?? '',
-        name:         r['name']         as String? ?? '',
-        nameAr:       r['name_ar']      as String? ?? r['name'] as String? ?? '',
-        deliveryFee:  (r['delivery_fee'] as num?)?.toDouble() ?? 0,
-        minOrder:     (r['min_order']    as num?)?.toDouble() ?? 0,
-        estimatedTime:(r['estimated_time'] as int?)            ?? 30,
-        isActive:     (r['is_active']    as int?)              == 1,
-      )).toList();
-      _applyFilter();
-      _isLoading = false;
+      _isLoading = true;
+      _error = null;
     });
-    debugPrint('AreasScreen: branchId=$branchId | stored=${storedBranchId ?? '?'} → ${_areas.length} areas');
+    try {
+      final areas = await context
+          .read<RestaurantApiService>()
+          .getAreas()
+          .timeout(const Duration(seconds: 5));
+      if (!mounted) return;
+      setState(() {
+        _areas = areas;
+        _applyFilter();
+        _isLoading = false;
+      });
+    } on TimeoutException catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = 'تعذر الاتصال بالخادم، يرجى المحاولة مرة أخرى';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = 'فشل تحميل المناطق: $e';
+        });
+      }
+    }
   }
 
   void _applyFilter() {
@@ -95,18 +108,31 @@ class _AreasScreenState extends State<AreasScreen> {
   @override
   Widget build(BuildContext context) {
     return BranchAwareScaffold(
-      bodyBuilder: (branchId) {
-        if (_currentBranchId != branchId) {
-          WidgetsBinding.instance.addPostFrameCallback(
-              (_) => _loadAreas(branchId));
-        }
-        return _buildContent(branchId);
-      },
+      bodyBuilder: (branchId) => _buildContent(branchId),
     );
   }
 
   Widget _buildContent(String branchId) {
     if (_isLoading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
+            const SizedBox(height: 12),
+            Text(_error!, textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.red[700], fontSize: 14)),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('إعادة المحاولة'),
+              onPressed: () => _loadAreas(branchId),
+            ),
+          ],
+        ),
+      );
+    }
     return Column(children: [
       // ── Toolbar ─────────────────────────────────────────────
       Container(
@@ -268,19 +294,17 @@ class _AreasScreenState extends State<AreasScreen> {
 
   void _toggleActive(Area area) async {
     try {
-      final data = {
+      final api = context.read<RestaurantApiService>();
+      final branchId = context.read<BranchProvider>().currentBranchId;
+      await api.updateArea(area.id, {
         'id':           area.id,
         'name':         area.name,
         'nameAr':       area.nameAr,
         'deliveryFee':  area.deliveryFee,
-        'minOrder':     area.minOrder,
-        'estimatedTime': area.estimatedTime,
         'isActive':     !area.isActive,
-      };
-      final api = context.read<RestaurantApiService>();
-      await api.updateArea(area.id, data);
-      await LocalDataService.saveArea(data);
-      await _loadAreas(_currentBranchId);
+      });
+      if (!mounted) return;
+      await _loadAreas(branchId);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -367,18 +391,16 @@ class _AreasScreenState extends State<AreasScreen> {
                   'isActive':      area?.isActive ?? true,
                 };
                 try {
-                  final savedId = await LocalDataService.saveArea(data);
-                  await _loadAreas(_currentBranchId);
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  // Fire-and-forget server sync
                   final api = context.read<RestaurantApiService>();
+                  final branchProvider = context.read<BranchProvider>();
                   if (area != null) {
-                    api.updateArea(area.id, data).catchError((_) {});
+                    await api.updateArea(area.id, data);
                   } else {
-                    api.createArea({...data, 'id': savedId}).catchError((_) {});
+                    await api.createArea(data);
                   }
-                  // Trigger background catalog sync
-                  CatalogServerSync.pushCatalogToServer().catchError((_) {});
+                  if (!mounted) return;
+                  await _loadAreas(branchProvider.currentBranchId);
+                  if (ctx.mounted) Navigator.pop(ctx);
                 } catch (e) {
                   if (ctx.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -393,8 +415,10 @@ class _AreasScreenState extends State<AreasScreen> {
     );
   }
 
-  void _confirmDelete(BuildContext context, String areaId) {
-    showDialog(
+  Future<void> _confirmDelete(BuildContext context, String areaId) async {
+    final api = context.read<RestaurantApiService>();
+    final branchProvider = context.read<BranchProvider>();
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('تأكيد الحذف'),
@@ -402,23 +426,28 @@ class _AreasScreenState extends State<AreasScreen> {
             'إذا كانت المنطقة مرتبطة بطلبات أو عناوين سيتم تعطيلها فقط. هل أنت متأكد؟'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: () => Navigator.pop(ctx, false),
               child: const Text('إلغاء')),
           ElevatedButton(
               style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.errorColor),
-              onPressed: () async {
-                try {
-                  final api = context.read<RestaurantApiService>();
-                  await api.deleteArea(areaId);
-                  await LocalDataService.deleteArea(areaId);
-                  await _loadAreas(_currentBranchId);
-                } catch (_) {}
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
+              onPressed: () => Navigator.pop(ctx, true),
               child: const Text('حذف')),
         ],
       ),
     );
+    if (confirmed != true) return;
+    try {
+      await api.deleteArea(areaId);
+      await OfflineDatabaseService.hardDeleteArea(areaId);
+      if (!mounted) return;
+      await _loadAreas(branchProvider.currentBranchId);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('فشل حذف المنطقة: $e'), backgroundColor: AppTheme.errorColor),
+        );
+      }
+    }
   }
 }

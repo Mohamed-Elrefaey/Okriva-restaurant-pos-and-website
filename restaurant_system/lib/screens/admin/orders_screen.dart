@@ -15,7 +15,6 @@ import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/shift_service.dart';
 import 'package:restaurant_system/services/shift_receipt_builder.dart';
-import 'package:restaurant_system/services/sync_service.dart';
 
 // ─── Model ────────────────────────────────────────────────────────────────────
 
@@ -177,23 +176,54 @@ class _OrdersScreenState extends State<OrdersScreen> {
       final bp = context.read<BranchProvider>();
       final branchId = bp.currentBranchId;
       debugPrint('[ORDERS_LOAD] branchId=$branchId allBranches=${bp.isAllSelected}');
-      if (branchId == null || branchId.isEmpty) {
-        if (_isMounted) setState(() { _shifts = []; _isLoading = false; });
+
+      // ── Aggregate "الكل" view: one synthetic group with every branch's orders ──
+      if (bp.isAllSelected && (branchId != null && branchId.isNotEmpty)) {
+        await _loadAllBranchesAggregate(branchId);
         return;
       }
 
-      // ── Aggregate "الكل" view: one synthetic group with every branch's orders ──
-      if (bp.isAllSelected) {
-        await _loadAllBranchesAggregate(branchId);
+      if (branchId == null || branchId.isEmpty) {
+        final localDb = await OfflineDatabaseService.database;
+        final orderRows = await localDb.query('"order"', orderBy: 'created_at ASC');
+        debugPrint('[ORDERS_LOAD] no branchId, loaded ${orderRows.length} order(s) directly');
+        final orders = <Order>[];
+        for (final raw in orderRows) {
+          try {
+            final map = Map<String, dynamic>.from(raw);
+            final itemsMap = await LocalDatabase.getItemsByOrderIds([map['id'] as String]);
+            map['items'] = itemsMap[map['id']] ?? [];
+            orders.add(Order.fromJson(map));
+          } catch (e) {
+            debugPrint('[ORDERS_LOAD] Order.fromJson error: $e');
+          }
+        }
+        final fallback = _ShiftWithOrders(
+          shiftId: '__fallback__',
+          cashierName: '',
+          shiftName: 'جميع الطلبات',
+          startedAt: DateTime.now(),
+          isActive: false,
+          orders: orders,
+        );
+        if (!_isMounted) return;
+        setState(() { _shifts = [fallback]; _expandedIds = {fallback.shiftId}; _isLoading = false; });
         return;
+      }
+
+      // ── Primary: local orders always. Supplementary: server orders. ──
+      List<Order> serverOrders = [];
+      try {
+        serverOrders = await context.read<RestaurantApiService>().getOrders();
+        debugPrint('[ORDERS_LOAD] loaded ${serverOrders.length} orders from server');
+      } catch (e) {
+        debugPrint('[ORDERS_LOAD] server fetch failed (non-fatal): $e');
       }
 
       final db = await OfflineDatabaseService.database;
 
       final shiftRows = await db.query(
         'cashier_shifts',
-        where: 'branch_id = ?',
-        whereArgs: [branchId],
         orderBy: 'started_at DESC',
       );
       debugPrint('[ORDERS_LOAD] found ${shiftRows.length} shift(s)');
@@ -207,12 +237,27 @@ class _OrdersScreenState extends State<OrdersScreen> {
         final shiftName = shiftRow['shift_name'] as String? ?? '(بدون اسم)';
         debugPrint('[ORDERS_LOAD] shift=$shiftId name=$shiftName startMs=$startMs endMs=$endMs');
 
-        final orderRows = await LocalDatabase.getOrdersInShiftRange(
-          branchId: branchId,
+        final shiftBranchId = shiftRow['branch_id'] as String? ?? branchId;
+
+        // Always load local orders as primary source
+        List<Map<String, dynamic>> orderRows = await LocalDatabase.getOrdersInShiftRange(
+          branchId: shiftBranchId,
           startedAtMs: startMs,
           endedAtMs: endMs,
           shiftId: shiftId,
         );
+
+        // Merge server orders that match this shift (dedup by id)
+        final localIds = orderRows.map((o) => o['id'] as String).toSet();
+        for (final so in serverOrders) {
+          final ms = so.createdAt.millisecondsSinceEpoch;
+          final matchesShift = so.shiftId == shiftId
+              || (ms >= startMs && (endMs == null || ms <= endMs));
+          if (matchesShift && !localIds.contains(so.id)) {
+            orderRows.add(Map<String, dynamic>.from(so.toJson())
+              ..['cashier_name'] = shiftRow['cashier_name']);
+          }
+        }
         debugPrint('[ORDERS_LOAD]   orderRows=${orderRows.length}');
 
         final orders = <Order>[];
@@ -246,7 +291,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
             final map = Map<String, dynamic>.from(rawOrder);
             final orderId = map['id'] as String;
 
-            map['items'] = itemsMap[orderId] ?? [];
+            // Only overwrite items from local DB when they exist.
+            // Server-only orders already have items inline in their JSON.
+            final localItems = itemsMap[orderId];
+            if (localItems != null && localItems.isNotEmpty) {
+              map['items'] = localItems;
+            }
             map['cashier_name'] = shiftRow['cashier_name'];
 
             final driverId = map['driver_id'] as String?;
@@ -288,7 +338,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
         final endForExpenses =
             endMs ?? DateTime.now().millisecondsSinceEpoch;
         final expenseRows = await LocalDatabase.getExpensesInShiftRange(
-          branchId:    branchId,
+          branchId:    shiftBranchId,
           startedAtMs: startMs,
           endedAtMs:   endForExpenses,
           shiftId:     shiftRow['id'] as String?,
@@ -311,38 +361,48 @@ class _OrdersScreenState extends State<OrdersScreen> {
         ));
       }
 
-      // Auto-delete shifts with zero orders
-      final emptyShiftIds = result
-          .where((s) => s.orders.isEmpty)
+      // Skip rendering ended shifts with zero orders (keep active shifts alive).
+      // Do NOT delete them — data loss prevention.
+      final emptyEndedShiftIds = result
+          .where((s) => s.orders.isEmpty && !s.isActive)
           .map((s) => s.shiftId)
-          .toList();
-      if (emptyShiftIds.isNotEmpty) {
-        debugPrint('[ORDERS_LOAD] auto-deleting ${emptyShiftIds.length} empty shift(s): $emptyShiftIds');
-        for (final sid in emptyShiftIds) {
-          await LocalDatabase.deleteShiftWithOrders(sid);
-        }
-        result.removeWhere((s) => emptyShiftIds.contains(s.shiftId));
-      }
+          .toSet();
+      result.removeWhere((s) => emptyEndedShiftIds.contains(s.shiftId));
 
-      // ── Load orphan orders (no shift_id or outside all shift ranges) ──
+      // ── Load orphan orders (not assigned to any shift) ──
       final assignedOrderIds = <String>{};
       for (final s in result) {
         for (final o in s.orders) {
           assignedOrderIds.add(o.id);
         }
       }
-      final orphanRows = await db.query(
+      final unassignedRows = <Map<String, dynamic>>[];
+
+      // Orphans from server orders
+      for (final so in serverOrders) {
+        if (!assignedOrderIds.contains(so.id)) {
+          unassignedRows.add(Map<String, dynamic>.from(so.toJson()));
+        }
+      }
+
+      // Orphans from local DB
+      final localOrphanRows = await db.query(
         '"order"',
-        where: 'restaurant_id = ? AND (deleted IS NULL OR deleted = 0)',
-        whereArgs: [branchId],
+        where: '(deleted IS NULL OR deleted = 0)',
         orderBy: 'created_at ASC',
       );
-      final unassignedRows = orphanRows
-          .where((o) => !assignedOrderIds.contains(o['id'] as String))
-          .toList();
+      for (final or in localOrphanRows) {
+        final oid = or['id'] as String;
+        if (!assignedOrderIds.contains(oid)) {
+          unassignedRows.add(Map<String, dynamic>.from(or));
+        }
+      }
 
       if (unassignedRows.isNotEmpty) {
         debugPrint('[ORDERS_LOAD] found ${unassignedRows.length} orphan order(s)');
+
+        final orphanOrders = <Order>[];
+
         final orphanIds = unassignedRows.map((o) => o['id'] as String).toList();
         final itemsMap = await LocalDatabase.getItemsByOrderIds(orphanIds);
 
@@ -361,11 +421,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
           }
         }
 
-        final orphanOrders = <Order>[];
         for (final rawOrder in unassignedRows) {
           final map = Map<String, dynamic>.from(rawOrder);
           final oid = map['id'] as String;
-          map['items'] = itemsMap[oid] ?? [];
+
+          // Only overwrite items from local DB when they exist
+          final localItems = itemsMap[oid];
+          if (localItems != null && localItems.isNotEmpty) {
+            map['items'] = localItems;
+          }
+
           final driverId = map['driver_id'] as String?;
           if (driverId != null && driverId.isNotEmpty) {
             map['driverDelivery'] = {
@@ -427,18 +492,41 @@ class _OrdersScreenState extends State<OrdersScreen> {
   /// reusing the existing shift-section rendering. Used for the "الكل" tab.
   Future<void> _loadAllBranchesAggregate(String ownBranchId) async {
     try {
-      final rows = await LocalDatabase.getAllBranchesOrdersNormalized(
-        ownBranchId: ownBranchId,
-      );
+      final mergedById = <String, Order>{};
+      final api = context.read<RestaurantApiService>();
 
-      final orders = <Order>[];
-      for (final map in rows) {
-        try {
-          orders.add(Order.fromJson(map));
-        } catch (e) {
-          debugPrint('[ORDERS_LOAD][ALL] Order.fromJson error: $e');
+      // Always load local orders as primary
+      try {
+        final localRows = await LocalDatabase.getAllBranchesOrdersNormalized(
+          ownBranchId: ownBranchId,
+        );
+        for (final map in localRows) {
+          try {
+            final o = Order.fromJson(map);
+            mergedById[o.id] = o;
+          } catch (e2) {
+            debugPrint('[ORDERS_LOAD][ALL] local Order.fromJson error: $e2');
+          }
         }
+      } catch (e) {
+        debugPrint('[ORDERS_LOAD][ALL] local load failed: $e');
       }
+
+      // Supplement with server orders (dedup by id)
+      try {
+        final serverOrders = await api.getOrders();
+        debugPrint('[ORDERS_LOAD][ALL] loaded ${serverOrders.length} orders from server');
+        for (final so in serverOrders) {
+          if (!mergedById.containsKey(so.id)) {
+            mergedById[so.id] = so;
+          }
+        }
+      } catch (e) {
+        debugPrint('[ORDERS_LOAD][ALL] server fetch failed (non-fatal): $e');
+      }
+
+      final orders = mergedById.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
       // Product totals across all branches.
       final productQtyMap = <String, int>{};
@@ -1059,13 +1147,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   Future<void> _executeDeleteShift(String shiftId, List<Order> orders) async {
     try {
+      final api = context.read<RestaurantApiService>();
       await ShiftService.deleteShiftWithOrders(shiftId);
 
       // Best-effort server delete — fire-and-forget, never blocks UI.
       // sync_queue already enqueues DELETE actions for each order.
-      final api = context.read<RestaurantApiService>();
       for (final order in orders) {
-        api.deleteOrder(order.id).catchError((_) {});
+        api.deleteOrder(order.id).catchError((_) => false);
       }
 
       if (mounted) {
@@ -1202,7 +1290,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
         api: api,
       );
       // Notify all screens (Dashboard, All Orders, Reports) to reload.
-      SyncService.notifyOrdersChanged();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('تم حذف $deleted طلباً يتيماً نهائياً'),
@@ -1630,8 +1717,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
     // After ANY order deletion, check ALL shifts for emptiness — only count
     // orders with an exact shift_id match (NOT time-range orphans).
     try {
-      final db = await OfflineDatabaseService.database;
       final branchId = context.read<BranchProvider>().currentBranchId;
+      final db = await OfflineDatabaseService.database;
       if (branchId != null && branchId.isNotEmpty) {
         final allShifts = await db.query('cashier_shifts',
             where: 'branch_id = ?',
@@ -1654,6 +1741,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       debugPrint('[DELETE_ORDER] error checking shifts after delete: $e');
     }
 
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
       content: Text('تم حذف الطلب'),
       backgroundColor: Colors.green,
@@ -2112,7 +2200,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       ),
                       const SizedBox(height: 16),
                       DropdownButtonFormField<String>(
-                        value: selectedType,
+                        initialValue: selectedType,
                         decoration: const InputDecoration(
                             labelText: 'نوع الطلب'),
                         items: [
@@ -2135,7 +2223,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
-                        value: selectedStatus,
+                        initialValue: selectedStatus,
                         decoration:
                             const InputDecoration(labelText: 'الحالة'),
                         items: [
@@ -2184,7 +2272,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         children: [
                           Expanded(
                             child: DropdownButtonFormField<bool>(
-                              value: selectedIsPaid,
+                              initialValue: selectedIsPaid,
                               decoration: const InputDecoration(
                                   labelText: 'حالة الدفع'),
                               items: const [
@@ -2201,7 +2289,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: DropdownButtonFormField<String?>(
-                              value: selectedPaymentMethod,
+                              initialValue: selectedPaymentMethod,
                               decoration: const InputDecoration(
                                   labelText: 'طريقة الدفع'),
                               items: const [
@@ -2588,7 +2676,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DropdownButtonFormField<Product>(
-                    value: selectedProduct,
+                    initialValue: selectedProduct,
                     decoration: const InputDecoration(labelText: 'المنتج'),
                     items: products
                         .map((p) => DropdownMenuItem(
@@ -2603,7 +2691,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   if (selectedProduct != null &&
                       selectedProduct!.sizes.length > 1)
                     DropdownButtonFormField<String>(
-                      value: selectedSizeId,
+                      initialValue: selectedSizeId,
                       decoration:
                           const InputDecoration(labelText: 'المقاس'),
                       items: selectedProduct!.sizes
@@ -3029,7 +3117,7 @@ class _ActionLogsDialogState extends State<_ActionLogsDialog> {
                   : ListView.separated(
                       shrinkWrap: true,
                       itemCount: logs.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (_, i) {
                         final log = logs[i];
                         return ListTile(

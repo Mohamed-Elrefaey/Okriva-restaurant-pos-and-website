@@ -11,6 +11,7 @@ class SettingsProvider extends ChangeNotifier {
   String? _nameAr;
   String? _nameEn;
   String? _phoneNumbers; // JSON array string
+  bool _webOrdersEnabled = true;
 
   double get taxPercentage => _taxPercentage;
   String get currencySymbol => _currencySymbol;
@@ -19,6 +20,7 @@ class SettingsProvider extends ChangeNotifier {
   String? get nameAr => _nameAr;
   String? get nameEn => _nameEn;
   String? get phoneNumbers => _phoneNumbers;
+  bool get webOrdersEnabled => _webOrdersEnabled;
 
   /// Decoded phone number list (empty if not set or invalid JSON).
   List<String> get phoneNumberList {
@@ -60,6 +62,14 @@ class SettingsProvider extends ChangeNotifier {
     _nameAr = prefs.getString('restaurant_name_ar');
     _nameEn = prefs.getString('restaurant_name_en');
     _phoneNumbers = prefs.getString('restaurant_phone_numbers');
+    _webOrdersEnabled = prefs.getBool('web_orders_enabled') ?? true;
+    notifyListeners();
+  }
+
+  Future<void> setWebOrdersEnabled(bool enabled) async {
+    _webOrdersEnabled = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('web_orders_enabled', enabled);
     notifyListeners();
   }
 

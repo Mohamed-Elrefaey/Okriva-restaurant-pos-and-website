@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/web_order_model.dart';
@@ -22,7 +21,6 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
   List<WebOrder> _webOrders = [];
   final Set<String> _newCustomerOrderIds = {};
   bool _isLoading = false; // no initial spinner — list shows empty then populates
-  Timer? _pollingTimer;
   bool _isMounted = false;
   void Function(Map<String, dynamic>)? _onNewOrderHandler;
   void Function(Map<String, dynamic>)? _onAcceptedHandler;
@@ -35,18 +33,15 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
     super.initState();
     _isMounted = true;
     _loadWebOrders();
-    _startPolling();
     _setupSocketListeners();
   }
 
   void _setupSocketListeners() {
     _onNewOrderHandler = (data) {
       if (!_isMounted) return;
-      debugPrint('📦 New order received, refreshing list');
-      _loadWebOrders();
+      _handleNewWebOrder(data);
     };
     SocketService.onNewOrder(_onNewOrderHandler!);
-    SocketService.onOrderStatus(_onNewOrderHandler!);
 
     _onAcceptedHandler = (data) {
       if (!_isMounted) return;
@@ -96,33 +91,51 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
     SocketService.onOrderExpired(_onExpiredHandler!);
   }
 
-  void _startPolling() {
-    _pollingTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
-      if (!_isMounted) {
-        timer.cancel();
-        return;
+  Future<void> _handleNewWebOrder(Map<String, dynamic> data) async {
+    try {
+      final order = WebOrder.fromJson(data);
+      if (!order.isPending) return;
+      if (!_isMounted) return;
+
+      // Detect whether this is a first-time customer
+      bool isNewCustomer = false;
+      if (order.customerPhone.isNotEmpty) {
+        try {
+          final restaurantId = context.read<AuthProvider>().currentUser?.restaurantId;
+          if (restaurantId != null) {
+            final existing = await OfflineDatabaseService.getCustomer(
+              restaurantId, order.customerPhone,
+            );
+            isNewCustomer = existing == null;
+          }
+        } catch (_) {}
       }
-      _loadWebOrders();
-    });
+
+      if (!_isMounted) return;
+      setState(() {
+        _webOrders.removeWhere((o) => o.id == order.id);
+        _webOrders.add(order);
+        if (isNewCustomer) _newCustomerOrderIds.add(order.id);
+      });
+    } catch (e) {
+      debugPrint('_handleNewWebOrder: $e');
+    }
   }
 
   Future<void> _loadWebOrders() async {
     if (!_isMounted) return;
     try {
       final api = context.read<RestaurantApiService>();
-      // Skip entirely when offline — no token means no valid session.
-      // _ensureToken only logs a warning, so we guard here to avoid
-      // SocketException spam every 3 seconds.
-      if (api.token == null) {
-        if (_isMounted) setState(() => _isLoading = false);
-        return;
-      }
+      final authProvider = context.read<AuthProvider>();
+      debugPrint('📡 _loadWebOrders: token=${api.token != null ? 'non-null' : 'NULL'}');
       final orders = await api.getPendingWebOrders();
       if (_isMounted) {
+        debugPrint('📡 _loadWebOrders: got ${orders.length} orders from API');
         final pending = orders.where((o) => o.isPending).toList();
+        debugPrint('📡 _loadWebOrders: ${pending.length} pending after filter');
         final newIds = <String>{};
         final restaurantId =
-            context.read<AuthProvider>().currentUser?.restaurantId;
+            authProvider.currentUser?.restaurantId;
         if (restaurantId != null) {
           for (final o in pending) {
             if (o.customerPhone.isNotEmpty) {
@@ -143,8 +156,10 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
             ..addAll(newIds);
           _isLoading = false;
         });
+        debugPrint('📡 _loadWebOrders: setState complete, _webOrders=${_webOrders.length}');
       }
     } catch (e) {
+      debugPrint('❌ _loadWebOrders error: $e');
       if (_isMounted) setState(() => _isLoading = false);
     }
   }
@@ -179,6 +194,9 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
     });
     try {
       final api = context.read<RestaurantApiService>();
+      final branchProvider = context.read<BranchProvider>();
+      final authProvider = context.read<AuthProvider>();
+      final printService = context.read<PrintService>();
       final result = await api.acceptWebOrder(order.id);
 
       if (result == null) {
@@ -194,9 +212,9 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       // payload (order.restaurantId) — they can differ for multi-branch setups
       // and would cause the order to be saved under the wrong restaurant_id,
       // making it invisible to every screen that queries by the current branchId.
-      final branchId = context.read<BranchProvider>().currentBranchId
-          ?? context.read<AuthProvider>().currentUser?.branchId
-          ?? context.read<AuthProvider>().currentUser?.restaurantId
+      final branchId = branchProvider.currentBranchId
+          ?? authProvider.currentUser?.branchId
+          ?? authProvider.currentUser?.restaurantId
           ?? 'default';
 
       String? webNumber;
@@ -235,7 +253,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           'isPaid': order.isPaid,
           'isSynced': true,
           'createdAt': order.createdAt.toIso8601String(),
-          if (activeShiftId != null) 'shiftId': activeShiftId,
+          'shiftId': ?activeShiftId,
           'items': order.items.map((i) => i.toJson()).toList(),
         });
       } catch (e, stack) {
@@ -245,14 +263,15 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
 
       // Print kitchen receipt with the assigned web number
       try {
-        final printService = context.read<PrintService>();
         await printService.printKitchenReceiptFromWebOrder(order, simpleOrderNumber: webNumber);
       } catch (e) {
         debugPrint('⚠️ Kitchen print error: $e');
-        if (_isMounted) _showMessage(
-          'تم القبول ولكن فشلت طباعة المطبخ:\n${e.toString().replaceFirst("Exception: ", "")}',
-          Colors.orange,
-        );
+        if (_isMounted) {
+          _showMessage(
+            'تم القبول ولكن فشلت طباعة المطبخ:\n${e.toString().replaceFirst("Exception: ", "")}',
+            Colors.orange,
+          );
+        }
       }
 
     } catch (e) {
@@ -269,6 +288,9 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
 
   Future<void> _rejectOrder(WebOrder order) async {
     if (!_isMounted) return;
+    final api = context.read<RestaurantApiService>();
+    final branchProvider = context.read<BranchProvider>();
+    final authProvider = context.read<AuthProvider>();
 
     final reason = await _showRejectReasonDialog();
     if (reason == null) return;
@@ -277,7 +299,6 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       _webOrders.removeWhere((o) => o.id == order.id);
     });
     try {
-      final api = context.read<RestaurantApiService>();
       final result = await api.rejectWebOrder(order.id, reason: reason);
       if (result == null) {
         if (_isMounted) {
@@ -290,19 +311,18 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       // Write to local DB so the order appears in All Orders with status=REJECTED.
       // Must not appear in Unpaid Orders (that query already excludes REJECTED).
       // branchId from session — same logic as _acceptOrder.
-      final branchId = context.read<BranchProvider>().currentBranchId
-          ?? context.read<AuthProvider>().currentUser?.branchId
-          ?? context.read<AuthProvider>().currentUser?.restaurantId
+      final branchId = branchProvider.currentBranchId
+          ?? authProvider.currentUser?.branchId
+          ?? authProvider.currentUser?.restaurantId
           ?? 'default';
       final localId = result.orderId ?? order.id;
 
       // Assign to the active cashier shift so rejected web orders appear in shift
       // reports and All Orders screen (same flow as _acceptOrder).
+      final currentUser = authProvider.currentUser;
       final activeShift = await ShiftService.getActiveShift(
           branchId.isNotEmpty ? branchId : 'default');
       final activeShiftId = activeShift?['id'] as String?;
-
-      final currentUser = context.read<AuthProvider>().currentUser;
       final nowMs = DateTime.now().millisecondsSinceEpoch;
 
       try {
@@ -325,7 +345,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           'isPaid': false,
           'isSynced': true,
           'createdAt': order.createdAt.toIso8601String(),
-          if (activeShiftId != null) 'shiftId': activeShiftId,
+          'shiftId': ?activeShiftId,
           'rejectedById': currentUser?.id,
           'rejectedByName': currentUser?.name,
           'rejectionReason': reason,
@@ -368,7 +388,6 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
   @override
   void dispose() {
     _isMounted = false;
-    _pollingTimer?.cancel();
     if (_onNewOrderHandler != null) {
       SocketService.removeCallback(_onNewOrderHandler!);
     }
@@ -468,7 +487,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           ),
           const SizedBox(height: 8),
           Text(
-            'سيتم التحديث تلقائياً كل 3 ثوانٍ',
+            'في انتظار الطلبات الجديدة...',
             style: TextStyle(fontSize: 12, color: Colors.grey[400]),
           ),
           const SizedBox(height: 16),
@@ -799,14 +818,19 @@ class _RejectReasonDialogState extends State<_RejectReasonDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ..._predefined.map((reason) => RadioListTile<String>(
-                value: reason,
-                groupValue: _selected,
-                title: Text(reason, textAlign: TextAlign.right),
-                onChanged: (v) => setState(() => _selected = v),
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-              )),
+          RadioGroup<String>(
+            groupValue: _selected,
+            onChanged: (v) => setState(() => _selected = v),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: _predefined.map((reason) => RadioListTile<String>(
+                    value: reason,
+                    title: Text(reason, textAlign: TextAlign.right),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                  )).toList(),
+            ),
+          ),
           if (_selected == 'سبب آخر') ...[
             const SizedBox(height: 8),
             TextField(

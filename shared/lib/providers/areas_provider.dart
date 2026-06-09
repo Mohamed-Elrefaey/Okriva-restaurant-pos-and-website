@@ -7,7 +7,6 @@ class AreasProvider extends ChangeNotifier {
   List<Area> _areas = [];
   bool _isLoading = false;
   String? _error;
-  String? _branchId;
 
   AreasProvider(this._api);
 
@@ -15,13 +14,12 @@ class AreasProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get error => _error;
 
-  Future<void> loadForBranch(String branchId) async {
-    _branchId = branchId;
+  Future<void> loadAreas() async {
     _isLoading = true;
     _error = null;
     notifyListeners();
     try {
-      _areas = await _api.getBranchAreas(branchId);
+      _areas = await _api.getAreas();
     } catch (e) {
       _error = e.toString();
     }
@@ -30,9 +28,8 @@ class AreasProvider extends ChangeNotifier {
   }
 
   Future<Area?> create(Map<String, dynamic> data) async {
-    if (_branchId == null) return null;
     try {
-      final area = await _api.createBranchArea(_branchId!, data);
+      final area = await _api.createArea(data);
       _areas.add(area);
       notifyListeners();
       return area;
@@ -44,9 +41,8 @@ class AreasProvider extends ChangeNotifier {
   }
 
   Future<Area?> update(String areaId, Map<String, dynamic> data) async {
-    if (_branchId == null) return null;
     try {
-      final area = await _api.updateBranchArea(_branchId!, areaId, data);
+      final area = await _api.updateArea(areaId, data);
       final idx = _areas.indexWhere((a) => a.id == areaId);
       if (idx != -1) _areas[idx] = area;
       notifyListeners();
@@ -59,9 +55,8 @@ class AreasProvider extends ChangeNotifier {
   }
 
   Future<bool> delete(String areaId) async {
-    if (_branchId == null) return false;
     try {
-      await _api.deleteBranchArea(_branchId!, areaId);
+      await _api.deleteArea(areaId);
       _areas.removeWhere((a) => a.id == areaId);
       notifyListeners();
       return true;
@@ -70,13 +65,5 @@ class AreasProvider extends ChangeNotifier {
       notifyListeners();
       return false;
     }
-  }
-
-  Future<Map<String, dynamic>> forceDelete(String areaId) async {
-    if (_branchId == null) throw Exception('No branch selected');
-    final result = await _api.forceDeleteBranchArea(_branchId!, areaId);
-    _areas.removeWhere((a) => a.id == areaId);
-    notifyListeners();
-    return result;
   }
 }

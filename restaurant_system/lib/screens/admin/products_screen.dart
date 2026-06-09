@@ -1,6 +1,5 @@
 import 'dart:io' show File, Directory, Platform;
 import 'package:excel/excel.dart' hide Border;
-import '../../services/excel_import_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
@@ -9,9 +8,7 @@ import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
-import '../../services/local_data_service.dart';
 import '../../services/restaurant_api_service.dart';
-import '../../services/catalog/catalog_server_sync.dart';
 import 'product_form_screen.dart';
 import 'widgets/category_products_section.dart';
 
@@ -48,7 +45,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       if (initialBranchId != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
-            context.read<ProductsProvider>().loadData(branchId: initialBranchId);
+            context.read<ProductsProvider>().loadData();
           }
         });
       }
@@ -59,7 +56,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     final id = _branchProvider?.currentBranchId;
     if (id == null || id == _lastBranchId) return;
     _lastBranchId = id;
-    if (mounted) context.read<ProductsProvider>().loadData(branchId: id);
+    if (mounted) context.read<ProductsProvider>().loadData();
   }
 
   @override
@@ -157,7 +154,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                       ),
                     )
                   : RefreshIndicator(
-                      onRefresh: () => provider.loadData(branchId: branchId),
+                      onRefresh: () => provider.loadData(),
                       child: ListView.builder(
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         itemCount: sortedCategories.length,
@@ -419,14 +416,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor),
             onPressed: () async {
-              Navigator.pop(ctx);
+                  Navigator.pop(ctx);
               try {
-                await LocalDataService.deleteProduct(product.id);
+                await context.read<RestaurantApiService>().deleteProduct(product.id);
                 if (!context.mounted) return;
-                await context.read<ProductsProvider>().loadData(branchId: branchId);
-                // Fire-and-forget server sync
-                context.read<RestaurantApiService>().deleteProduct(product.id).catchError((_) {});
-                CatalogServerSync.pushCatalogToServer().catchError((_) {});
+                await context.read<ProductsProvider>().loadData();
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -487,12 +481,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
             onPressed: () async {
               Navigator.pop(ctx);
               try {
-                await LocalDataService.deleteProduct(product.id);
+                await context.read<RestaurantApiService>().deleteProduct(product.id);
                 if (!context.mounted) return;
-                await context.read<ProductsProvider>().loadData(branchId: branchId);
-                // Fire-and-forget server sync
-                context.read<RestaurantApiService>().deleteProduct(product.id).catchError((_) {});
-                CatalogServerSync.pushCatalogToServer().catchError((_) {});
+                await context.read<ProductsProvider>().loadData();
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -514,23 +505,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
   Future<void> _reactivateProduct(
       BuildContext context, Product product, String branchId) async {
     try {
-      await LocalDataService.saveProduct({
-        'id': product.id,
-        'name': product.name,
-        'nameAr': product.nameAr,
-        'categoryId': product.categoryId,
-        'type': product.type == ProductType.weight ? 'WEIGHT' : 'FIXED',
-        'isActive': true,
-        'isAvailable': product.isAvailable,
-        'basePrice': product.displayPrice,
-      }, branchId: branchId);
-      if (!context.mounted) return;
-      await context.read<ProductsProvider>().loadData(branchId: branchId);
-      // Fire-and-forget server sync
-      context.read<RestaurantApiService>().updateProduct(product.id, {
+      await context.read<RestaurantApiService>().updateProduct(product.id, {
         'isActive': true, 'isAvailable': product.isAvailable,
-      }).catchError((_) {});
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
+      });
+      if (!context.mounted) return;
+      await context.read<ProductsProvider>().loadData();
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -545,6 +524,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   Future<void> _uploadExcelFile(String branchId, ProductsProvider provider) async {
     try {
+      final api = context.read<RestaurantApiService>();
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['xlsx', 'xls'],
@@ -670,17 +650,15 @@ class _ProductsScreenState extends State<ProductsScreen> {
             final basePrice = (sizes.first['price'] as double?) ?? 0.0;
             final desc      = rt(row, descCol);
 
-            await LocalDataService.saveProduct({
+            await api.createProduct({
               'nameAr':      nameAr.isNotEmpty ? nameAr : display,
               'name':        nameEn.isNotEmpty ? nameEn : display,
               'categoryId':  catId,
-              'type':        'FIXED',
               'isActive':    isActive,
               'isAvailable': true,
-              'basePrice':   basePrice,
+              'price':       basePrice,
               if (desc.isNotEmpty) 'description': desc,
-              'sizes':       sizes,
-            }, branchId: branchId);
+            });
             saved++;
           } catch (_) { skipped++; }
         }
@@ -689,9 +667,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
       }
 
       if (!mounted) return;
-      provider.loadData(branchId: branchId);
-      // Fire-and-forget server sync
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
+      await provider.loadData();
+      if (!mounted) return;
       await showDialog(
         context: context,
         builder: (ctx) => AlertDialog(

@@ -14,7 +14,8 @@ router.get('/', async (req, res) => {
       where: { branchId },
       orderBy: { name: 'asc' },
     });
-    return res.json(categories);
+    const withOrder = categories.map((c, i) => ({ ...c, orderIndex: i + 1 }));
+    return res.json(withOrder);
   } catch (err: any) {
     console.error('GET /categories:', err);
     return res.status(500).json({ error: err.message });

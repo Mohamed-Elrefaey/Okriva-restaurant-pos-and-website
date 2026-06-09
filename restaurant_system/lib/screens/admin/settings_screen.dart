@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:bcrypt/bcrypt.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,10 +8,9 @@ import 'package:quickserve_shared/providers/settings_provider.dart';
 import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
-import 'package:uuid/uuid.dart';
 import '../../services/local_database.dart';
 import '../../services/restaurant_api_service.dart';
-import '../../services/catalog/catalog_server_sync.dart';
+import '../../services/socket_service.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -23,14 +21,19 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _isLoadingSettings = true;
   bool _isSaving = false;
+  Function(Map<String, dynamic>)? _webOrdersCallback;
 
   // ── Restaurant profile ────────────────────────────────────────────────────
   String? _currentLogoBase64;
   bool _isUploadingLogo = false;
   final _nameArCtrl = TextEditingController();
   final _nameEnCtrl = TextEditingController();
+  final _slugCtrl = TextEditingController();
   final List<TextEditingController> _phoneCtrlList = [];
   static const int _maxPhones = 10;
+  bool _isSlugManuallyEdited = false;
+  String _previousNameAr = '';
+  String _previousNameEn = '';
 
   // ── Time Settings ─────────────────────────────────────────────────────────
   bool _isLoadingTime = true;
@@ -42,9 +45,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _timeFormat = '24h';
   String _dateFormat = 'dd/MM/yyyy';
 
-  // ── Branches ──────────────────────────────────────────────────────────────
-  bool _isLoadingBranches = true;
-  List<Map<String, dynamic>> _branches = [];
   bool _webOrdersEnabled = true;
   bool _isTogglingWebOrders = false;
 
@@ -103,6 +103,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    _webOrdersCallback = (data) {
+      final accepting = data['acceptingWebOrders'] == true;
+      if (mounted) {
+        setState(() => _webOrdersEnabled = accepting);
+        context.read<SettingsProvider>().setWebOrdersEnabled(accepting);
+        OfflineDatabaseService.getPreference('last_restaurant_slug').then((slug) {
+          if (slug != null) OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
+        });
+      }
+    };
+    SocketService.onWebOrdersStatus(_webOrdersCallback!);
     _loadAll();
   }
 
@@ -110,7 +121,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _nameArCtrl.dispose();
     _nameEnCtrl.dispose();
-    for (final c in _phoneCtrlList) c.dispose();
+    for (final c in _phoneCtrlList) { c.dispose(); }
+    if (_webOrdersCallback != null) SocketService.removeCallback(_webOrdersCallback!);
     super.dispose();
   }
 
@@ -118,7 +130,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await Future.wait([
       _loadSettings(),
       _loadTimeSettings(),
-      _loadBranches(),
       _loadUsers(),
       _loadWebOrdersStatus(),
     ]);
@@ -126,6 +137,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadWebOrdersStatus() async {
     try {
+      final api = context.read<RestaurantApiService>();
+      final settingsProvider = context.read<SettingsProvider>();
       final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
       if (slug != null) {
         final row = await OfflineDatabaseService.getRestaurant(slug);
@@ -133,15 +146,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _webOrdersEnabled = row['accepting_web_orders'] == 1;
         }
       }
-      final api = context.read<RestaurantApiService>();
       if (api.token != null) {
         final status = await api.getWebOrdersStatus();
-        _webOrdersEnabled = status.acceptingWebOrders;
-        final lastSlug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
-        if (lastSlug != null) {
-          await OfflineDatabaseService.updateWebOrdersStatus(lastSlug, _webOrdersEnabled);
+        if (status != null) {
+          _webOrdersEnabled = status.acceptingWebOrders;
+          final lastSlug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+          if (lastSlug != null) {
+            await OfflineDatabaseService.updateWebOrdersStatus(lastSlug, _webOrdersEnabled);
+          }
         }
       }
+      settingsProvider.setWebOrdersEnabled(_webOrdersEnabled);
     } catch (_) {}
     if (mounted) setState(() {});
   }
@@ -149,12 +164,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadUsers() async {
     setState(() => _isLoadingUsers = true);
     try {
-      final rows = await LocalDatabase.getActiveUsers();
-      if (mounted)
+      final api = context.read<RestaurantApiService>();
+      final allUsers = await api.getUsers();
+      if (mounted) {
         setState(() {
-          _users = rows;
+          _users = allUsers
+              .where((u) => u.isActive)
+              .map((u) => u.toJson())
+              .toList();
           _isLoadingUsers = false;
         });
+      }
     } catch (_) {
       if (mounted) setState(() => _isLoadingUsers = false);
     }
@@ -173,11 +193,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           .map((p) => TextEditingController(text: p))
           .toList();
 
+      final slug = profile?['slug'] as String? ?? '';
+      final slugFromServer = await _loadSlugFromServer();
+
       setState(() {
         _currentLogoBase64 = profile?['logo_base64'] as String?;
         _nameArCtrl.text = profile?['name_ar'] as String? ?? '';
         _nameEnCtrl.text = profile?['name_en'] as String? ?? '';
-        for (final c in _phoneCtrlList) c.dispose();
+        _slugCtrl.text = slugFromServer.isNotEmpty ? slugFromServer : slug;
+        _previousNameAr = _nameArCtrl.text;
+        _previousNameEn = _nameEnCtrl.text;
+        if (_slugCtrl.text.isEmpty) {
+          _slugCtrl.text = generateSlug(_nameEnCtrl.text, _nameArCtrl.text);
+        }
+        for (final c in _phoneCtrlList) { c.dispose(); }
         _phoneCtrlList
           ..clear()
           ..addAll(controllers);
@@ -185,6 +214,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       });
 
       // Seed SettingsProvider
+      if (!mounted) return;
       context.read<SettingsProvider>().updateSettings(
         logoUrl: _currentLogoBase64,
         nameAr: _nameArCtrl.text.isNotEmpty ? _nameArCtrl.text : null,
@@ -196,6 +226,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<String> _loadSlugFromServer() async {
+    try {
+      final api = context.read<RestaurantApiService>();
+      final settings = await api.getRestaurantSettings();
+      final slug = settings.slug;
+      if (slug != null && slug.isNotEmpty) return slug;
+    } catch (_) {}
+    return '';
+  }
+
   Future<void> _saveSettings() async {
     final nameAr = _nameArCtrl.text.trim();
     if (nameAr.isEmpty) {
@@ -203,6 +243,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final nameEn = _nameEnCtrl.text.trim();
+    final slug = _slugCtrl.text.trim();
+    if (slug.isEmpty) {
+      _snack('الرابط المختصر مطلوب', error: true);
+      return;
+    }
+    if (!RegExp(r'^[a-z0-9-]{1,30}$').hasMatch(slug)) {
+      _snack('الرابط المختصر: أحرف إنجليزية وأرقام وشرطات فقط (30 حرفاً)', error: true);
+      return;
+    }
     final phones = _phoneCtrlList
         .map((c) => c.text.trim())
         .where((p) => p.isNotEmpty)
@@ -214,6 +263,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await LocalDatabase.updateRestaurantProfile(
         nameAr: nameAr,
         nameEn: nameEn.isNotEmpty ? nameEn : null,
+        slug: slug,
         phoneNumbers: phonesJson,
       );
       if (mounted) {
@@ -222,9 +272,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
           nameEn: nameEn.isNotEmpty ? nameEn : null,
           phoneNumbers: phonesJson,
         );
-        _snack('تم حفظ الإعدادات');
+        // Sync name/phones/slug to server so Customer Web sees the change.
+        final ok = await context.read<RestaurantApiService>().updateRestaurantNameAndPhones(
+          nameAr: nameAr,
+          nameEn: nameEn.isNotEmpty ? nameEn : null,
+          slug: slug,
+          phoneNumbers: phonesJson,
+        );
+        if (ok) {
+          _previousNameAr = nameAr;
+          _previousNameEn = nameEn;
+          _snack('تم حفظ الإعدادات');
+        } else {
+          debugPrint('⚠️ _saveSettings: server update failed — saved locally only');
+          _snack('حُفظ محلياً — تعذر الوصول إلى الخادم');
+        }
       }
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
     } catch (e) {
       if (mounted) _snack('خطأ: $e', error: true);
     } finally {
@@ -235,6 +298,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // ── Logo ──────────────────────────────────────────────────────────────────
 
   Future<void> _pickLogo() async {
+    final settingsProvider = context.read<SettingsProvider>();
+    final apiService = context.read<RestaurantApiService>();
     final result = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['png', 'jpg', 'jpeg'],
@@ -255,9 +320,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       await LocalDatabase.updateRestaurantProfile(logoBase64: dataUri);
       if (mounted) {
-        context.read<SettingsProvider>().updateSettings(logoUrl: dataUri);
+        settingsProvider.updateSettings(logoUrl: dataUri);
         setState(() => _currentLogoBase64 = dataUri);
       }
+      try {
+        await apiService.uploadLogo(dataUri);
+      } catch (_) {}
     } catch (e) {
       if (mounted) _snack('خطأ: $e', error: true);
     } finally {
@@ -266,6 +334,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _deleteLogo() async {
+    final settingsProvider = context.read<SettingsProvider>();
+    final apiService = context.read<RestaurantApiService>();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -288,9 +358,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       await LocalDatabase.updateRestaurantProfile(clearLogo: true);
       if (mounted) {
-        context.read<SettingsProvider>().clearLogo();
+        settingsProvider.clearLogo();
         setState(() => _currentLogoBase64 = null);
       }
+      try {
+        await apiService.deleteLogo();
+      } catch (_) {}
     } catch (e) {
       if (mounted) _snack('خطأ: $e', error: true);
     } finally {
@@ -320,8 +393,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _timezone = tz ?? 'Africa/Cairo';
         _timeFormat = fmt ?? '24h';
         _dateFormat = dateFmt ?? 'dd/MM/yyyy';
-        if (baseStr != null)
+        if (baseStr != null) {
           _manualDateTime = DateTime.tryParse(baseStr) ?? DateTime.now();
+        }
         _isLoadingTime = false;
       });
       // Apply to provider
@@ -331,7 +405,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'timezone': _timezone,
         'timeFormat': _timeFormat,
         'dateFormat': _dateFormat,
-        if (baseStr != null) 'manualBaseTime': baseStr,
+        'manualBaseTime': ?baseStr,
       });
       await TimeHelper.reload();
     } catch (e) {
@@ -427,189 +501,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  // ── Branches ──────────────────────────────────────────────────────────────
-
-  Future<void> _loadBranches() async {
-    setState(() => _isLoadingBranches = true);
-    try {
-      final list = await LocalDatabase.getLocalBranches();
-      if (mounted)
-        setState(() {
-          _branches = list;
-          _isLoadingBranches = false;
-        });
-    } catch (_) {
-      if (mounted) setState(() => _isLoadingBranches = false);
-    }
-  }
-
-  Future<void> _showBranchDialog({Map<String, dynamic>? branch}) async {
-    final isEdit = branch != null;
-    final nameCtrl = TextEditingController(
-      text: isEdit ? branch!['name_ar'] as String? ?? '' : '',
-    );
-    final addressCtrl = TextEditingController(
-      text: isEdit ? branch!['address'] as String? ?? '' : '',
-    );
-    final phoneCtrl = TextEditingController(
-      text: isEdit ? branch!['phone'] as String? ?? '' : '',
-    );
-    final ipCtrl = TextEditingController(
-      text: isEdit ? branch!['ip_address'] as String? ?? '' : '',
-    );
-    bool isMain = isEdit ? (branch!['is_main'] as int? ?? 0) == 1 : false;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text(isEdit ? 'تعديل فرع' : 'إضافة فرع جديد'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  textDirection: TextDirection.rtl,
-                  decoration: const InputDecoration(
-                    labelText: 'اسم الفرع *',
-                    border: OutlineInputBorder(),
-                  ),
-                  autofocus: true,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: addressCtrl,
-                  textDirection: TextDirection.rtl,
-                  decoration: const InputDecoration(
-                    labelText: 'العنوان',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: phoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'رقم الهاتف',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: ipCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'عنوان IP (للمزامنة المحلية)',
-                    hintText: '192.168.1.x',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('فرع رئيسي'),
-                  value: isMain,
-                  onChanged: (v) => setDlg(() => isMain = v ?? false),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final name = nameCtrl.text.trim();
-                if (name.isEmpty) return;
-                Navigator.pop(ctx);
-
-                final data = <String, dynamic>{
-                  'id': isEdit ? branch!['id'] : const Uuid().v4(),
-                  'restaurant_id': isEdit
-                      ? branch!['restaurant_id']
-                      : await LocalDatabase.resolveRestaurantId() ?? '',
-                  'name': name,
-                  'name_ar': name,
-                  'slug': name.toLowerCase().replaceAll(' ', '-'),
-                  'address': addressCtrl.text.trim(),
-                  'phone': phoneCtrl.text.trim(),
-                  'ip_address': ipCtrl.text.trim(),
-                  'is_main': isMain ? 1 : 0,
-                  'is_active': 1,
-                  'web_orders_enabled': isEdit
-                      ? (branch!['web_orders_enabled'] ?? 1)
-                      : 1,
-                };
-                await LocalDatabase.saveBranchLocal(data);
-                if (isMain) {
-                  // Clear main flag on all other branches
-                  final db = await LocalDatabase.database;
-                  await db.rawUpdate(
-                    'UPDATE branch SET is_main = 0 WHERE id != ?',
-                    [data['id']],
-                  );
-                }
-                await _loadBranches();
-              },
-              child: Text(isEdit ? 'حفظ' : 'إضافة'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _deleteBranch(Map<String, dynamic> branch) async {
-    final isMain = (branch['is_main'] as int? ?? 0) == 1;
-    if (isMain) {
-      _snack('لا يمكن حذف الفرع الرئيسي', error: true);
-      return;
-    }
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('حذف فرع'),
-        content: Text('هل تريد حذف الفرع "${branch['name_ar']}"؟'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('حذف', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) {
-      await LocalDatabase.deleteBranchLocal(branch['id'] as String);
-      await _loadBranches();
-    }
-  }
-
   Future<void> _toggleWebOrders(bool enabled) async {
     setState(() => _isTogglingWebOrders = true);
     try {
       final api = context.read<RestaurantApiService>();
-      if (api.token != null) {
-        final result = await api.updateWebOrdersStatus(enabled);
-        if (result.success) {
-          _webOrdersEnabled = result.acceptingWebOrders;
-          final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
-          if (slug != null) {
-            await OfflineDatabaseService.updateWebOrdersStatus(slug, _webOrdersEnabled);
-          }
-        }
+      final settingsProvider = context.read<SettingsProvider>();
+      final result = await api.updateWebOrdersStatus(enabled);
+      if (result.success) {
+        _webOrdersEnabled = result.acceptingWebOrders;
       } else {
         _webOrdersEnabled = enabled;
-        final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
-        if (slug != null) {
-          await OfflineDatabaseService.updateWebOrdersStatus(slug, enabled);
-        }
       }
+      final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+      if (slug != null) {
+        await OfflineDatabaseService.updateWebOrdersStatus(slug, _webOrdersEnabled);
+      }
+      settingsProvider.setWebOrdersEnabled(_webOrdersEnabled);
     } catch (e) {
       _snack('خطأ في تحديث حالة طلبات الموقع: $e', error: true);
     }
@@ -644,6 +551,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), backgroundColor: error ? Colors.red : null),
     );
+  }
+
+  // ── Slug / Short URL helpers ──────────────────────────────────────────────
+
+  static String _transliterateArabic(String arabic) {
+    const mapping = {
+      'ا': 'a', 'أ': 'a', 'إ': 'a', 'آ': 'a',
+      'ب': 'b', 'ت': 't', 'ث': 'th', 'ج': 'j',
+      'ح': 'h', 'خ': 'kh', 'د': 'd', 'ذ': 'th',
+      'ر': 'r', 'ز': 'z', 'س': 's', 'ش': 'sh',
+      'ص': 's', 'ض': 'd', 'ط': 't', 'ظ': 'z',
+      'ع': 'a', 'غ': 'gh', 'ف': 'f', 'ق': 'q',
+      'ك': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n',
+      'ه': 'h', 'و': 'w', 'ي': 'y',
+      'ة': 'h', 'ى': 'a', 'ئ': 'a', 'ؤ': 'w',
+      ' ': '-',
+    };
+    final buf = StringBuffer();
+    for (var i = 0; i < arabic.length; i++) {
+      buf.write(mapping[arabic[i]] ?? '');
+    }
+    return buf.toString();
+  }
+
+  static String generateSlug(String nameEn, String nameAr) {
+    final base = nameEn.trim().isNotEmpty ? nameEn : _transliterateArabic(nameAr);
+    String slug = base
+        .toLowerCase()
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '-')
+        .replaceAll(RegExp(r'[^a-z0-9\-]'), '')
+        .replaceAll(RegExp(r'-+'), '-')
+        .replaceAll(RegExp(r'^-|-$'), '');
+    if (slug.length > 30) {
+      slug = slug.substring(0, 30);
+      slug = slug.replaceAll(RegExp(r'-+$'), '');
+    }
+    return slug.isNotEmpty ? slug : 'restaurant';
+  }
+
+  void _autoGenerateSlug() {
+    if (!_isSlugManuallyEdited) {
+      _slugCtrl.text = generateSlug(_nameEnCtrl.text, _nameArCtrl.text);
+    }
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────
@@ -686,6 +637,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const Divider(height: 40),
                       _buildNameSection(),
                       const Divider(height: 40),
+                      _buildSlugSection(),
+                      const Divider(height: 40),
                       _buildPhonesSection(),
                       const SizedBox(height: 32),
                       SizedBox(
@@ -721,8 +674,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         const SizedBox(height: 24),
 
-        // ── Branch management ─────────────────────────────────────────────
-        _buildBranchCard(),
+        // ── Web Orders Toggle ────────────────────────────────────────────
+        _buildWebOrdersCard(),
 
         const SizedBox(height: 24),
 
@@ -833,7 +786,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return Image.network(
         logo,
         fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => const Icon(
+        errorBuilder: (_, _, _) => const Icon(
           Icons.broken_image_outlined,
           size: 40,
           color: Colors.grey,
@@ -869,6 +822,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             prefixIcon: Icon(Icons.translate),
             border: OutlineInputBorder(),
           ),
+          onChanged: (_) => _autoGenerateSlug(),
         ),
         const SizedBox(height: 14),
         TextField(
@@ -879,7 +833,75 @@ class _SettingsScreenState extends State<SettingsScreen> {
             prefixIcon: Icon(Icons.translate),
             border: OutlineInputBorder(),
           ),
+          onChanged: (_) => _autoGenerateSlug(),
         ),
+      ],
+    );
+  }
+
+  Widget _buildSlugSection() {
+    final nameChanged = _nameArCtrl.text != _previousNameAr ||
+        _nameEnCtrl.text != _previousNameEn;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionLabel(Icons.link, 'الرابط المختصر'),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _slugCtrl,
+          decoration: InputDecoration(
+            labelText: 'الرابط المختصر (Short URL)',
+            hintText: 'restaurant-name',
+            prefixIcon: const Icon(Icons.link),
+            border: const OutlineInputBorder(),
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.refresh, size: 20),
+              onPressed: () {
+                setState(() {
+                  _isSlugManuallyEdited = false;
+                  _slugCtrl.text = generateSlug(_nameEnCtrl.text, _nameArCtrl.text);
+                });
+              },
+              tooltip: 'إعادة تعيين إلى الاسم التلقائي',
+            ),
+          ),
+          onChanged: (value) {
+            setState(() {
+              if (!_isSlugManuallyEdited) {
+                _isSlugManuallyEdited = true;
+              }
+            });
+          },
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'أحرف إنجليزية وأرقام وشرطات فقط — 30 حرفاً كحد أقصى',
+          style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+        ),
+        if (_isSlugManuallyEdited && nameChanged)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.amber.shade200),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, size: 16, color: Colors.amber.shade800),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'اسم المطعم تغير ولكن الرابط لم يتغير — اضغط زر التحديث لإعادة التعيين',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -1048,8 +1070,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             onChanged: (v) {
                               final n = int.tryParse(v);
-                              if (n != null)
+                              if (n != null) {
                                 setState(() => _timeOffsetMinutes = n);
+                              }
                             },
                           ),
                         ),
@@ -1213,9 +1236,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  // ── Branch management card ────────────────────────────────────────────────
+  // ── Web Orders card ──────────────────────────────────────────────────────
 
-  Widget _buildBranchCard() {
+  Widget _buildWebOrdersCard() {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -1225,190 +1248,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Row(
               children: [
                 Icon(
-                  Icons.store_outlined,
-                  color: Theme.of(context).colorScheme.primary,
+                  Icons.language_rounded,
+                  color: _webOrdersEnabled ? Colors.green : Colors.orange,
                   size: 22,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'إدارة الفروع',
+                    'طلبات الموقع الإلكتروني',
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
-                FilledButton.icon(
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('إضافة فرع'),
-                  onPressed: () => _showBranchDialog(),
-                ),
+                if (_isTogglingWebOrders)
+                  const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  Switch(
+                    value: _webOrdersEnabled,
+                    onChanged: _isTogglingWebOrders ? null : _toggleWebOrders,
+                    activeThumbColor: Colors.green,
+                  ),
               ],
             ),
             const SizedBox(height: 6),
-            const Text(
-              'أضف فروع المطعم وأدِر بياناتها محلياً',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
-            ),
-            const Divider(height: 24),
-
-            // ── Web Orders Toggle ────────────────────────────────────────────
-            Container(
-              margin: const EdgeInsets.only(bottom: 16),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: _webOrdersEnabled ? Colors.green.shade200 : Colors.orange.shade200,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    _webOrdersEnabled
-                        ? Icons.language_rounded
-                        : Icons.language_rounded,
-                    color: _webOrdersEnabled ? Colors.green : Colors.orange,
-                    size: 22,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'طلبات الموقع الإلكتروني',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                          ),
-                        ),
-                        Text(
-                          _webOrdersEnabled
-                              ? 'الموقع يستقبل طلبات حالياً'
-                              : 'الموقع لا يستقبل طلبات',
-                          style: TextStyle(
-                            color: _webOrdersEnabled ? Colors.green : Colors.orange,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (_isTogglingWebOrders)
-                    const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  else
-                    Switch(
-                      value: _webOrdersEnabled,
-                      onChanged: _isTogglingWebOrders ? null : _toggleWebOrders,
-                      activeColor: Colors.green,
-                    ),
-                ],
+            Text(
+              _webOrdersEnabled
+                  ? 'الموقع يستقبل طلبات حالياً'
+                  : 'الموقع لا يستقبل طلبات',
+              style: TextStyle(
+                color: _webOrdersEnabled ? Colors.green : Colors.orange,
+                fontSize: 12,
               ),
             ),
-
-            if (_isLoadingBranches)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 32),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_branches.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 32),
-                child: Center(child: Text('لا توجد فروع — أضف فرعاً أولاً')),
-              )
-            else
-              Column(children: _branches.map(_buildBranchTile).toList()),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildBranchTile(Map<String, dynamic> branch) {
-    final nameAr =
-        branch['name_ar'] as String? ?? branch['name'] as String? ?? '';
-    final address = branch['address'] as String?;
-    final phone = branch['phone'] as String?;
-    final isMain = (branch['is_main'] as int? ?? 0) == 1;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isMain ? Colors.blue.shade200 : Colors.grey.shade200,
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      nameAr,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                      ),
-                    ),
-                    if (isMain) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.blue,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Text(
-                          'رئيسي',
-                          style: TextStyle(color: Colors.white, fontSize: 11),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                if (address != null && address.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      address,
-                      style: const TextStyle(color: Colors.grey, fontSize: 12),
-                    ),
-                  ),
-                if (phone != null && phone.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      phone,
-                      style: const TextStyle(color: Colors.grey, fontSize: 12),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.edit_outlined, color: Colors.blue),
-            onPressed: () => _showBranchDialog(branch: branch),
-            tooltip: 'تعديل',
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline, color: Colors.red),
-            onPressed: isMain ? null : () => _deleteBranch(branch),
-            tooltip: isMain ? 'لا يمكن حذف الفرع الرئيسي' : 'حذف',
-          ),
-        ],
       ),
     );
   }
@@ -1447,7 +1325,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'المستخدمون المحليون — لا يحتاجون اتصال بالإنترنت',
+              'المستخدمون على الخادم — متزامن مع جميع الأجهزة',
               style: TextStyle(color: Colors.grey, fontSize: 12),
             ),
             const Divider(height: 24),
@@ -1573,12 +1451,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }) async {
     final isEdit = user != null;
     final nameCtrl = TextEditingController(
-      text: isEdit ? user!['name'] as String? ?? '' : '',
+      text: isEdit ? user['name'] as String? ?? '' : '',
     );
     final pinCtrl = TextEditingController();
     final pin2Ctrl = TextEditingController();
     String selectedRole = isEdit
-        ? (user!['role'] as String? ?? 'CASHIER')
+        ? (user['role'] as String? ?? 'CASHIER')
         : 'CASHIER';
     String? error;
 
@@ -1620,7 +1498,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // Role selector (admin cannot change own role)
                 if (!isSelf)
                   DropdownButtonFormField<String>(
-                    value: selectedRole,
+                    initialValue: selectedRole,
                     decoration: const InputDecoration(
                       labelText: 'الدور',
                       border: OutlineInputBorder(),
@@ -1701,32 +1579,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                 Navigator.pop(ctx);
 
+                final api = context.read<RestaurantApiService>();
                 if (isEdit) {
-                  // ── Update locally ─────────────────────────────────────
-                  final userId = user!['id'] as String;
+                  // ── Update on server ───────────────────────────────────
+                  final userId = user['id'] as String;
                   final fields = <String, dynamic>{'name': name};
                   if (!isSelf) fields['role'] = selectedRole;
-                  await LocalDatabase.updateLocalUserData(userId, fields);
-                  if (pin.isNotEmpty) {
-                    await LocalDatabase.updateLocalUserPin(userId, pin);
+                  if (pin.isNotEmpty) fields['pin'] = pin;
+                  final updated = await api.updateUser(userId, fields);
+                  if (updated != null) {
+                    final idx = _users.indexWhere((u) => u['id'] == userId);
+                    if (idx != -1) {
+                      _users[idx] = updated.toJson();
+                    }
                   }
                 } else {
-                  // ── Create locally ─────────────────────────────────────
-                  final restaurantId =
-                      await LocalDatabase.resolveRestaurantId() ?? '';
-                  final branches = await LocalDatabase.getLocalBranches();
-                  final branchId = branches.isNotEmpty
-                      ? branches.first['id'] as String?
-                      : null;
-                  await LocalDatabase.createLocalUser(
-                    id: const Uuid().v4(),
-                    name: name,
-                    role: selectedRole,
-                    pin: pin,
-                    branchId: branchId,
-                    restaurantId: restaurantId,
-                  );
+                  // ── Create on server ───────────────────────────────────
+                  final created = await api.createUser({
+                    'name': name,
+                    'username': name,
+                    'pin': pin,
+                    'role': selectedRole,
+                    'isActive': true,
+                  });
+                  if (created != null) {
+                    _users.add(created.toJson());
+                  }
                 }
+                // Sync local cache from server so offline login works
+                await LocalDatabase.syncUsersFromServer(api);
                 await _loadUsers();
               },
               child: Text(isEdit ? 'حفظ' : 'إضافة'),
@@ -1744,13 +1625,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
         role.toUpperCase() == 'ADMIN' || role.toUpperCase() == 'MANAGER';
 
     if (isAdmin) {
-      final adminCount = await LocalDatabase.countActiveAdmins();
+      final adminCount = _users.where((u) {
+        final r = (u['role'] as String? ?? '').toUpperCase();
+        return r == 'ADMIN' || r == 'MANAGER';
+      }).length;
       if (adminCount <= 1) {
+        if (!mounted) return;
         _snack('يجب أن يبقى مدير واحد على الأقل', error: true);
         return;
       }
     }
 
+    if (!mounted) return;
     final name = user['name'] as String? ?? '';
     final ok = await showDialog<bool>(
       context: context,
@@ -1770,9 +1656,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     if (ok == true) {
+      if (!mounted) return;
       final userId = user['id'] as String;
-      await LocalDatabase.deactivateLocalUser(userId);
-      await LocalDatabase.deactivateCachedUser(userId);
+      final api = context.read<RestaurantApiService>();
+      await api.updateUser(userId, {'isActive': false});
+      // Sync local cache so deactivated user can't login offline
+      await LocalDatabase.syncUsersFromServer(api);
       await _loadUsers();
     }
   }

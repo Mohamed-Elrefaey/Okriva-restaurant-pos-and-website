@@ -10,9 +10,7 @@ import 'package:quickserve_shared/models/product_model.dart';
 import 'package:quickserve_shared/models/category_model.dart';
 import 'package:quickserve_shared/models/product_size_model.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
-import 'package:restaurant_system/services/local_data_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
-import 'package:restaurant_system/services/catalog/catalog_server_sync.dart';
 
 class ProductFormScreen extends StatefulWidget {
   final Product? product;
@@ -48,7 +46,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<GlobalExtrasProvider>().loadExtras(widget.branchId);
+      context.read<GlobalExtrasProvider>().loadExtras();
     });
     if (widget.product != null) {
       _nameArController.text = widget.product!.nameAr;
@@ -57,7 +55,19 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       _imageUrlController.text = widget.product!.imageUrl ?? '';
       _selectedCategoryId = widget.product!.categoryId;
       _productType = widget.product!.type;
-      _sizes = List.from(widget.product!.sizes);
+      if (widget.product!.sizes.isNotEmpty) {
+        _sizes = List.from(widget.product!.sizes);
+      } else if (widget.product!.price > 0) {
+        _sizes.add(ProductSize(
+          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          productId: widget.product!.id,
+          name: 'default',
+          nameAr: 'عادي',
+          price: widget.product!.price,
+          prepTime: widget.product!.prepTime,
+          cost: widget.product!.cost,
+        ));
+      }
       _selectedExtraIds.addAll(widget.product!.extras.map((e) => e.id));
       _isActive = widget.product!.isActive;
       _isAvailable = widget.product!.isAvailable;
@@ -178,31 +188,31 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       'type': _productType == ProductType.weight ? 'WEIGHT' : 'FIXED',
       'isActive': _isActive,
       'isAvailable': _isAvailable,
-      'basePrice': _sizes.isNotEmpty ? _sizes.first.price : 0,
+      'price': _sizes.isNotEmpty ? _sizes.first.price : 0,
       'sizes': _sizes.map(_buildSizePayload).toList(),
       'extraIds': _selectedExtraIds.toList(),
     };
 
     setState(() => _isLoading = true);
     try {
-      await LocalDataService.saveProduct(data, branchId: widget.branchId);
-      await productsProvider.loadData(branchId: widget.branchId);
-      // Fire-and-forget server sync
       final api = context.read<RestaurantApiService>();
       if (widget.product != null) {
-        api.updateBranchProduct(widget.branchId, widget.product!.id, data).catchError((_) {});
+        await api.updateProduct(widget.product!.id, data);
       } else {
-        api.createBranchProduct(widget.branchId, data).catchError((_) {});
+        await api.createProduct(data);
       }
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
+      await productsProvider.loadData();
       setState(() => _isLoading = false);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       setState(() => _isLoading = false);
       if (mounted) {
         String msg = e.toString();
-        if (msg.contains('Exception: ')) msg = msg.replaceFirst('Exception: ', '');
-        else if (msg.length > 100) msg = 'حدث خطأ في حفظ المنتج';
+        if (msg.contains('Exception: ')) {
+          msg = msg.replaceFirst('Exception: ', '');
+        } else if (msg.length > 100) {
+          msg = 'حدث خطأ في حفظ المنتج';
+        }
         _showError(msg);
       }
     }
@@ -319,7 +329,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                       child: _localImagePath != null
                                           ? Image.file(File(_localImagePath!), fit: BoxFit.cover)
                                           : Image.network(_imageUrlController.text, fit: BoxFit.cover,
-                                              errorBuilder: (_, __, ___) =>
+                                              errorBuilder: (_, _, _) =>
                                                   Icon(Icons.broken_image, color: Colors.grey[400], size: 32)),
                                     ),
                                   ),
@@ -327,7 +337,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                             ),
                             const SizedBox(height: 12),
                             DropdownButtonFormField<String>(
-                                value: categories.any(
+                                initialValue: categories.any(
                                         (c) => c.id == _selectedCategoryId)
                                     ? _selectedCategoryId
                                     : null,

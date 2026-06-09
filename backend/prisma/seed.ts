@@ -1,44 +1,156 @@
 import { PrismaClient } from '@prisma/client';
-import dotenv from 'dotenv';
-
-dotenv.config();
+import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
-async function main() {
-  const slug    = process.env.RESTAURANT_SLUG    ?? 'qasr-elsham';
-  const name    = process.env.RESTAURANT_NAME    ?? 'qasr elsham';
-  const nameAr  = process.env.RESTAURANT_NAME_AR ?? 'قصر الشام';
+const SEED_MODE             = process.env.SEED_MODE             ?? 'empty';
+const SEED_ADMIN_PIN        = process.env.SEED_ADMIN_PIN        ?? '1234';
+const SEED_ADMIN_NAME       = process.env.SEED_ADMIN_NAME       ?? 'Admin';
+const SEED_RESTAURANT_NAME  = process.env.SEED_RESTAURANT_NAME  ?? 'My Restaurant';
+const SEED_RESTAURANT_NAME_AR = process.env.SEED_RESTAURANT_NAME_AR ?? 'مطعمي';
 
-  // Idempotent: only insert if no restaurant exists yet.
-  const existing = await prisma.restaurant.findFirst();
-  if (existing) {
-    console.log(`🏪 Restaurant already exists: ${existing.name} (${existing.id})`);
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 30) || 'my-restaurant';
+}
+
+async function main() {
+  console.log('🌱 Seeding database...');
+  console.log(`   Mode: ${SEED_MODE}`);
+
+  if (SEED_MODE === 'empty') {
+    console.log('✅ No default data — system starts empty.');
+    console.log('📌 Use SEED_MODE=minimal or SEED_MODE=demo to add default data.');
     return;
   }
 
-  const restaurant = await prisma.restaurant.create({
-    data: { slug, name, nameAr },
-  });
+  if (SEED_MODE === 'minimal') {
+    await seedMinimal();
+  } else if (SEED_MODE === 'demo') {
+    await seedDemo();
+  } else {
+    console.log(`⚠️  Unknown SEED_MODE "${SEED_MODE}". Use: empty, minimal, demo`);
+  }
+}
 
-  const branch = await prisma.branch.create({
-    data: {
-      name:               `${name} - main`,
-      nameAr:             `${nameAr} - الرئيسي`,
-      restaurantId:       restaurant.id,
-      isActive:           true,
+async function seedMinimal() {
+  const existingRestaurant = await prisma.restaurant.findFirst();
+  if (existingRestaurant) {
+    console.log('   ℹ️  Restaurant already exists — skipping.');
+    return;
+  }
+  const existingUser = await prisma.user.findFirst();
+  if (existingUser) {
+    console.log('   ℹ️  Users already exist — skipping.');
+    return;
+  }
+
+  console.log('📦 Creating minimal default data...');
+
+  const restaurant = await prisma.restaurant.upsert({
+    where: { slug: slugify(SEED_RESTAURANT_NAME) },
+    update: {},
+    create: {
+      name:   SEED_RESTAURANT_NAME,
+      nameAr: SEED_RESTAURANT_NAME_AR,
+      slug:   slugify(SEED_RESTAURANT_NAME),
+    },
+  });
+  console.log(`   ✅ Restaurant: ${restaurant.nameAr} (${restaurant.slug})`);
+
+  const branch = await prisma.branch.upsert({
+    where: { id: `branch-${restaurant.slug}` },
+    update: {},
+    create: {
+      id:               `branch-${restaurant.slug}`,
+      name:             `Main Branch`,
+      nameAr:           `الفرع الرئيسي`,
+      restaurantId:     restaurant.id,
+      isActive:         true,
       acceptingWebOrders: false,
     },
   });
+  console.log(`   ✅ Branch: ${branch.nameAr}`);
 
-  console.log(`✅ Restaurant created: ${restaurant.name} (${restaurant.id})`);
-  console.log(`✅ Main branch:        ${branch.name} (${branch.id})`);
-  console.log(`✅ Admin PIN:          ${process.env.ADMIN_PIN ?? '1234'} (change ADMIN_PIN in .env)`);
+  const hashedPin = await bcrypt.hash(SEED_ADMIN_PIN, 10);
+  const admin = await prisma.user.upsert({
+    where: { id: `admin-${restaurant.slug}` },
+    update: {},
+    create: {
+      id:       `admin-${restaurant.slug}`,
+      name:     SEED_ADMIN_NAME,
+      pin:      hashedPin,
+      role:     'ADMIN',
+      isActive: true,
+      branchId: branch.id,
+    },
+  });
+  console.log(`   ✅ Admin: ${admin.name} (PIN: ${SEED_ADMIN_PIN})`);
+
+  console.log('\n✅ Minimal seeding complete.');
+}
+
+async function seedDemo() {
+  await seedMinimal();
+
+  const restaurant = await prisma.restaurant.findFirst({ where: { slug: slugify(SEED_RESTAURANT_NAME) } });
+  if (!restaurant) return;
+
+  const branch = await prisma.branch.findFirst({ where: { restaurantId: restaurant.id } });
+  if (!branch) return;
+
+  const categories = [
+    { name: 'Beverages',  nameAr: 'مشروبات' },
+    { name: 'Food',       nameAr: 'أكلات'   },
+    { name: 'Desserts',   nameAr: 'حلويات'  },
+  ];
+  for (const cat of categories) {
+    await prisma.category.upsert({
+      where: { id: `cat-${cat.name.toLowerCase()}` },
+      update: {},
+      create: {
+        id:       `cat-${cat.name.toLowerCase()}`,
+        name:     cat.name,
+        nameAr:   cat.nameAr,
+        branchId: branch.id,
+      },
+    });
+  }
+  console.log(`   ✅ ${categories.length} demo categories`);
+
+  const products = [
+    { name: 'Coffee', nameAr: 'قهوة',  price: 10, category: 'cat-beverages' },
+    { name: 'Tea',    nameAr: 'شاي',   price: 8,  category: 'cat-beverages' },
+    { name: 'Burger', nameAr: 'برجر',  price: 45, category: 'cat-food'      },
+  ];
+  for (const prod of products) {
+    await prisma.product.upsert({
+      where: { id: `prod-${prod.name.toLowerCase()}` },
+      update: {},
+      create: {
+        id:         `prod-${prod.name.toLowerCase()}`,
+        name:       prod.name,
+        nameAr:     prod.nameAr,
+        price:      prod.price,
+        categoryId: prod.category,
+        branchId:   branch.id,
+        isActive:   true,
+      },
+    });
+  }
+  console.log(`   ✅ ${products.length} demo products`);
+
+  console.log('\n✅ Demo seeding complete.');
 }
 
 main()
   .catch((e) => {
-    console.error(e);
+    console.error('❌', e);
     process.exit(1);
   })
   .finally(() => prisma.$disconnect());

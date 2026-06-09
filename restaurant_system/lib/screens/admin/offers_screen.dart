@@ -59,6 +59,7 @@ class _OffersScreenState extends State<OffersScreen> {
   }
 
   Future<void> _deleteOffer(Offer offer) async {
+    final api = context.read<RestaurantApiService>();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -76,7 +77,6 @@ class _OffersScreenState extends State<OffersScreen> {
     );
     if (confirmed == true) {
       try {
-        final api = context.read<RestaurantApiService>();
         await api.deleteOffer(offer.id);
         await _loadOffers();
       } catch (e) {

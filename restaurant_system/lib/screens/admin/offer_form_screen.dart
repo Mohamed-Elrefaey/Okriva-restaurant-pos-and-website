@@ -349,7 +349,7 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                       child: _localImagePath != null
                           ? Image.file(File(_localImagePath!), fit: BoxFit.cover)
                           : Image.network(_imageUrlCtrl.text, fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
+                              errorBuilder: (_, _, _) =>
                                   Icon(Icons.broken_image, color: Colors.grey[400], size: 32)),
                     ),
                   ),

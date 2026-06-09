@@ -52,7 +52,7 @@ class _SalesChartState extends State<SalesChart> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF4F46E5).withOpacity(0.1),
+                  color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Icon(Icons.timeline, color: Color(0xFF4F46E5), size: 18),
@@ -196,8 +196,8 @@ class _SalesChartState extends State<SalesChart> {
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
-                              const Color(0xFF4F46E5).withOpacity(0.3),
-                              const Color(0xFF4F46E5).withOpacity(0.0),
+const Color(0xFF4F46E5).withValues(alpha: 0.3),
+              const Color(0xFF4F46E5).withValues(alpha: 0.0),
                             ],
                           ),
                         ),

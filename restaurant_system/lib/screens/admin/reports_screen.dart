@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart' hide TextDirection;
+import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/utils/formatters.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:restaurant_system/services/expense_service.dart';
 import 'package:restaurant_system/services/local_database.dart';
+import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/shift_service.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/report_excel_service.dart';
@@ -104,6 +107,7 @@ class _ReportsScreenState extends State<ReportsScreen>
   Future<void> _loadCurrentTab() async {
     setState(() { _isLoading = true; _error = null; });
     try {
+      await _syncServerOrders();
       switch (_tabController.index) {
         case 0:
           await _loadDashboard();
@@ -120,49 +124,157 @@ class _ReportsScreenState extends State<ReportsScreen>
     if (mounted) setState(() => _isLoading = false);
   }
 
+  Future<void> _syncServerOrders() async {
+    try {
+      final api = context.read<RestaurantApiService>();
+      final fmt = DateFormat('yyyy-MM-dd');
+      final serverOrders = await api.getOrders(
+        startDate: fmt.format(_startDate),
+        endDate: fmt.format(_endDate),
+        limit: 5000,
+      );
+      for (final o in serverOrders) {
+        await OfflineDatabaseService.saveOrder(o.toJson());
+      }
+      debugPrint('[REPORTS] synced ${serverOrders.length} orders from server');
+    } catch (e) {
+      debugPrint('[REPORTS] server sync failed (non-fatal): $e');
+    }
+  }
+
   Future<void> _loadDashboard() async {
     final id = _branchId;
-    if (id.isEmpty) {
-      _dashboardData = null;
-      _expenses = [];
-      _totalExpenses = 0;
-      _netProfit = 0;
-      return;
+    final allBranches = _allBranches || id.isEmpty;
+    final api = context.read<RestaurantApiService>();
+
+    // Load orders from local DB directly (same pattern as Dashboard screen)
+    final db = await OfflineDatabaseService.database;
+    final orderRows = await db.query(
+      '"order"',
+      where: allBranches
+          ? 'created_at >= ? AND created_at <= ? AND (deleted IS NULL OR deleted = 0)'
+          : 'restaurant_id = ? AND created_at >= ? AND created_at <= ? AND (deleted IS NULL OR deleted = 0)',
+      whereArgs: allBranches
+          ? [_startDate.toIso8601String(), _endDate.toIso8601String()]
+          : [id, _startDate.toIso8601String(), _endDate.toIso8601String()],
+      orderBy: 'created_at ASC',
+    );
+    final orderIds = orderRows.map((o) => o['id'] as String).toList();
+    final itemsByOrderId = await LocalDatabase.getItemsByOrderIds(orderIds);
+
+    final allOrders = <Order>[];
+    for (final raw in orderRows) {
+      final map = Map<String, dynamic>.from(raw);
+      final orderId = map['id'] as String;
+      final items = itemsByOrderId[orderId];
+      if (items != null && items.isNotEmpty) {
+        map['items'] = items;
+      }
+      allOrders.add(Order.fromJson(map));
     }
-    final results = await Future.wait([
-      LocalDatabase.getReportsDashboard(id, _startDate, _endDate, allBranches: _allBranches),
-      ExpenseService.getExpensesByDateRange(
-        branchId:  id,
-        startDate: _startDate,
-        endDate:   _endDate,
-        allBranches: _allBranches,
-      ),
-    ]);
-    _dashboardData = results[0] as Map<String, dynamic>;
-    _expenses = List<Map<String, dynamic>>.from(results[1] as List);
-    _totalExpenses = _expenses.fold(0.0, (sum, e) => sum + (e['amount'] as num).toDouble());
-    final summary = _dashboardData!['summary'];
-    final revenue = (summary?['totalRevenue'] as num?)?.toDouble() ?? 0.0;
-    final totalDeliveryFees = (summary?['totalDeliveryFees'] as num?)?.toDouble() ?? 0.0;
-    _netProfit = revenue - _totalExpenses - totalDeliveryFees;
+
+    // Supplement with server orders in date range (dedup by id)
+    try {
+      final fmt = DateFormat('yyyy-MM-dd');
+      final serverOrders = await api.getOrders(
+        startDate: fmt.format(_startDate),
+        endDate:   fmt.format(_endDate),
+        limit: 5000,
+      );
+      final localIds = allOrders.map((o) => o.id).toSet();
+      for (final so in serverOrders) {
+        if (!localIds.contains(so.id)) {
+          allOrders.add(so);
+        }
+      }
+      debugPrint('[REPORTS] loaded ${allOrders.length} orders (${orderRows.length} local + ${serverOrders.length} server)');
+    } catch (e) {
+      debugPrint('[REPORTS] server supplement failed (non-fatal): $e');
+    }
+
+    // Filter by status to revenue-generating only
+    final completedOrders = allOrders.where((o) => o.status != 'CANCELLED' && o.status != 'REJECTED').toList();
+    final totalRevenue = completedOrders.fold<double>(0, (sum, o) => sum + o.total);
+    final totalDeliveryFees = completedOrders.fold<double>(0, (sum, o) => sum + o.deliveryFee);
+    final totalPaid = completedOrders.where((o) => o.isPaid).fold<double>(0, (sum, o) => sum + o.total);
+    final totalUnpaid = completedOrders.where((o) => !o.isPaid).fold<double>(0, (sum, o) => sum + o.total);
+
+    final hourlyMap = <String, double>{};
+    final dailyMap = <String, double>{};
+    final typeCount = <String, int>{};
+    final statusInfo = <String, Map<String, dynamic>>{};
+
+    for (final o in completedOrders) {
+      final raw = o.createdAt.toIso8601String();
+      final hour = raw.length >= 13 ? raw.substring(11, 13) : '00';
+      final date = raw.length >= 10 ? raw.substring(0, 10) : '';
+      hourlyMap[hour] = (hourlyMap[hour] ?? 0) + o.total;
+      dailyMap[date] = (dailyMap[date] ?? 0) + o.total;
+    }
+    for (final o in allOrders) {
+      final type = o.type.toUpperCase();
+      typeCount[type] = (typeCount[type] ?? 0) + 1;
+      final status = o.status.toUpperCase();
+      statusInfo.putIfAbsent(status, () => {'count': 0, 'total': 0.0});
+      statusInfo[status]!['count'] = (statusInfo[status]!['count'] as int) + 1;
+      statusInfo[status]!['total'] = (statusInfo[status]!['total'] as double) + o.total;
+    }
+
+    // Load expenses
+    final expenses = await ExpenseService.getExpensesByDateRange(
+      branchId:  id,
+      startDate: _startDate,
+      endDate:   _endDate,
+      allBranches: allBranches,
+    );
+    final totalExpenses = expenses.fold<double>(0, (sum, e) => sum + (e['amount'] as num).toDouble());
+    final netProfit = totalRevenue - totalExpenses - totalDeliveryFees;
+
+    _dashboardData = {
+      'summary': {
+        'totalOrders':       allOrders.length,
+        'totalRevenue':      totalRevenue,
+        'totalPaid':         totalPaid,
+        'totalUnpaid':       totalUnpaid,
+        'totalDeliveryFees': totalDeliveryFees,
+        'avgOrderValue':     completedOrders.isNotEmpty ? totalRevenue / completedOrders.length : 0.0,
+      },
+      'hourlySales': (hourlyMap.keys.toList()..sort())
+          .map((h) => {'hour': h, 'revenue': hourlyMap[h]}).toList(),
+      'dailySales': (dailyMap.keys.toList()..sort())
+          .map((d) => {'date': d, 'revenue': dailyMap[d]}).toList(),
+      'ordersByType': typeCount.entries
+          .map((e) => {'type': e.key, '_count': e.value}).toList(),
+      'ordersByStatus': statusInfo.entries.map((e) => {
+        'status': e.key,
+        '_count': e.value['count'],
+        '_sum': {'total': e.value['total']},
+      }).toList(),
+    };
+    _expenses = expenses;
+    _totalExpenses = totalExpenses;
+    _netProfit = netProfit;
   }
 
   Future<void> _loadProducts() async {
     final id = _branchId;
-    if (id.isEmpty) { _productsData = null; return; }
-    _productsData = await LocalDatabase.getReportsProducts(id, _startDate, _endDate, allBranches: _allBranches);
+    final allBranches = _allBranches || id.isEmpty;
+    _productsData = await LocalDatabase.getReportsProducts(
+      id.isEmpty ? 'all' : id, _startDate, _endDate, allBranches: allBranches);
   }
 
   Future<void> _loadCustomers() async {
     final id = _branchId;
-    if (id.isEmpty) { _customersData = null; return; }
-    _customersData = await LocalDatabase.getReportsCustomers(id, _startDate, _endDate, allBranches: _allBranches);
+    final allBranches = _allBranches || id.isEmpty;
+    _customersData = await LocalDatabase.getReportsCustomers(
+      id.isEmpty ? 'all' : id, _startDate, _endDate, allBranches: allBranches);
   }
 
   Future<void> _loadAreas() async {
     final id = _branchId;
-    if (id.isEmpty) { _areasData = null; return; }
-    _areasData = await LocalDatabase.getReportsAreas(id, _startDate, _endDate, allBranches: _allBranches);
+    final allBranches = _allBranches || id.isEmpty;
+    _areasData = await LocalDatabase.getReportsAreas(
+      id.isEmpty ? 'all' : id, _startDate, _endDate, allBranches: allBranches);
   }
 
   Future<void> _pickDateRange() async {
@@ -303,8 +415,38 @@ class _ReportsScreenState extends State<ReportsScreen>
               final range = await resolveRange();
               if (range == null) { setDs(() { isWorking = false; workingAction = null; }); return; }
               // Load dashboard + expenses for print
-              final dashboard = await LocalDatabase.getReportsDashboard(
-                  branchId, range.start, range.end);
+              final db = await OfflineDatabaseService.database;
+              final orderRows = await db.query(
+                '"order"',
+                where: 'created_at >= ? AND created_at <= ? AND (deleted IS NULL OR deleted = 0)',
+                whereArgs: [range.start.toIso8601String(), range.end.toIso8601String()],
+                orderBy: 'created_at ASC',
+              );
+              final orderIds = orderRows.map((o) => o['id'] as String).toList();
+              final itemsByOrderId = await LocalDatabase.getItemsByOrderIds(orderIds);
+              final allOrders = <Order>[];
+              for (final raw in orderRows) {
+                final map = Map<String, dynamic>.from(raw);
+                final orderId = map['id'] as String;
+                final items = itemsByOrderId[orderId];
+                if (items != null && items.isNotEmpty) map['items'] = items;
+                allOrders.add(Order.fromJson(map));
+              }
+              final completedOrders = allOrders.where((o) => o.status != 'CANCELLED' && o.status != 'REJECTED').toList();
+              final totalRevenue = completedOrders.fold<double>(0, (sum, o) => sum + o.total);
+              final totalDeliveryFees = completedOrders.fold<double>(0, (sum, o) => sum + o.deliveryFee);
+              final totalPaid = completedOrders.where((o) => o.isPaid).fold<double>(0, (sum, o) => sum + o.total);
+              final totalUnpaid = completedOrders.where((o) => !o.isPaid).fold<double>(0, (sum, o) => sum + o.total);
+              final dashboard = {
+                'summary': {
+                  'totalOrders': allOrders.length,
+                  'totalRevenue': totalRevenue,
+                  'totalPaid': totalPaid,
+                  'totalUnpaid': totalUnpaid,
+                  'totalDeliveryFees': totalDeliveryFees,
+                  'avgOrderValue': completedOrders.isNotEmpty ? totalRevenue / completedOrders.length : 0.0,
+                },
+              };
               final expenseList = await ExpenseService.getExpensesByDateRange(
                 branchId:  branchId,
                 startDate: range.start,
@@ -312,8 +454,8 @@ class _ReportsScreenState extends State<ReportsScreen>
               );
               final totalExp = expenseList.fold<double>(
                   0.0, (s, e) => s + (e['amount'] as num).toDouble());
-              final revenue = (dashboard['summary']?['totalRevenue'] as num?)?.toDouble() ?? 0.0;
-              final deliveryFees = (dashboard['summary']?['totalDeliveryFees'] as num?)?.toDouble() ?? 0.0;
+              final revenue = (dashboard['summary']?['totalRevenue'] as double?) ?? 0.0;
+              final deliveryFees = (dashboard['summary']?['totalDeliveryFees'] as double?) ?? 0.0;
               final netProfit = revenue - totalExp - deliveryFees;
               if (dialogCtx.mounted) Navigator.pop(dialogCtx);
               if (!screenCtx.mounted) return;
@@ -666,6 +808,8 @@ class _ReportsScreenState extends State<ReportsScreen>
     if (_dashboardData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
     if (_dashboardData!['error'] != null) return Center(child: Text('خطأ: ${_dashboardData!['error']}', style: const TextStyle(color: Colors.red)));
     final summary = _dashboardData!['summary'] as Map<String, dynamic>?;
+    final totalOrders = (summary?['totalOrders'] as int?) ?? 0;
+    if (totalOrders == 0) return const Center(child: Text('لا توجد طلبات في هذه الفترة', style: TextStyle(color: Colors.grey)));
     final ordersByStatus = (_dashboardData!['ordersByStatus'] as List?) ?? [];
     final ordersByType = (_dashboardData!['ordersByType'] as List?) ?? [];
     final hourlySales = (_dashboardData!['hourlySales'] as List?) ?? [];

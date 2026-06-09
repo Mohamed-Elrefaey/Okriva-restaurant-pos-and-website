@@ -1,5 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { PrismaClient } from '@prisma/client';
+
+const prisma = new PrismaClient();
 
 export interface AuthRequest extends Request {
   user?: {
@@ -8,6 +11,7 @@ export interface AuthRequest extends Request {
     restaurantId?: string;
     branchId?: string;
   };
+  branch?: { id: string; restaurantId: string; apiKey: string };
 }
 
 const SECRET = process.env.JWT_SECRET ?? 'dev-secret-change-me';
@@ -41,4 +45,45 @@ export function requireAuth(
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });
   }
+}
+
+/**
+ * Dual auth for POS sync: accept EITHER a JWT (Authorization: Bearer …) OR an
+ * API key (X-Api-Key: qs_…). API keys never expire, so the POS keeps syncing
+ * even when its 24h JWT has lapsed — which previously caused the cascade of
+ * 401s on every bulk-sync after re-login.
+ */
+export async function posOrApiKey(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const apiKey = (req.headers['x-api-key'] as string | undefined)?.trim();
+  if (apiKey) {
+    try {
+      const branch = await prisma.branch.findFirst({
+        where: { apiKey, isActive: true },
+        select: { id: true, restaurantId: true, apiKey: true },
+      });
+      if (!branch) {
+        res.status(401).json({ error: 'Invalid API key' });
+        return;
+      }
+      req.branch = branch;
+      req.user = {
+        name:         'pos',
+        role:         'admin',
+        restaurantId: branch.restaurantId,
+        branchId:     branch.id,
+      };
+      next();
+      return;
+    } catch (e: any) {
+      console.error('posOrApiKey:', e);
+      res.status(500).json({ error: e.message });
+      return;
+    }
+  }
+  // No API key: fall through to JWT.
+  requireAuth(req, res, next);
 }

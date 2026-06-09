@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/category_model.dart';
 import 'package:quickserve_shared/models/product_model.dart';
+import 'package:quickserve_shared/models/product_size_model.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
 import 'package:quickserve_shared/utils/category_icons.dart';
 import 'package:quickserve_shared/widgets/menu/product_modal.dart';
@@ -16,6 +17,7 @@ class MenuGrid extends StatefulWidget {
   final double minCardWidth;
   final void Function(Product product)? onProductTap;
   final bool canOrder;
+  final bool isShiftActive;
 
   const MenuGrid({
     super.key,
@@ -28,6 +30,7 @@ class MenuGrid extends StatefulWidget {
     this.minCardWidth = 120,
     this.onProductTap,
     this.canOrder = true,
+    this.isShiftActive = true,
   });
 
   @override
@@ -63,19 +66,37 @@ class _MenuGridState extends State<MenuGrid> {
 
   void _onProductTap(Product product) {
     if (!widget.canOrder) return;
+    if (!widget.isShiftActive) {
+      _showNoShiftSnackBar();
+      return;
+    }
     if (widget.onProductTap != null) {
       widget.onProductTap!(product);
       return;
     }
-    final hasSingleSize = product.sizes.length == 1;
-    final hasNoExtras = product.extras.isEmpty;
-    final isWeight = product.type == ProductType.weight;
-    if (!isWeight && hasSingleSize && hasNoExtras) {
-      final cart = context.read<CartProvider>();
-      final size = product.sizes.isNotEmpty ? product.sizes.first : null;
-      cart.addItem(product: product, size: size);
+    if (product.type == ProductType.weight) {
+      _showProductModal(product);
       return;
     }
+    if (product.sizes.isEmpty) {
+      final cart = context.read<CartProvider>();
+      cart.addItem(product: product);
+    } else {
+      _showSizeSelectionDialog(product);
+    }
+  }
+
+  void _showNoShiftSnackBar() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('لا يمكن إضافة منتجات - يرجى بدء شيفت أولاً'),
+        backgroundColor: Colors.orange,
+        duration: Duration(seconds: 3),
+      ),
+    );
+  }
+
+  void _showProductModal(Product product) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -84,6 +105,41 @@ class _MenuGridState extends State<MenuGrid> {
       ),
       builder: (_) => ProductModal(product: product),
     );
+  }
+
+  Future<void> _showSizeSelectionDialog(Product product) async {
+    final selectedSize = await showDialog<ProductSize>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(product.nameAr, textAlign: TextAlign.right),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView(
+              shrinkWrap: true,
+              children: product.sizes.map((size) =>
+                ListTile(
+                  title: Text(size.nameAr),
+                  trailing: Text(
+                    '${size.price.toStringAsFixed(0)} ج.م',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Theme.of(ctx).colorScheme.primary,
+                    ),
+                  ),
+                  onTap: () => Navigator.pop(ctx, size),
+                ),
+              ).toList(),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (selectedSize != null && mounted) {
+      final cart = context.read<CartProvider>();
+      cart.addItem(product: product, size: selectedSize);
+    }
   }
 
   Category? get _selectedCategory {

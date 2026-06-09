@@ -107,7 +107,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
-                    value: selectedCat,
+                    initialValue: selectedCat,
                     decoration: const InputDecoration(labelText: 'التصنيف'),
                     items: ExpenseCategory.all
                         .map((c) => DropdownMenuItem(value: c, child: Text(c)))
@@ -313,7 +313,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
       itemCount: _expenses.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 4),
+      separatorBuilder: (_, _) => const SizedBox(height: 4),
       itemBuilder: (_, i) => _buildExpenseRow(_expenses[i]),
     );
   }
@@ -408,7 +408,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceVariant,
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
         border: Border(top: BorderSide(color: Colors.grey.shade300)),
       ),
       child: Row(

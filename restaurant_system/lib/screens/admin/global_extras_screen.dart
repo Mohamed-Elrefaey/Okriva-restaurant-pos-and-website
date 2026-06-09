@@ -1,6 +1,5 @@
 import 'dart:io' show File, Directory, Platform;
 import 'package:excel/excel.dart' hide Border;
-import '../../services/excel_import_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
@@ -11,7 +10,6 @@ import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import '../../services/local_data_service.dart';
 import '../../services/restaurant_api_service.dart';
-import '../../services/catalog/catalog_server_sync.dart';
 
 class GlobalExtrasScreen extends StatefulWidget {
   const GlobalExtrasScreen({super.key});
@@ -31,7 +29,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final branchId = context.read<BranchProvider>().currentBranchId;
       if (mounted && branchId != null) {
-        context.read<GlobalExtrasProvider>().loadExtras(branchId);
+        context.read<GlobalExtrasProvider>().loadExtras();
       }
     });
   }
@@ -52,7 +50,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
     final id = _branchProvider?.currentBranchId;
     if (id == null || id == _lastBranchId) return;
     _lastBranchId = id;
-    if (mounted) context.read<GlobalExtrasProvider>().loadExtras(id);
+    if (mounted) context.read<GlobalExtrasProvider>().loadExtras();
   }
 
   @override
@@ -425,20 +423,19 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
             onPressed: () async {
               if (nameArCtrl.text.isEmpty || priceCtrl.text.isEmpty) return;
               final price = double.tryParse(priceCtrl.text) ?? 0;
-              final savedId = await LocalDataService.saveExtra({
+              final api = context.read<RestaurantApiService>();
+              final extrasProvider = context.read<GlobalExtrasProvider>();
+              await LocalDataService.saveExtra({
                 'nameAr': nameArCtrl.text,
                 'name': nameArCtrl.text,
                 'price': price,
                 'isActive': true,
               });
-              if (ctx.mounted) {
-                context.read<GlobalExtrasProvider>().loadExtras(branchId);
+              if (ctx.mounted) Navigator.pop(ctx);
+              await api.createGlobalExtra(name: nameArCtrl.text, nameAr: nameArCtrl.text, price: price);
+              if (mounted) {
+                extrasProvider.loadExtras();
               }
-              Navigator.pop(ctx);
-              // Fire-and-forget server sync
-              final api = context.read<RestaurantApiService>();
-              api.createGlobalExtra(name: nameArCtrl.text, nameAr: nameArCtrl.text, price: price).catchError((_) {});
-              CatalogServerSync.pushCatalogToServer().catchError((_) {});
             },
             child: const Text('إضافة'),
           ),
@@ -477,6 +474,8 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
           ElevatedButton(
             onPressed: () async {
               final price = double.tryParse(priceCtrl.text) ?? extra.price;
+              final api = context.read<RestaurantApiService>();
+              final extrasProvider = context.read<GlobalExtrasProvider>();
               await LocalDataService.saveExtra({
                 'id': extra.id,
                 'nameAr': nameArCtrl.text,
@@ -484,14 +483,11 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
                 'price': price,
                 'isActive': extra.isActive,
               });
-              if (ctx.mounted) {
-                context.read<GlobalExtrasProvider>().loadExtras(branchId);
+              if (ctx.mounted) Navigator.pop(ctx);
+              await api.updateGlobalExtra(id: extra.id, name: nameArCtrl.text, nameAr: nameArCtrl.text, price: price);
+              if (mounted) {
+                extrasProvider.loadExtras();
               }
-              Navigator.pop(ctx);
-              // Fire-and-forget server sync
-              final api = context.read<RestaurantApiService>();
-              api.updateGlobalExtra(id: extra.id, name: nameArCtrl.text, nameAr: nameArCtrl.text, price: price).catchError((_) {});
-              CatalogServerSync.pushCatalogToServer().catchError((_) {});
             },
             child: const Text('حفظ'),
           ),
@@ -501,6 +497,8 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
   }
 
   void _deleteExtra(String id, String branchId) async {
+    final api = context.read<RestaurantApiService>();
+    final extrasProvider = context.read<GlobalExtrasProvider>();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -523,31 +521,29 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
       try {
         await LocalDataService.deleteExtra(id);
       } catch (_) {}
+      await api.deleteGlobalExtra(id);
       if (mounted) {
-        context.read<GlobalExtrasProvider>().loadExtras(branchId);
+        extrasProvider.loadExtras();
       }
-      // Fire-and-forget server sync
-      context.read<RestaurantApiService>().deleteGlobalExtra(id).catchError((_) {});
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
     }
   }
 
   Future<void> _reactivateExtra(GlobalExtra extra, String branchId) async {
-    try {
-      await LocalDataService.saveExtra({
-        'id': extra.id,
-        'nameAr': extra.nameAr,
-        'name': extra.name,
-        'price': extra.price,
-        'isActive': true,
-      });
-      if (mounted) {
-        context.read<GlobalExtrasProvider>().loadExtras(branchId);
-      }
-      // Fire-and-forget server sync
-      context.read<RestaurantApiService>().updateGlobalExtra(id: extra.id, isActive: true).catchError((_) {});
-      CatalogServerSync.pushCatalogToServer().catchError((_) {});
-    } catch (e) {
+      final api = context.read<RestaurantApiService>();
+      final extrasProvider = context.read<GlobalExtrasProvider>();
+      try {
+        await LocalDataService.saveExtra({
+          'id': extra.id,
+          'nameAr': extra.nameAr,
+          'name': extra.name,
+          'price': extra.price,
+          'isActive': true,
+        });
+        await api.updateGlobalExtra(id: extra.id, isActive: true);
+        if (mounted) {
+          extrasProvider.loadExtras();
+        }
+      } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('فشل الإعادة: $e'), backgroundColor: AppTheme.errorColor),
@@ -558,6 +554,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
 
   Future<void> _uploadExtrasExcel(String branchId) async {
     try {
+      final api = context.read<RestaurantApiService>();
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['xlsx', 'xls'],
@@ -603,8 +600,16 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
             if (v == null) continue;
             // Extract text: try .text on value (TextSpan), else toString()
             String key;
-            try { key = ((v as dynamic).text as String? ?? '').trim(); }
-            catch (_) { key = v.toString().trim(); }
+            if (v is TextCellValue) {
+              key = v.value.text ?? '';
+            } else if (v is IntCellValue) {
+              key = v.value.toString();
+            } else if (v is DoubleCellValue) {
+              key = v.value.toString();
+            } else {
+              key = v.toString();
+            }
+            key = key.trim();
             if (key.isNotEmpty) headers[key.toLowerCase()] = i;
           } catch (_) {}
         }
@@ -633,8 +638,10 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
               if (cell == null) return '';
               final v = cell.value;
               if (v == null) return '';
-              try { return ((v as dynamic).text as String? ?? '').trim(); }
-              catch (_) { return v.toString().trim(); }
+              if (v is TextCellValue) return v.value.text ?? '';
+              if (v is IntCellValue) return v.value.toString();
+              if (v is DoubleCellValue) return v.value.toString();
+              return v.toString().trim();
             }
 
             double readPrice(int? idx) {
@@ -655,12 +662,11 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
             final display = nameAr.isNotEmpty ? nameAr : nameEn;
             if (display.isEmpty) { skipped++; continue; }
 
-            await LocalDataService.saveExtra({
-              'nameAr':   nameAr.isNotEmpty ? nameAr : display,
-              'name':     nameEn.isNotEmpty ? nameEn : display,
-              'price':    readPrice(priceCol),
-              'isActive': true,
-            });
+            await api.createGlobalExtra(
+              name:   nameEn.isNotEmpty ? nameEn : display,
+              nameAr: nameAr.isNotEmpty ? nameAr : display,
+              price:  readPrice(priceCol),
+            );
             saved++;
           } catch (rowErr) {
             skipped++;
@@ -671,7 +677,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
       }
 
       if (!mounted) return;
-      context.read<GlobalExtrasProvider>().loadExtras(branchId);
+      context.read<GlobalExtrasProvider>().loadExtras();
       await showDialog(
         context: context,
         builder: (ctx) => AlertDialog(

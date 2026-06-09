@@ -8,7 +8,6 @@ import 'package:quickserve_shared/models/global_extra_model.dart';
 import 'package:quickserve_shared/providers/orders_provider.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/utils/category_icons.dart';
-import 'package:restaurant_system/services/local_auth_service.dart';
 
 class EditOrderDialog extends StatefulWidget {
   final Order order;
@@ -58,8 +57,7 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
   Future<void> _loadData() async {
     final provider = context.read<ProductsProvider>();
     if (provider.products.isEmpty) {
-      final rid = LocalAuthService.currentRestaurantId;
-      await provider.loadData(restaurantId: rid);
+      await provider.loadData();
     }
     if (mounted) {
       setState(() {
@@ -636,7 +634,7 @@ class _ProductConfigSheetState extends State<_ProductConfigSheet> {
   ProductSize? _selectedSize;
   int _quantity = 1;
   final TextEditingController _notesController = TextEditingController();
-  List<GlobalExtra> _selectedExtras = [];
+  final List<GlobalExtra> _selectedExtras = [];
 
   @override
   void initState() {
