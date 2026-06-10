@@ -68,6 +68,8 @@ Name: "autostart";    Description: "تشغيل تلقائي عند بدء Window
 [Files]
 ; Copy ALL files from Flutter release build
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; VC++ 2015-2022 Redistributable — extracted to {tmp}, deleted after install
+Source: "D:\QuickServe\pos resturant - only\installer\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
 ; Desktop shortcut
@@ -85,6 +87,11 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
   Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
+; Install VC++ 2015-2022 Runtime silently — skipped if already present
+Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; \
+  StatusMsg: "تثبيت المكتبات المطلوبة..."; \
+  Check: VCRedistNeedsInstall
+
 ; Launch app after install
 Filename: "{app}\{#MyAppExeName}"; \
   Description: "تشغيل {#MyAppName}"; \
@@ -95,6 +102,19 @@ Filename: "{app}\{#MyAppExeName}"; \
 Type: filesandordirs; Name: "{localappdata}\{#MyAppName}"
 
 [Code]
+function VCRedistNeedsInstall(): Boolean;
+var
+  Installed: Cardinal;
+begin
+  // Skip if VC++ 2015-2022 x64 runtime is already installed
+  Result := not (
+    RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Installed', Installed) and
+    (Installed = 1)
+  );
+  if not Result then
+    Log('VC++ Redistributable already installed — skipping');
+end;
+
 function InitializeSetup(): Boolean;
 var
   ResultCode: Integer;
