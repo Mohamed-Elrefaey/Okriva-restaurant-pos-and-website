@@ -51,16 +51,23 @@ router.post('/upload-image', async (req, res) => {
     const ext = ['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(rawExt) ? rawExt : '.jpg';
     const safeName = `${Date.now()}_${Math.random().toString(36).slice(2)}${ext}`;
 
-    // Save to uploads/products/ (relative to compiled dist/ → ../uploads/products/)
-    const uploadsDir = path.join(__dirname, '../uploads/products');
+    // Save to uploads/products/
+    // __dirname in compiled output = backend/dist/routes/ → go up two levels
+    const uploadsDir = path.join(__dirname, '../../uploads/products');
     if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
     fs.writeFileSync(path.join(uploadsDir, safeName), buffer);
 
-    // Build absolute URL from request host so Flutter + browser can both access it
-    const protocol = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
-    const host = req.get('host') ?? `localhost:5000`;
-    const url = `${protocol}://${host}/uploads/products/${safeName}`;
+    // Build absolute URL — prefer SERVER_URL env var so web clients get the real IP
+    // (req.get('host') returns 'localhost:5000' when called from the same machine)
+    const baseUrl = process.env.SERVER_URL
+      ? process.env.SERVER_URL.replace(/\/$/, '')
+      : (() => {
+          const protocol = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
+          const host = req.get('host') ?? `localhost:5000`;
+          return `${protocol}://${host}`;
+        })();
+    const url = `${baseUrl}/uploads/products/${safeName}`;
 
     return res.json({ url });
   } catch (err: any) {
