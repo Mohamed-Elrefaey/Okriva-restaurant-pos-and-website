@@ -79,9 +79,15 @@ class _MenuGridState extends State<MenuGrid> {
       return;
     }
     if (product.sizes.isEmpty) {
+      // No sizes → add with base price
       final cart = context.read<CartProvider>();
       cart.addItem(product: product);
+    } else if (product.sizes.length == 1) {
+      // Exactly one size → add directly, no dialog needed
+      final cart = context.read<CartProvider>();
+      cart.addItem(product: product, size: product.sizes.first);
     } else {
+      // Multiple sizes → show selection dialog
       _showSizeSelectionDialog(product);
     }
   }
