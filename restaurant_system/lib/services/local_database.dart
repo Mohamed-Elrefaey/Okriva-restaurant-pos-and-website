@@ -3047,21 +3047,48 @@ class LocalDatabase {
   }
 
   /// Returns all order_item rows for the given order IDs, grouped by order_id.
-  /// Used to enrich order maps with items before parsing into [Order] objects.
+  /// Extras from order_item_extra are fetched in a single batch and embedded
+  /// into each item map so Order.fromJson / OrderItem.fromJson populate extras.
   static Future<Map<String, List<Map<String, dynamic>>>> getItemsByOrderIds(
       List<String> orderIds) async {
     if (orderIds.isEmpty) return {};
     final db = await _db;
     final placeholders = List.filled(orderIds.length, '?').join(',');
-    final rows = await db.rawQuery(
+    final itemRows = await db.rawQuery(
       'SELECT * FROM order_item WHERE order_id IN ($placeholders)',
       orderIds,
     );
+    if (itemRows.isEmpty) return {};
+
+    // Batch-fetch all extras for these items in one query.
+    final itemIds = itemRows
+        .map((r) => r['id'] as String? ?? '')
+        .where((id) => id.isNotEmpty)
+        .toList();
+    final extraPlaceholders = List.filled(itemIds.length, '?').join(',');
+    final extraRows = await db.rawQuery(
+      'SELECT * FROM order_item_extra WHERE order_item_id IN ($extraPlaceholders)',
+      itemIds,
+    );
+
+    // Group extras by order_item_id.
+    final extrasByItemId = <String, List<Map<String, dynamic>>>{};
+    for (final e in extraRows) {
+      final itemId = e['order_item_id'] as String? ?? '';
+      if (itemId.isNotEmpty) {
+        extrasByItemId.putIfAbsent(itemId, () => []).add(Map<String, dynamic>.from(e));
+      }
+    }
+
+    // Build result grouped by order_id with extras embedded.
     final result = <String, List<Map<String, dynamic>>>{};
-    for (final row in rows) {
+    for (final row in itemRows) {
       final orderId = row['order_id'] as String? ?? '';
+      final itemId  = row['id']       as String? ?? '';
       if (orderId.isNotEmpty) {
-        result.putIfAbsent(orderId, () => []).add(Map<String, dynamic>.from(row));
+        final item = Map<String, dynamic>.from(row);
+        item['extras'] = extrasByItemId[itemId] ?? [];
+        result.putIfAbsent(orderId, () => []).add(item);
       }
     }
     return result;
