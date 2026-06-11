@@ -22,15 +22,23 @@ const storage = multer.diskStorage({
   },
 });
 
+const ALLOWED_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+const ALLOWED_EXTS  = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+
 const upload = multer({
   storage,
-  limits:     { fileSize: 5 * 1024 * 1024 }, // 5 MB max
+  limits:     { fileSize: 10 * 1024 * 1024 }, // 10 MB max
   fileFilter: (_req, file, cb) => {
-    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (allowed.includes(file.mimetype)) {
+    const ext = path.extname(file.originalname).toLowerCase();
+    // Accept known image MIME types OR application/octet-stream with a valid image extension
+    // (Flutter's http package sends octet-stream when no contentType is set)
+    const mimeOk = ALLOWED_MIMES.includes(file.mimetype);
+    const extOk  = ALLOWED_EXTS.includes(ext);
+    if (mimeOk || (file.mimetype === 'application/octet-stream' && extOk)) {
       cb(null, true);
     } else {
-      cb(new Error('Only JPG, PNG, WebP images are allowed'));
+      console.log(`Rejected upload: mime=${file.mimetype} ext=${ext}`);
+      cb(new Error(`Unsupported file type (${file.mimetype}). Use JPG, PNG, or WebP.`));
     }
   },
 });

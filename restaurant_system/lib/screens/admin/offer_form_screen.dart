@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http_parser/http_parser.dart';
 import 'package:provider/provider.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
@@ -95,7 +96,10 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
     try {
       final uri     = Uri.parse('${UrlHelper.getBaseUrl()}/api/uploads/image');
       final request = http.MultipartRequest('POST', uri)
-        ..files.add(http.MultipartFile.fromBytes('image', bytes, filename: fileName));
+        ..files.add(http.MultipartFile.fromBytes(
+            'image', bytes,
+            filename: fileName,
+            contentType: MediaType.parse(_mimeFromFilename(fileName))));
 
       final streamed = await request.send().timeout(const Duration(seconds: 30));
       final body     = await streamed.stream.bytesToString();
@@ -115,6 +119,16 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
       }
     } catch (_) {
       setState(() => _isUploadingImage = false);
+    }
+  }
+
+  String _mimeFromFilename(String filename) {
+    final ext = filename.split('.').last.toLowerCase();
+    switch (ext) {
+      case 'png':  return 'image/png';
+      case 'webp': return 'image/webp';
+      case 'gif':  return 'image/gif';
+      default:     return 'image/jpeg';
     }
   }
 

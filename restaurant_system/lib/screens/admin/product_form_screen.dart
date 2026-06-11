@@ -1,9 +1,11 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/providers/global_extras_provider.dart';
 import 'package:quickserve_shared/models/product_model.dart';
@@ -11,7 +13,6 @@ import 'package:quickserve_shared/models/category_model.dart';
 import 'package:quickserve_shared/models/product_size_model.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
-import 'dart:convert';
 
 class ProductFormScreen extends StatefulWidget {
   final Product? product;
@@ -132,6 +133,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             'image',
             bytes,
             filename: fileName,
+            // Explicit MIME type — without this, http sends application/octet-stream
+            // which multer's fileFilter rejects
+            contentType: MediaType.parse(_mimeFromFilename(fileName)),
           ),
         );
 
@@ -255,6 +259,16 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         }
         _showError(msg);
       }
+    }
+  }
+
+  String _mimeFromFilename(String filename) {
+    final ext = filename.split('.').last.toLowerCase();
+    switch (ext) {
+      case 'png':  return 'image/png';
+      case 'webp': return 'image/webp';
+      case 'gif':  return 'image/gif';
+      default:     return 'image/jpeg';
     }
   }
 
