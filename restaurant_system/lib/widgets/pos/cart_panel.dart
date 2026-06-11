@@ -320,6 +320,19 @@ class _CartPanelState extends State<CartPanel> {
         cashierName: cashierName,
       ).catchError((e) { debugPrint('⚠️ خطأ طباعة المطبخ المحلي: $e'); });
 
+      // ── طباعة إيصال العميل فوراً (PICKUP فقط — العميل متواجد) ──
+      // PICKUP_UNPAID = العميل غير متواجد → مطبخ فقط
+      // PICKUP / PICKUP_PAID = العميل موجود → مطبخ + عميل
+      if (localIsPaid) {
+        _printCustomerFromLocal(
+          printService: printService,
+          orderData: orderData,
+          localId: localId,
+          localOrderNumber: localOrderNumber,
+          cashierName: cashierName,
+        ).catchError((e) { debugPrint('⚠️ خطأ طباعة إيصال العميل: $e'); });
+      }
+
       // مسح السلة فوراً
       cart.clearCart();
 
@@ -425,6 +438,64 @@ class _CartPanelState extends State<CartPanel> {
     );
 
     await printService.printKitchenReceiptFromOrder(syntheticOrder);
+  }
+
+  /// طباعة إيصال العميل (Pickup Invoice) فوراً من البيانات المحلية.
+  /// تُستدعى فقط عندما يكون العميل متواجداً (PICKUP / PICKUP_PAID).
+  Future<void> _printCustomerFromLocal({
+    required PrintService printService,
+    required Map<String, dynamic> orderData,
+    required String localId,
+    required String localOrderNumber,
+    String? cashierName,
+  }) async {
+    final rawItems = orderData['items'] as List? ?? [];
+    final items = rawItems.map<OrderItem>((item) {
+      final rawExtras = (item['extras'] as List?) ?? [];
+      final extras = rawExtras.map<OrderItemExtra>((e) => OrderItemExtra(
+        id: '',
+        extraId: e['extraId'] as String? ?? '',
+        extraName: e['extraName'] as String? ?? '',
+        quantity: (e['quantity'] as num?)?.toInt() ?? 1,
+        unitPrice: (e['unitPrice'] as num?)?.toDouble() ?? 0,
+        totalPrice: (e['totalPrice'] as num?)?.toDouble() ?? 0,
+      )).toList();
+      return OrderItem(
+        id: item['productId'] as String? ?? '',
+        productId: item['productId'] as String? ?? '',
+        productName: item['productName'] as String? ?? '',
+        sizeId: item['sizeId'] as String?,
+        sizeName: item['sizeName'] as String?,
+        sizePrice: (item['sizePrice'] as num?)?.toDouble() ?? 0,
+        quantity: (item['quantity'] as num?)?.toInt() ?? 1,
+        unitPrice: (item['unitPrice'] as num?)?.toDouble() ?? 0,
+        totalPrice: (item['totalPrice'] as num?)?.toDouble() ?? 0,
+        notes: item['notes'] as String?,
+        extras: extras,
+      );
+    }).toList();
+
+    final now = DateTime.now();
+    final syntheticOrder = Order(
+      id: localId,
+      orderNumber: localOrderNumber,
+      simpleOrderNumber: localOrderNumber,
+      cashierName: cashierName,
+      type: orderData['type'] as String? ?? 'PICKUP',
+      status: 'COMPLETED',
+      customerId: '',
+      customerPhone: orderData['customerPhone'] as String? ?? '',
+      customerName: orderData['customerName'] as String?,
+      tableNumber: orderData['tableNumber'] as String?,
+      subtotal: (orderData['subtotal'] as num?)?.toDouble() ?? 0,
+      total: (orderData['total'] as num?)?.toDouble() ?? 0,
+      items: items,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    await printService.printPickupInvoice(syntheticOrder);
+    await printService.openCashDrawer();
   }
 
   /// Saves the delivery address from an order as a customer address record
@@ -545,19 +616,7 @@ class _CartPanelState extends State<CartPanel> {
           }
         }
 
-        // المطبخ طُبع مسبقاً محلياً بالرقم المحلي — نستخدم نفس الرقم في إيصال العميل
-        // حتى يتطابق الرقمان (الخادم قد يعطي رقماً مختلفاً من عداده الخاص).
-        final orderForPrint = Order.fromJson({
-          ...order.toJson(),
-          'simpleOrderNumber': localSimpleOrderNumber,
-        });
-
-        // طباعة إيصال العميل فقط من بيانات السيرفر (مع رقم الطلب المحلي)
-        if (mounted) {
-          _printCustomerReceiptsOnly(orderForPrint).catchError((e) {
-            debugPrint('⚠️ خطأ الطباعة (غير حارج): $e');
-          });
-        }
+        // لا طباعة هنا — إيصال العميل طُبع مسبقاً محلياً في _printCustomerFromLocal
       } else {
         // السيرفر رفض الطلب — الطلب محفوظ محلياً بالفعل
         debugPrint('⚠️ السيرفر رفض الطلب — محفوظ محلياً');
@@ -567,20 +626,6 @@ class _CartPanelState extends State<CartPanel> {
     }
   }
 
-
-  /// طباعة إيصال العميل (فقط) باستخدام بيانات السيرفر الكاملة.
-  /// المطبخ طُبع مسبقاً من البيانات المحلية في [_printKitchenFromLocal].
-  ///
-  //   PICKUP / PICKUP_PAID → customer receipt + cash drawer.
-  //   DINE_IN / DELIVERY / PICKUP_UNPAID → no action here; receipts print
-  //       at payment time in unpaid_orders_screen.dart.
-  Future<void> _printCustomerReceiptsOnly(Order order) async {
-    final printService = context.read<PrintService>();
-    if (order.type == 'PICKUP' || order.type == 'PICKUP_PAID') {
-      await printService.printPickupInvoice(order);
-      await printService.openCashDrawer();
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
