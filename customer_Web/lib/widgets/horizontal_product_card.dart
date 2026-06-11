@@ -163,6 +163,7 @@ class HorizontalProductCard extends StatelessWidget {
         fit: BoxFit.cover,
         width: 100,
         height: 100,
+        headers: const {'Cache-Control': 'no-cache'},
         loadingBuilder: (context, child, progress) {
           if (progress == null) return child;
           return Container(

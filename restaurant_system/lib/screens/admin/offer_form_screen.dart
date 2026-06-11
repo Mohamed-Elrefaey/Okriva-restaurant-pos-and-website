@@ -391,6 +391,17 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                       child: Image.network(
                         _imageUrlCtrl.text,
                         fit: BoxFit.cover,
+                        headers: const {'Cache-Control': 'no-cache'},
+                        loadingBuilder: (context, child, progress) {
+                          if (progress == null) return child;
+                          return const Center(
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          );
+                        },
                         errorBuilder: (ctx, err, stk) =>
                             Icon(Icons.broken_image, color: Colors.grey[400], size: 32),
                       ),

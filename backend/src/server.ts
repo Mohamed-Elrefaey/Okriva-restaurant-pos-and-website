@@ -698,7 +698,19 @@ export function buildApp(): express.Express {
   // ── Static: serve uploaded product images ─────────────────────────────
   // Files land in backend/uploads/ (one level up from compiled dist/__dirname)
   const uploadsPath = path.join(__dirname, '../uploads');
-  app.use('/uploads', express.static(uploadsPath, { maxAge: '7d' }));
+  app.use('/uploads', express.static(uploadsPath, {
+    maxAge: '1d',
+    etag: true,
+    setHeaders: (res, filePath) => {
+      const ext = path.extname(filePath).toLowerCase();
+      const mimeMap: Record<string, string> = {
+        '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+        '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif',
+      };
+      const contentType = mimeMap[ext];
+      if (contentType) res.setHeader('Content-Type', contentType);
+    },
+  }));
 
   // ── Static: serve the Flutter customer web build, same-origin ──────────
   const webBuildPath = path.join(__dirname, '../../customer_Web/build/web');

@@ -325,7 +325,39 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                             child: Image.network(
                               imageUrl,
                               fit: BoxFit.cover,
-                              errorBuilder: (ctx, err, stk) => _imagePlaceholder(),
+                              headers: const {'Cache-Control': 'no-cache'},
+                              loadingBuilder: (context, child, progress) {
+                                if (progress == null) return child;
+                                return Container(
+                                  color: const Color(0xFF1E293B),
+                                  child: Center(
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        CircularProgressIndicator(
+                                          value: progress.expectedTotalBytes != null
+                                              ? progress.cumulativeBytesLoaded /
+                                                  progress.expectedTotalBytes!
+                                              : null,
+                                          color: Colors.orange,
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          'جاري تحميل الصورة...',
+                                          style: TextStyle(
+                                            color: Colors.grey.shade400,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                              errorBuilder: (ctx, err, stk) {
+                                debugPrint('❌ Image load error: $err | URL: $imageUrl');
+                                return _imagePlaceholder();
+                              },
                             ),
                           ),
                           Positioned(
