@@ -691,13 +691,19 @@ export function buildApp(): express.Express {
     res.redirect('/admindev');
   });
 
+  // ── Static: serve uploaded product images ─────────────────────────────
+  // Files land in backend/uploads/ (one level up from compiled dist/__dirname)
+  const uploadsPath = path.join(__dirname, '../uploads');
+  app.use('/uploads', express.static(uploadsPath, { maxAge: '7d' }));
+
   // ── Static: serve the Flutter customer web build, same-origin ──────────
   const webBuildPath = path.join(__dirname, '../../customer_Web/build/web');
   app.use(express.static(webBuildPath));
   app.get('*', (req, res, next) => {
     if (
       req.path.startsWith('/api/') ||
-      req.path.startsWith('/socket.io/')
+      req.path.startsWith('/socket.io/') ||
+      req.path.startsWith('/uploads/')
     ) return next();
     res.sendFile(path.join(webBuildPath, 'index.html'), (err) => {
       if (err) {

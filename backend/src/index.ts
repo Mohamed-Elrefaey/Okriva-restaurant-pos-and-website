@@ -21,7 +21,7 @@ setupSocket(io);
 
 const prisma = new PrismaClient();
 
-/** Ensure all tables exist — runs idempotent CREATE TABLE IF NOT EXISTS.
+/** Ensure all tables and columns exist — runs idempotent DDL.
  *  Covers new installs and DB schema upgrades for portable deployments. */
 async function ensureSchema(): Promise<void> {
   try {
@@ -34,6 +34,7 @@ async function ensureSchema(): Promise<void> {
         "nameAr"      TEXT NOT NULL,
         "price"       REAL NOT NULL,
         "sku"         TEXT,
+        "cost"        REAL NOT NULL DEFAULT 0,
         "prepTime"    INTEGER NOT NULL DEFAULT 15,
         "isAvailable" BOOLEAN NOT NULL DEFAULT 1,
         CONSTRAINT "ProductSize_productId_fkey"
@@ -43,6 +44,26 @@ async function ensureSchema(): Promise<void> {
     await prisma.$executeRawUnsafe(
       `CREATE INDEX IF NOT EXISTS "ProductSize_productId_idx" ON "ProductSize"("productId")`
     );
+
+    // Product table — add missing columns for existing installs (SQLite ALTER TABLE ADD COLUMN is idempotent-safe via try/catch)
+    const productColumns: [string, string][] = [
+      ['description', 'TEXT'],
+      ['imageUrl',    'TEXT'],
+      ['type',        "TEXT NOT NULL DEFAULT 'FIXED'"],
+      ['cost',        'REAL NOT NULL DEFAULT 0'],
+      ['prepTime',    'INTEGER NOT NULL DEFAULT 15'],
+    ];
+    for (const [col, colDef] of productColumns) {
+      try {
+        await prisma.$executeRawUnsafe(`ALTER TABLE "Product" ADD COLUMN "${col}" ${colDef}`);
+      } catch (_) { /* column already exists */ }
+    }
+
+    // ProductSize — add cost column for existing installs
+    try {
+      await prisma.$executeRawUnsafe(`ALTER TABLE "ProductSize" ADD COLUMN "cost" REAL NOT NULL DEFAULT 0`);
+    } catch (_) { /* already exists */ }
+
     console.log('✅ Schema check complete');
   } catch (e: any) {
     console.warn('⚠️  Schema ensure failed (non-fatal):', e.message);

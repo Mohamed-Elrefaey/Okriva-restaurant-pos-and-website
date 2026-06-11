@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { resolveBranchId } from './_helpers';
+import fs from 'fs';
+import path from 'path';
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -26,6 +28,43 @@ router.get('/', async (req, res) => {
     return res.json(products);
   } catch (err: any) {
     console.error('GET /products:', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/products/upload-image — accepts base64 image, saves to disk, returns URL
+router.post('/upload-image', async (req, res) => {
+  try {
+    const { image, fileName } = req.body as { image?: string; fileName?: string };
+    if (!image || !fileName) {
+      return res.status(400).json({ error: 'Missing image or fileName' });
+    }
+
+    // Decode base64 and validate size (max 10 MB)
+    const buffer = Buffer.from(image, 'base64');
+    if (buffer.length > 10 * 1024 * 1024) {
+      return res.status(400).json({ error: 'Image too large (max 10 MB)' });
+    }
+
+    // Only allow safe image extensions
+    const rawExt = path.extname(fileName).toLowerCase();
+    const ext = ['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(rawExt) ? rawExt : '.jpg';
+    const safeName = `${Date.now()}_${Math.random().toString(36).slice(2)}${ext}`;
+
+    // Save to uploads/products/ (relative to compiled dist/ → ../uploads/products/)
+    const uploadsDir = path.join(__dirname, '../uploads/products');
+    if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+
+    fs.writeFileSync(path.join(uploadsDir, safeName), buffer);
+
+    // Build absolute URL from request host so Flutter + browser can both access it
+    const protocol = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
+    const host = req.get('host') ?? `localhost:5000`;
+    const url = `${protocol}://${host}/uploads/products/${safeName}`;
+
+    return res.json({ url });
+  } catch (err: any) {
+    console.error('POST /products/upload-image:', err);
     return res.status(500).json({ error: err.message });
   }
 });

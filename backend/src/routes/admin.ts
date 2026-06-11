@@ -51,7 +51,7 @@ router.post('/products', async (req: Request, res) => {
   try {
     const branchId = await resolveBranchId(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
-    const { name, nameAr, price, categoryId, isActive, isAvailable, sizes } = req.body;
+    const { name, nameAr, description, imageUrl, type, price, cost, prepTime, categoryId, isActive, isAvailable, sizes } = req.body;
 
     const sizesList: any[] = Array.isArray(sizes) ? sizes : [];
 
@@ -59,11 +59,16 @@ router.post('/products', async (req: Request, res) => {
       data: {
         name,
         nameAr,
-        price: Number(price ?? 0),
+        description:  description  || null,
+        imageUrl:     imageUrl     || null,
+        type:         type === 'WEIGHT' ? 'WEIGHT' : 'FIXED',
+        price:        Number(price ?? 0),
+        cost:         Number(cost ?? 0),
+        prepTime:     Number(prepTime ?? 15),
         categoryId,
         branchId,
-        isActive: isActive ?? true,
-        isAvailable: isAvailable ?? true,
+        isActive:     isActive    ?? true,
+        isAvailable:  isAvailable ?? true,
         sizes: sizesList.length > 0 ? {
           create: sizesList
             .filter((s: any) => s?.name || s?.nameAr)
@@ -72,6 +77,7 @@ router.post('/products', async (req: Request, res) => {
               nameAr:      s.nameAr  || s.name   || '',
               price:       Number(s.price ?? 0),
               sku:         s.sku     ?? null,
+              cost:        Number(s.cost ?? 0),
               prepTime:    Number(s.prepTime ?? 15),
               isAvailable: s.isAvailable ?? true,
             })),
@@ -92,7 +98,7 @@ router.put('/products/:id', async (req: Request, res) => {
   try {
     const branchId = await resolveBranchId(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
-    const { name, nameAr, price, categoryId, isActive, isAvailable, sizes } = req.body;
+    const { name, nameAr, description, imageUrl, type, price, cost, prepTime, categoryId, isActive, isAvailable, sizes } = req.body;
 
     const sizesList: any[] = Array.isArray(sizes) ? sizes : [];
 
@@ -104,7 +110,12 @@ router.put('/products/:id', async (req: Request, res) => {
       data: {
         name,
         nameAr,
-        price:       price       !== undefined ? Number(price) : undefined,
+        description:  description  !== undefined ? (description || null) : undefined,
+        imageUrl:     imageUrl     !== undefined ? (imageUrl    || null) : undefined,
+        type:         type         !== undefined ? (type === 'WEIGHT' ? 'WEIGHT' : 'FIXED') : undefined,
+        price:        price        !== undefined ? Number(price) : undefined,
+        cost:         cost         !== undefined ? Number(cost)  : undefined,
+        prepTime:     prepTime     !== undefined ? Number(prepTime) : undefined,
         categoryId,
         branchId,
         isActive,
@@ -117,6 +128,7 @@ router.put('/products/:id', async (req: Request, res) => {
               nameAr:      s.nameAr  || s.name   || '',
               price:       Number(s.price ?? 0),
               sku:         s.sku     ?? null,
+              cost:        Number(s.cost ?? 0),
               prepTime:    Number(s.prepTime ?? 15),
               isAvailable: s.isAvailable ?? true,
             })),
