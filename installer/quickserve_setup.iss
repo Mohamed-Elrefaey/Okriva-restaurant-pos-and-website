@@ -29,7 +29,7 @@ DefaultGroupName={#MyAppName}
 
 ; Output installer file
 OutputDir=D:\QuickServe\pos resturant - only\installer\output
-OutputBaseFilename=QuickServe_POS_Setup_v{#MyAppVersion}
+OutputBaseFilename=POS_Setup
 
 ; Appearance
 SetupIconFile={#IconFile}

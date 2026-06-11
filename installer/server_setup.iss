@@ -22,7 +22,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 
 OutputDir=D:\QuickServe\pos resturant - only\installer\output
-OutputBaseFilename=QuickServe_Server_Setup_v{#MyAppVersion}
+OutputBaseFilename=Server_Setup
 
 WizardStyle=modern
 WizardSizePercent=120
