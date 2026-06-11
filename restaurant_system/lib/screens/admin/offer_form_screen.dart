@@ -1,5 +1,6 @@
-import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:file_picker/file_picker.dart';
@@ -24,7 +25,7 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
   final _nameArCtrl = TextEditingController();
   final _imageUrlCtrl = TextEditingController();
   final _offerPriceCtrl = TextEditingController();
-  String? _localImagePath;
+  bool _isUploadingImage = false;
 
   List<_OfferItemRow> _items = [];
   DateTime? _startDate;
@@ -77,26 +78,43 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
     final result = await FilePicker.pickFiles(
       type: FileType.image,
       allowMultiple: false,
+      withData: true,
     );
-    if (result != null && result.files.single.path != null) {
-      final path = result.files.single.path!;
-      setState(() {
-        _localImagePath = path;
-        _imageUrlCtrl.text = path;
-      });
-      try {
-        final bytes = await File(path).readAsBytes();
-        final base64 = base64Encode(bytes);
-        final response = await http.post(
-          Uri.parse('${UrlHelper.getApiUrl()}/products/upload-image'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'image': base64, 'fileName': path.split('\\').last}),
-        );
-        if (response.statusCode == 200) {
-          final data = jsonDecode(response.body);
-          setState(() => _imageUrlCtrl.text = data['url'] as String);
+    if (result == null || result.files.isEmpty) return;
+
+    final file     = result.files.first;
+    final filePath = file.path;
+    final fileName = file.name;
+
+    final Uint8List? bytes = file.bytes ??
+        (filePath != null ? await File(filePath).readAsBytes() : null);
+    if (bytes == null) return;
+
+    setState(() => _isUploadingImage = true);
+
+    try {
+      final uri     = Uri.parse('${UrlHelper.getBaseUrl()}/api/uploads/image');
+      final request = http.MultipartRequest('POST', uri)
+        ..files.add(http.MultipartFile.fromBytes('image', bytes, filename: fileName));
+
+      final streamed = await request.send().timeout(const Duration(seconds: 30));
+      final body     = await streamed.stream.bytesToString();
+
+      if (streamed.statusCode == 200 || streamed.statusCode == 201) {
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        final url  = data['url'] as String? ?? '';
+        if (url.isNotEmpty) {
+          setState(() {
+            _imageUrlCtrl.text   = url;
+            
+            _isUploadingImage    = false;
+          });
         }
-      } catch (_) {}
+      } else {
+        setState(() => _isUploadingImage = false);
+      }
+    } catch (_) {
+      setState(() => _isUploadingImage = false);
     }
   }
 
@@ -319,7 +337,6 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                               icon: const Icon(Icons.clear),
                               onPressed: () => setState(() {
                                 _imageUrlCtrl.clear();
-                                _localImagePath = null;
                               }),
                             )
                           : null,
@@ -330,27 +347,39 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                 const SizedBox(width: 8),
                 SizedBox(
                   height: 48,
-                  child: ElevatedButton.icon(
-                    onPressed: _pickImage,
-                    icon: const Icon(Icons.image, size: 18),
-                    label: const Text('رفع', style: TextStyle(fontSize: 13)),
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                  ),
+                  child: _isUploadingImage
+                      ? const SizedBox(
+                          width: 48,
+                          child: Center(
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        )
+                      : ElevatedButton.icon(
+                          onPressed: _pickImage,
+                          icon: const Icon(Icons.image, size: 18),
+                          label: const Text('رفع', style: TextStyle(fontSize: 13)),
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                        ),
                 ),
                 const SizedBox(width: 8),
-                if (_imageUrlCtrl.text.isNotEmpty || _localImagePath != null)
+                if (_imageUrlCtrl.text.startsWith('http'))
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: SizedBox(
                       width: 48,
                       height: 48,
-                      child: _localImagePath != null
-                          ? Image.file(File(_localImagePath!), fit: BoxFit.cover)
-                          : Image.network(_imageUrlCtrl.text, fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) =>
-                                  Icon(Icons.broken_image, color: Colors.grey[400], size: 32)),
+                      child: Image.network(
+                        _imageUrlCtrl.text,
+                        fit: BoxFit.cover,
+                        errorBuilder: (ctx, err, stk) =>
+                            Icon(Icons.broken_image, color: Colors.grey[400], size: 32),
+                      ),
                     ),
                   ),
               ],

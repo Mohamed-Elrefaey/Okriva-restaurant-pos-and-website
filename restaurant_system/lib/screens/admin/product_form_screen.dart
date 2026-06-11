@@ -1,5 +1,5 @@
-import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:file_picker/file_picker.dart';
@@ -11,6 +11,7 @@ import 'package:quickserve_shared/models/category_model.dart';
 import 'package:quickserve_shared/models/product_size_model.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'dart:convert';
 
 class ProductFormScreen extends StatefulWidget {
   final Product? product;
@@ -38,6 +39,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   List<ProductSize> _sizes = [];
   final Set<String> _selectedExtraIds = {};
   bool _isLoading = false;
+  bool _isUploadingImage = false;
   bool _isActive = true;
   bool _isAvailable = true;
   String? _localImagePath;
@@ -95,53 +97,72 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     super.dispose();
   }
 
-  Future<void> _pickImage() async {
+  Future<void> _pickAndUploadImage() async {
     final result = await FilePicker.pickFiles(
       type: FileType.image,
       allowMultiple: false,
+      withData: true,
     );
-    if (result != null && result.files.single.path != null) {
-      final path = result.files.single.path!;
-      setState(() {
-        _localImagePath = path;
-        _imageUrlController.text = path;
-      });
-      _uploadImage(path);
-    }
-  }
+    if (result == null || result.files.isEmpty) return;
 
-  Future<void> _uploadImage(String filePath) async {
+    final file = result.files.first;
+    final filePath = file.path;
+    final fileName = file.name;
+
+    // Read bytes — prefer in-memory bytes, fall back to reading from path
+    final Uint8List? bytes = file.bytes ??
+        (filePath != null ? await File(filePath).readAsBytes() : null);
+
+    if (bytes == null) {
+      _showError('تعذر قراءة الصورة');
+      return;
+    }
+
+    // Show local preview immediately while upload is in progress
+    setState(() {
+      _isUploadingImage = true;
+      _localImagePath = filePath;
+    });
+
     try {
-      final bytes = await File(filePath).readAsBytes();
-      final base64Image = base64Encode(bytes);
-      final fileName = filePath.split('\\').last.split('/').last;
-      final response = await http.post(
-        Uri.parse('${UrlHelper.getApiUrl()}/products/upload-image'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'image': base64Image, 'fileName': fileName}),
-      ).timeout(const Duration(seconds: 30));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final uri = Uri.parse('${UrlHelper.getBaseUrl()}/api/uploads/image');
+      final request = http.MultipartRequest('POST', uri)
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'image',
+            bytes,
+            filename: fileName,
+          ),
+        );
+
+      final streamed = await request.send()
+          .timeout(const Duration(seconds: 30));
+      final body = await streamed.stream.bytesToString();
+
+      if (streamed.statusCode == 200 || streamed.statusCode == 201) {
+        final data = jsonDecode(body) as Map<String, dynamic>;
         final url = data['url'] as String? ?? '';
         if (url.isNotEmpty) {
           setState(() {
             _imageUrlController.text = url;
-            _localImagePath = null; // uploaded — no longer need local path
+            _localImagePath = null; // server URL takes over
+            _isUploadingImage = false;
           });
+          debugPrint('✅ Image uploaded: $url');
         }
       } else {
-        // Upload failed — clear local path so we don't save an inaccessible path
         setState(() {
           _imageUrlController.clear();
           _localImagePath = null;
+          _isUploadingImage = false;
         });
-        _showError('فشل رفع الصورة (${response.statusCode}) — تحقق من اتصال السيرفر');
+        _showError('فشل رفع الصورة (${streamed.statusCode}) — تحقق من اتصال السيرفر');
       }
     } catch (e) {
-      // Upload failed — clear local path so we don't save an inaccessible path
       setState(() {
         _imageUrlController.clear();
         _localImagePath = null;
+        _isUploadingImage = false;
       });
       _showError('فشل رفع الصورة — تحقق من اتصال السيرفر');
     }
@@ -243,6 +264,135 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         .showSnackBar(SnackBar(content: Text(message), backgroundColor: Colors.red));
   }
 
+  Widget _buildImagePicker() {
+    final imageUrl = _imageUrlController.text;
+    final hasServerUrl = imageUrl.isNotEmpty && imageUrl.startsWith('http');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'صورة المنتج',
+          style: TextStyle(fontSize: 13, color: Colors.white70),
+        ),
+        const SizedBox(height: 8),
+        GestureDetector(
+          onTap: _isUploadingImage ? null : _pickAndUploadImage,
+          child: Container(
+            height: 150,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E293B),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: hasServerUrl
+                    ? Colors.green.shade700
+                    : Colors.grey.shade700,
+              ),
+            ),
+            child: _isUploadingImage
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: const [
+                      CircularProgressIndicator(color: Colors.orange),
+                      SizedBox(height: 10),
+                      Text(
+                        'جاري رفع الصورة...',
+                        style: TextStyle(color: Colors.grey, fontSize: 12),
+                      ),
+                    ],
+                  )
+                : hasServerUrl
+                    ? Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.network(
+                              imageUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (ctx, err, stk) => _imagePlaceholder(),
+                            ),
+                          ),
+                          Positioned(
+                            top: 8,
+                            left: 8,
+                            child: GestureDetector(
+                              onTap: _pickAndUploadImage,
+                              child: Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: Colors.black54,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Icon(Icons.edit,
+                                    color: Colors.white, size: 16),
+                              ),
+                            ),
+                          ),
+                          // Clear button
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: GestureDetector(
+                              onTap: () => setState(() {
+                                _imageUrlController.clear();
+                                _localImagePath = null;
+                              }),
+                              child: Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: Colors.black54,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Icon(Icons.close,
+                                    color: Colors.white, size: 16),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : _localImagePath != null
+                        ? Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.file(
+                                  File(_localImagePath!),
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                              const Center(
+                                child: CircularProgressIndicator(
+                                    color: Colors.orange),
+                              ),
+                            ],
+                          )
+                        : _imagePlaceholder(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _imagePlaceholder() => Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.add_photo_alternate_outlined,
+              color: Colors.grey.shade500, size: 40),
+          const SizedBox(height: 8),
+          Text(
+            'اضغط لإضافة صورة',
+            style: TextStyle(color: Colors.grey.shade500, fontSize: 13),
+          ),
+          Text(
+            'JPG · PNG · WebP  |  حد أقصى 5MB',
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+          ),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
     final categories = context.watch<ProductsProvider>().categories;
@@ -303,57 +453,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                     border: OutlineInputBorder()),
                                 maxLines: 3),
                             const SizedBox(height: 12),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _imageUrlController,
-                                    decoration: InputDecoration(
-                                      labelText: 'رابط الصورة',
-                                      hintText: 'https://...',
-                                      border: const OutlineInputBorder(),
-                                      suffixIcon: _imageUrlController.text.isNotEmpty
-                                          ? IconButton(
-                                              icon: const Icon(Icons.clear),
-                                              onPressed: () => setState(() {
-                                                _imageUrlController.clear();
-                                                _localImagePath = null;
-                                              }),
-                                            )
-                                          : null,
-                                    ),
-                                    onChanged: (_) => setState(() {}),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                SizedBox(
-                                  height: 48,
-                                  child: ElevatedButton.icon(
-                                    onPressed: _pickImage,
-                                    icon: const Icon(Icons.image, size: 18),
-                                    label: const Text('رفع', style: TextStyle(fontSize: 13)),
-                                    style: ElevatedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                if (_imageUrlController.text.isNotEmpty || _localImagePath != null)
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: SizedBox(
-                                      width: 48,
-                                      height: 48,
-                                      child: _localImagePath != null
-                                          ? Image.file(File(_localImagePath!), fit: BoxFit.cover)
-                                          : Image.network(_imageUrlController.text, fit: BoxFit.cover,
-                                              errorBuilder: (_, _, _) =>
-                                                  Icon(Icons.broken_image, color: Colors.grey[400], size: 32)),
-                                    ),
-                                  ),
-                              ],
-                            ),
+                            _buildImagePicker(),
                             const SizedBox(height: 12),
                             DropdownButtonFormField<String>(
                                 initialValue: categories.any(
