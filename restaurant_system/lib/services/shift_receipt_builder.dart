@@ -72,7 +72,7 @@ class ShiftReceiptBuilder {
   static Future<void> printProductSalesReport({
     required PrintService printService,
     required String shiftName,
-    required List<({String name, int qty})> products,
+    required List<({String name, int qty, List<String> extras})> products,
   }) async {
     if (products.isEmpty) return;
     final bytes = await buildProductSalesReportPdf(
@@ -154,7 +154,7 @@ class ShiftReceiptBuilder {
 
   static Future<Uint8List> buildProductSalesReportPdf({
     required String shiftName,
-    required List<({String name, int qty})> products,
+    required List<({String name, int qty, List<String> extras})> products,
   }) async {
     final doc = pw.Document(theme: await _theme());
     doc.addPage(
@@ -209,7 +209,7 @@ class ShiftReceiptBuilder {
   }
 
   static pw.Widget _buildProductSalesTable(
-    List<({String name, int qty})> products,
+    List<({String name, int qty, List<String> extras})> products,
   ) {
     pw.TextStyle hStyle() =>
         pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold);
@@ -247,7 +247,34 @@ class ShiftReceiptBuilder {
           (p) => pw.TableRow(
             children: [
               _tCell('${p.qty}', dStyle(), pw.TextAlign.center),
-              _tCell(_trunc(p.name, 28), dStyle(), pw.TextAlign.right),
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(
+                  vertical: 2,
+                  horizontal: 2,
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text(
+                      _trunc(p.name, 28),
+                      style: dStyle(),
+                      textAlign: pw.TextAlign.right,
+                      textDirection: pw.TextDirection.rtl,
+                    ),
+                    ...p.extras.map(
+                      (ex) => pw.Text(
+                        '+ $ex',
+                        style: pw.TextStyle(
+                          fontSize: 8,
+                          color: PdfColors.orange700,
+                        ),
+                        textAlign: pw.TextAlign.right,
+                        textDirection: pw.TextDirection.rtl,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

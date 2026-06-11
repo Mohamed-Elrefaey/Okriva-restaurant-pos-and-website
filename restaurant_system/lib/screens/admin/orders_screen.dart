@@ -1133,7 +1133,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
         if (printProducts == true && mounted) {
           final products = shift.productsSold
-              .map((p) => (name: p.name, qty: p.totalQty))
+              .map((p) => (name: p.name, qty: p.totalQty, extras: p.extras))
               .toList();
           await ShiftReceiptBuilder.printProductSalesReport(
             printService: printService,

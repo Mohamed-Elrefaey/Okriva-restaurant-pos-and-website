@@ -269,6 +269,7 @@ class _ShiftButtonState extends State<ShiftButton> {
               .map((p) => (
                     name: (p['product_name'] as String?) ?? '',
                     qty:  (p['qty'] as num?)?.toInt() ?? 0,
+                    extras: const <String>[],
                   ))
               .where((p) => p.name.isNotEmpty)
               .toList();
