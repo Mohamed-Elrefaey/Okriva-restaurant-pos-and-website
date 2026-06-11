@@ -13,10 +13,20 @@ ALL edits must be inside: D:\pos resturant\restaurant_system\lib\
 Confirm file path starts with:
 D:\pos resturant\restaurant_system\lib\
 
+## Flutter PATH
+Flutter is installed at: `C:\flutter\src\flutter\bin\flutter.bat`
+It is added to both User and Machine system PATH — `flutter` works from any new CMD/PowerShell window.
+
+If `flutter` is not found in a PowerShell tool session, refresh PATH first:
+```powershell
+$env:PATH = [System.Environment]::GetEnvironmentVariable("PATH","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("PATH","User")
+flutter --version
+```
+
 ## Build & Test
 After editing receipt/print code, always rebuild:
-```
-cd D:\pos resturant\restaurant_system
+```powershell
+Set-Location "D:\QuickServe\pos resturant - only\restaurant_system"
 flutter build windows --release
 ```
 Hot reload does NOT apply to a compiled .exe — a full rebuild is required.
