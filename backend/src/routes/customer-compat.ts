@@ -97,6 +97,8 @@ router.get('/unified-menu', async (_req, res) => {
       id: string;
       name: string;
       nameAr: string;
+      imageUrl: string | null;
+      description: string | null;
       categoryId: string;
       categoryName: string;
       branches: Array<{ branchId: string; branchName: string; price: number; sizes: any[]; extras: any[] }>;
@@ -110,6 +112,8 @@ router.get('/unified-menu', async (_req, res) => {
         id:           p.id,
         name:         p.name,
         nameAr:       p.nameAr,
+        imageUrl:     (p as any).imageUrl ?? null,
+        description:  (p as any).description ?? null,
         categoryId:   p.categoryId,
         categoryName: cat?.nameAr ?? cat?.name ?? '',
         branches:     [],

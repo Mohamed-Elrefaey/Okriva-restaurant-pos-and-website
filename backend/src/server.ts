@@ -39,6 +39,7 @@ import developerUsersRoutes from './routes/developer/users';
 import developerAuthRoutes  from './routes/developer/auth';
 import debugRoutes          from './routes/debug';
 import usersRoutes          from './routes/users';
+import uploadsRoutes        from './routes/uploads';
 
 export function buildApp(): express.Express {
   const app = express();
@@ -70,6 +71,9 @@ export function buildApp(): express.Express {
   app.use(express.json({ limit: '20mb' }));
   app.use(express.urlencoded({ extended: true, limit: '20mb' }));
   app.use(cookieParser());
+
+  // ── Image upload (no auth — accessible from POS and web admin) ──────────
+  app.use('/api/uploads', uploadsRoutes);
 
   // ── Public routes (web customer — no auth required to read) ─────────────
   app.use('/api/auth',        authRoutes);
