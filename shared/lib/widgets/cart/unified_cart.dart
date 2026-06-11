@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/area_model.dart';
 import 'package:quickserve_shared/models/customer_model.dart';
+import 'package:quickserve_shared/models/global_extra_model.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
 import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
@@ -28,6 +29,9 @@ class UnifiedCart extends StatefulWidget {
   final String? Function(String areaId)? onGetAreaName;
   final bool showDineIn;
   final bool isShiftActive;
+  /// Global extras shown on every cart item's "إضافة +" button.
+  /// When non-empty, an extras button appears on each item row.
+  final List<GlobalExtra> globalExtras;
 
   const UnifiedCart({
     super.key,
@@ -42,6 +46,7 @@ class UnifiedCart extends StatefulWidget {
     this.onGetAreaName,
     this.showDineIn = true,
     this.isShiftActive = true,
+    this.globalExtras = const [],
   });
 
   @override
@@ -205,6 +210,7 @@ class UnifiedCartState extends State<UnifiedCart> {
               ...cart.items.asMap().entries.map((e) => CartItemRow(
                     item: e.value,
                     index: e.key,
+                    globalExtras: widget.globalExtras,
                   )),
               const SizedBox(height: 12),
               OrderSummary(
