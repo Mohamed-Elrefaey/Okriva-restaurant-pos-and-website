@@ -353,7 +353,7 @@ class CartProvider extends ChangeNotifier {
       sizeId: selectedSize?.id,
       sizeName: selectedSize?.name,
       sizeNameAr: selectedSize?.nameAr,
-      sizePrice: selectedSize?.price ?? 0,
+      sizePrice: selectedSize?.price ?? product.displayPrice,
       quantity: itemQuantity,
       unitPrice: unitPrice,
       totalPrice: totalPrice,
