@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/cart_item_model.dart';
 import 'package:quickserve_shared/models/display_product.dart';
+import 'package:quickserve_shared/models/global_extra_model.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
 import 'package:quickserve_shared/widgets/menu/extras_selection_sheet.dart';
+import 'package:quickserve_shared/widgets/menu/global_extras_selection_sheet.dart';
 import 'package:quickserve_shared/widgets/menu/size_selection_dialog.dart';
 import 'package:quickserve_shared/widgets/menu/weight_selection_dialog.dart';
 
@@ -12,6 +14,9 @@ class CartItemRow extends StatefulWidget {
   final int index;
   final bool compact;
   final DisplayProduct? displayProduct;
+  /// Global extras available for this item. When non-empty, an "إضافة" button
+  /// is always shown even when [displayProduct] is null or has no extras.
+  final List<GlobalExtra> globalExtras;
 
   const CartItemRow({
     super.key,
@@ -19,6 +24,7 @@ class CartItemRow extends StatefulWidget {
     required this.index,
     this.compact = false,
     this.displayProduct,
+    this.globalExtras = const [],
   });
 
   @override
@@ -323,12 +329,23 @@ class _CartItemRowState extends State<CartItemRow> {
 
   Widget _buildExtrasButton(BuildContext context) {
     final prod = widget.displayProduct;
-    if (prod == null) return const SizedBox.shrink();
-    final hasAvailable = prod.extras.where((e) => e.isActive).isNotEmpty;
-    if (!hasAvailable) return const SizedBox.shrink();
+    final hasProductExtras =
+        prod != null && prod.extras.any((e) => e.isActive);
+    final hasGlobalExtras =
+        widget.globalExtras.any((e) => e.isActive);
+
+    // Show button when there are product-specific extras OR global extras.
+    if (!hasProductExtras && !hasGlobalExtras) return const SizedBox.shrink();
+
     final hasSelected = widget.item.extras.isNotEmpty;
     return InkWell(
-      onTap: () => _editExtras(context),
+      onTap: () {
+        if (hasGlobalExtras && !hasProductExtras) {
+          _editGlobalExtras(context);
+        } else {
+          _editExtras(context);
+        }
+      },
       borderRadius: BorderRadius.circular(4),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -338,24 +355,17 @@ class _CartItemRowState extends State<CartItemRow> {
             Icon(
               hasSelected ? Icons.edit_note : Icons.add_circle_outline,
               size: 14,
-              color: Colors.grey[500],
+              color: Colors.orange[700],
             ),
             const SizedBox(width: 4),
             Text(
-              'إضافات',
-              style: TextStyle(fontSize: 11, color: Colors.grey[500]),
-            ),
-            if (hasSelected)
-              Container(
-                margin: const EdgeInsets.only(right: 4),
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                decoration: BoxDecoration(
-                  color: Colors.brown.withAlpha(25),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text('${widget.item.extras.length}',
-                    style: TextStyle(fontSize: 9, color: Colors.brown[700])),
+              hasSelected ? 'إضافات (${widget.item.extras.length})' : 'إضافة +',
+              style: TextStyle(
+                fontSize: 11,
+                color: Colors.orange[700],
+                fontWeight: FontWeight.w600,
               ),
+            ),
           ],
         ),
       ),
@@ -448,6 +458,29 @@ class _CartItemRowState extends State<CartItemRow> {
     if (prod == null) return;
     final currentIds = widget.item.extras.map((e) => e.extraId).toSet();
     final result = await ExtrasSelectionSheet.show(context, prod, initialSelectedIds: currentIds);
+    if (result == null || !mounted) return;
+    final cart = context.read<CartProvider>();
+    final extrasTotal = result.fold<double>(0, (s, e) => s + e.unitPrice);
+    final newUnitPrice = widget.item.sizePrice + extrasTotal;
+    final newTotalPrice = newUnitPrice * widget.item.quantity;
+    cart.replaceItem(
+      widget.index,
+      widget.item.copyWith(
+        extras: result,
+        unitPrice: newUnitPrice,
+        totalPrice: newTotalPrice,
+      ),
+    );
+  }
+
+  Future<void> _editGlobalExtras(BuildContext context) async {
+    final result = await GlobalExtrasSelectionSheet.show(
+      context,
+      productName: widget.item.productNameAr ?? widget.item.productName,
+      allExtras: widget.globalExtras,
+      initialSelected: widget.item.extras,
+      basePrice: widget.item.sizePrice,
+    );
     if (result == null || !mounted) return;
     final cart = context.read<CartProvider>();
     final extrasTotal = result.fold<double>(0, (s, e) => s + e.unitPrice);
