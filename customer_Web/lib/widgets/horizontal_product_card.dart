@@ -163,7 +163,22 @@ class HorizontalProductCard extends StatelessWidget {
         fit: BoxFit.cover,
         width: 100,
         height: 100,
-        errorBuilder: (_, __, ___) => _buildPlaceholder(),
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return Container(
+            width: 100,
+            height: 100,
+            color: CustomerColors.surfaceContainer,
+            child: const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          );
+        },
+        errorBuilder: (ctx, err, stk) => _buildPlaceholder(),
       );
     }
     if (url.contains(',')) {
