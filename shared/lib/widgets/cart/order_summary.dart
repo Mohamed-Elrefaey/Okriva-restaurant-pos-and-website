@@ -26,16 +26,37 @@ class OrderSummary extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         ...items.asMap().entries.map((entry) {
+          final item = entry.value;
           if (compact) {
             return Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Row(children: [
-                Expanded(
-                    child: Text(
-                        '${entry.value.productName} x${entry.value.quantity}')),
-                Text(
-                    '${(entry.value.unitPrice * entry.value.quantity).toStringAsFixed(0)} ج.م'),
-              ]),
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Expanded(
+                        child: Text('${item.productName} x${item.quantity}')),
+                    Text('${item.totalPrice.toStringAsFixed(0)} ج.م'),
+                  ]),
+                  ...item.extras.map((extra) => Padding(
+                    padding: const EdgeInsets.only(top: 2, right: 8),
+                    child: Row(children: [
+                      Expanded(
+                        child: Text(
+                          '+ ${extra.extraName}',
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.orange[700]),
+                        ),
+                      ),
+                      Text(
+                        '+${extra.unitPrice.toStringAsFixed(0)} ج.م',
+                        style: TextStyle(
+                            fontSize: 11, color: Colors.orange[700]),
+                      ),
+                    ]),
+                  )),
+                ],
+              ),
             );
           }
           return CartItemRow(

@@ -681,12 +681,20 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 mainAxisSize: MainAxisSize.min,
-                children: order.items.map((item) => Text(
-                  '${item.productName} ×${item.quantity}',
-                  textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12),
-                )).toList(),
+                children: order.items.expand((item) => [
+                  Text(
+                    '${item.productName} ×${item.quantity}',
+                    textAlign: TextAlign.right,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  ...item.extras.map((extra) => Text(
+                    '+ ${extra.extraName}',
+                    textAlign: TextAlign.right,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10, color: Colors.orange[700]),
+                  )),
+                ]).toList(),
               ),
       ),
     ));

@@ -579,12 +579,20 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     mainAxisSize: MainAxisSize.min,
-                    children: order.items.map((item) => Text(
-                      '${item.productName} ×${item.quantity}',
-                      textAlign: TextAlign.right,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12),
-                    )).toList(),
+                    children: order.items.expand((item) => [
+                      Text(
+                        '${item.productName} ×${item.quantity}',
+                        textAlign: TextAlign.right,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      ...item.extras.map((extra) => Text(
+                        '+ ${extra.extraName}',
+                        textAlign: TextAlign.right,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 10, color: Colors.orange[700]),
+                      )),
+                    ]).toList(),
                   ),
           ),
         )),
@@ -987,24 +995,43 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
           ]),
         ],
         const Divider(height: 16),
-        ...order.items.map((item) => Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Row(
-            children: [
-              Text('${item.quantity}x ', style: const TextStyle(fontSize: 13)),
-              Expanded(
-                child: Text(
-                  '${item.productName}${item.sizeName != null ? ' (${item.sizeName})' : ''}',
-                  style: const TextStyle(fontSize: 13),
+        ...order.items.expand((item) => [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Row(
+              children: [
+                Text('${item.quantity}x ', style: const TextStyle(fontSize: 13)),
+                Expanded(
+                  child: Text(
+                    '${item.productName}${item.sizeName != null ? ' (${item.sizeName})' : ''}',
+                    style: const TextStyle(fontSize: 13),
+                  ),
                 ),
-              ),
-              Text(
-                '${item.totalPrice.toStringAsFixed(0)} ج.م',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-              ),
-            ],
+                Text(
+                  '${item.totalPrice.toStringAsFixed(0)} ج.م',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
           ),
-        )),
+          ...item.extras.map((extra) => Padding(
+            padding: const EdgeInsets.only(bottom: 2, right: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '+ ${extra.extraName}',
+                    style: TextStyle(fontSize: 11, color: Colors.orange[700]),
+                  ),
+                ),
+                Text(
+                  '+${extra.unitPrice.toStringAsFixed(0)} ج.م',
+                  style: TextStyle(fontSize: 11, color: Colors.orange[700]),
+                ),
+              ],
+            ),
+          )),
+        ]),
         const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
