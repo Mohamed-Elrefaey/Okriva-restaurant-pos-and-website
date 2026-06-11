@@ -20,7 +20,6 @@ router.get('/', async (req, res) => {
       include: {
         category: true,
         sizes: { orderBy: { price: 'asc' } },
-        extras: true,
       },
       orderBy: { name: 'asc' },
     });
