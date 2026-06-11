@@ -3,6 +3,7 @@
   "version": "2.0.0",
   "description": "QuickServe POS backend — single restaurant, multi-branch",
   "main": "dist/index.js",
+  "bin": "dist/index.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "build": "tsc",
@@ -18,7 +19,21 @@
     "db:studio": "prisma studio",
     "reset:all": "node scripts/full-reset.js",
     "reset:server": "node scripts/full-reset.js --server-only",
-    "reset:local-cache": "node scripts/reset-local-cache.js"
+    "reset:local-cache": "node scripts/reset-local-cache.js",
+    "build:exe": "node scripts/build-exe.js"
+  },
+  "pkg": {
+    "scripts": [
+      "dist/**/*.js"
+    ],
+    "assets": [
+      "dist/engine/**/*",
+      "dist/prisma/**/*",
+      "dist/.env"
+    ],
+    "targets": [
+      "node24-win-x64"
+    ]
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
@@ -42,6 +57,7 @@
     "@types/node": "^20.16.5",
     "@typescript-eslint/eslint-plugin": "^8.60.1",
     "@typescript-eslint/parser": "^8.60.1",
+    "@yao-pkg/pkg": "^6.20.0",
     "cross-env": "^10.1.0",
     "eslint": "^10.4.1",
     "prisma": "5.22.0",
