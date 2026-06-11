@@ -132,8 +132,8 @@ class _CartItemRowState extends State<CartItemRow> {
     if (item.extras.isNotEmpty) {
       for (final e in item.extras) {
         children.add(Text(
-          '${e.extraName} (+${e.unitPrice.toStringAsFixed(0)} ج.م)',
-          style: const TextStyle(fontSize: 11, color: Colors.brown),
+          '+ ${e.extraName} (${e.unitPrice.toStringAsFixed(0)} ج.م)',
+          style: TextStyle(fontSize: 11, color: Colors.orange[700]),
         ));
       }
     }
@@ -254,6 +254,8 @@ class _CartItemRowState extends State<CartItemRow> {
                   ],
                 ),
               ),
+            // Row 2.5: inline extras list with individual remove buttons
+            _buildExtrasInline(context),
             // Row 3: expandable notes + extras button
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -312,18 +314,70 @@ class _CartItemRowState extends State<CartItemRow> {
       chips.add(Text('الوزن: ${item.weightGrams!.toStringAsFixed(0)} جرام',
           style: TextStyle(color: Colors.purple[600], fontSize: 10)));
     }
-    if (item.extras.isNotEmpty) {
-      chips.add(const SizedBox(height: 2));
-      for (final e in item.extras) {
-        chips.add(Text(
-          '${e.extraName} (+${e.unitPrice.toStringAsFixed(0)} ج.م)',
-          style: const TextStyle(fontSize: 10, color: Colors.brown),
-        ));
-      }
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: chips,
+    );
+  }
+
+  Widget _buildExtrasInline(BuildContext context) {
+    final item = widget.item;
+    if (item.extras.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Divider(height: 8, thickness: 1, color: Colors.orange.withAlpha(30)),
+        ...item.extras.map((extra) => Padding(
+          padding: const EdgeInsets.only(bottom: 3),
+          child: Row(
+            children: [
+              InkWell(
+                onTap: () => _removeExtra(context, extra),
+                borderRadius: BorderRadius.circular(4),
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(Icons.close, size: 13, color: Colors.orange[700]),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  extra.extraName,
+                  style: TextStyle(fontSize: 11, color: Colors.orange[800]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Text(
+                '+${extra.unitPrice.toStringAsFixed(0)} ج.م',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.orange[700],
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        )),
+      ],
+    );
+  }
+
+  void _removeExtra(BuildContext context, ExtraSelection extra) {
+    final cart = context.read<CartProvider>();
+    final newExtras = widget.item.extras
+        .where((e) => e.extraId != extra.extraId)
+        .toList();
+    final extrasTotal = newExtras.fold<double>(0, (s, e) => s + e.unitPrice);
+    final newUnitPrice = widget.item.sizePrice + extrasTotal;
+    final newTotalPrice = newUnitPrice * widget.item.quantity;
+    cart.replaceItem(
+      widget.index,
+      widget.item.copyWith(
+        extras: newExtras,
+        unitPrice: newUnitPrice,
+        totalPrice: newTotalPrice,
+      ),
     );
   }
 
