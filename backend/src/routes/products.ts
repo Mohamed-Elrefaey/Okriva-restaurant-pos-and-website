@@ -17,7 +17,11 @@ router.get('/', async (req, res) => {
 
     const products = await prisma.product.findMany({
       where,
-      include: { category: true },
+      include: {
+        category: true,
+        sizes: { orderBy: { price: 'asc' } },
+        extras: true,
+      },
       orderBy: { name: 'asc' },
     });
     return res.json(products);
