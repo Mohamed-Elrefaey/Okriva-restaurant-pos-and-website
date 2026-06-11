@@ -110,22 +110,41 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     }
   }
 
-  Future<void> _uploadImage(String path) async {
+  Future<void> _uploadImage(String filePath) async {
     try {
-      final bytes = await File(path).readAsBytes();
-      final base64 = base64Encode(bytes);
+      final bytes = await File(filePath).readAsBytes();
+      final base64Image = base64Encode(bytes);
+      final fileName = filePath.split('\\').last.split('/').last;
       final response = await http.post(
         Uri.parse('${UrlHelper.getApiUrl()}/products/upload-image'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'image': base64, 'fileName': path.split('\\').last}),
-      );
+        body: jsonEncode({'image': base64Image, 'fileName': fileName}),
+      ).timeout(const Duration(seconds: 30));
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final url = data['url'] as String? ?? '';
+        if (url.isNotEmpty) {
+          setState(() {
+            _imageUrlController.text = url;
+            _localImagePath = null; // uploaded — no longer need local path
+          });
+        }
+      } else {
+        // Upload failed — clear local path so we don't save an inaccessible path
         setState(() {
-          _imageUrlController.text = data['url'] as String;
+          _imageUrlController.clear();
+          _localImagePath = null;
         });
+        _showError('فشل رفع الصورة (${response.statusCode}) — تحقق من اتصال السيرفر');
       }
-    } catch (_) {}
+    } catch (e) {
+      // Upload failed — clear local path so we don't save an inaccessible path
+      setState(() {
+        _imageUrlController.clear();
+        _localImagePath = null;
+      });
+      _showError('فشل رفع الصورة — تحقق من اتصال السيرفر');
+    }
   }
 
   Map<String, dynamic> _buildSizePayload(ProductSize s) {
