@@ -21,7 +21,12 @@ import 'package:restaurant_system/services/shift_receipt_builder.dart';
 class _ProductSummary {
   final String name;
   final int totalQty;
-  const _ProductSummary({required this.name, required this.totalQty});
+  final List<String> extras;
+  const _ProductSummary({
+    required this.name,
+    required this.totalQty,
+    this.extras = const [],
+  });
 }
 
 class _ShiftWithOrders {
@@ -320,17 +325,26 @@ class _OrdersScreenState extends State<OrdersScreen> {
         debugPrint('[ORDERS_LOAD]   parsed Orders=${orders.length}');
 
         // Aggregate product quantities from loaded orders
-        final productQtyMap = <String, int>{};
+        final productQtyMap    = <String, int>{};
+        final productExtrasMap = <String, Set<String>>{};
         for (final order in orders) {
           for (final item in order.items) {
             final name = item.productName.trim();
             if (name.isNotEmpty) {
               productQtyMap[name] = (productQtyMap[name] ?? 0) + item.quantity;
+              for (final extra in item.extras) {
+                productExtrasMap.putIfAbsent(name, () => <String>{})
+                    .add(extra.extraName);
+              }
             }
           }
         }
         final productsSold = productQtyMap.entries
-            .map((e) => _ProductSummary(name: e.key, totalQty: e.value))
+            .map((e) => _ProductSummary(
+                  name: e.key,
+                  totalQty: e.value,
+                  extras: (productExtrasMap[e.key] ?? <String>{}).toList(),
+                ))
             .toList()
           ..sort((a, b) => b.totalQty.compareTo(a.totalQty));
 
@@ -441,15 +455,27 @@ class _OrdersScreenState extends State<OrdersScreen> {
           catch (e) { debugPrint('[ORDERS_LOAD] orphan Order.fromJson error: $e'); }
         }
 
-        final productQtyMap = <String, int>{};
+        final productQtyMap    = <String, int>{};
+        final productExtrasMap = <String, Set<String>>{};
         for (final order in orphanOrders) {
           for (final item in order.items) {
             final name = item.productName.trim();
-            if (name.isNotEmpty) productQtyMap[name] = (productQtyMap[name] ?? 0) + item.quantity;
+            if (name.isNotEmpty) {
+              productQtyMap[name] = (productQtyMap[name] ?? 0) + item.quantity;
+              for (final extra in item.extras) {
+                productExtrasMap.putIfAbsent(name, () => <String>{})
+                    .add(extra.extraName);
+              }
+            }
           }
         }
         final orphanProducts = productQtyMap.entries
-            .map((e) => _ProductSummary(name: e.key, totalQty: e.value)).toList()
+            .map((e) => _ProductSummary(
+                  name: e.key,
+                  totalQty: e.value,
+                  extras: (productExtrasMap[e.key] ?? <String>{}).toList(),
+                ))
+            .toList()
           ..sort((a, b) => b.totalQty.compareTo(a.totalQty));
 
         final earliest = orphanOrders
@@ -529,17 +555,26 @@ class _OrdersScreenState extends State<OrdersScreen> {
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
       // Product totals across all branches.
-      final productQtyMap = <String, int>{};
+      final productQtyMap    = <String, int>{};
+      final productExtrasMap = <String, Set<String>>{};
       for (final order in orders) {
         for (final item in order.items) {
           final name = item.productName.trim();
           if (name.isNotEmpty) {
             productQtyMap[name] = (productQtyMap[name] ?? 0) + item.quantity;
+            for (final extra in item.extras) {
+              productExtrasMap.putIfAbsent(name, () => <String>{})
+                  .add(extra.extraName);
+            }
           }
         }
       }
       final productsSold = productQtyMap.entries
-          .map((e) => _ProductSummary(name: e.key, totalQty: e.value))
+          .map((e) => _ProductSummary(
+                name: e.key,
+                totalQty: e.value,
+                extras: (productExtrasMap[e.key] ?? <String>{}).toList(),
+              ))
           .toList()
         ..sort((a, b) => b.totalQty.compareTo(a.totalQty));
 
@@ -953,29 +988,41 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   Widget _pProductRow(_ProductSummary p) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade800,
-                borderRadius: BorderRadius.circular(4),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.shade800,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text('×${p.totalQty}',
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(p.name,
+                      textAlign: TextAlign.right,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white70, fontSize: 11)),
+                ),
+              ],
+            ),
+            ...p.extras.map((extra) => Padding(
+              padding: const EdgeInsets.only(top: 1, right: 30),
+              child: Text(
+                '+ $extra',
+                style: TextStyle(fontSize: 10, color: Colors.orange[700]),
+                textAlign: TextAlign.right,
               ),
-              child: Text('×${p.totalQty}',
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold)),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(p.name,
-                  textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: Colors.white70, fontSize: 11)),
-            ),
+            )),
           ],
         ),
       );
@@ -1465,17 +1512,23 @@ class _OrdersScreenState extends State<OrdersScreen> {
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisSize: MainAxisSize.min,
-                  children: order.items.map((item) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
+                  children: order.items.expand((item) => [
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 1),
                       child: Text(
                         '${item.productName} × ${item.quantity}',
                         style: const TextStyle(fontSize: 12),
                         overflow: TextOverflow.ellipsis,
                         maxLines: 1,
                       ),
-                    );
-                  }).toList(),
+                    ),
+                    ...item.extras.map((extra) => Text(
+                      '+ ${extra.extraName}',
+                      style: TextStyle(fontSize: 10, color: Colors.orange[700]),
+                      textAlign: TextAlign.right,
+                      overflow: TextOverflow.ellipsis,
+                    )),
+                  ]).toList(),
                 ),
           isProducts: true,
         ),
@@ -1962,15 +2015,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                               style: TextStyle(
                                                   fontSize: 11,
                                                   color: Colors.grey[500])),
-                                        if (item.extras.isNotEmpty)
-                                          Text(
-                                            item.extras
-                                                .map((e) => e.extraName)
-                                                .join('، '),
-                                            style: TextStyle(
-                                                fontSize: 11,
-                                                color: Colors.blue[600]),
-                                          ),
+                                        ...item.extras.map((e) => Text(
+                                          '+ ${e.extraName}  +${e.unitPrice.toStringAsFixed(0)} ج.م',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: Colors.orange[700]),
+                                        )),
                                         if (item.notes != null &&
                                             item.notes!.isNotEmpty)
                                           Text(
