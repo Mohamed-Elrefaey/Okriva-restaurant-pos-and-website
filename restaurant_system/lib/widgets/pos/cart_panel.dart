@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
+import 'package:quickserve_shared/providers/global_extras_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/widgets/cart/unified_cart.dart';
 import 'package:restaurant_system/providers/pos_provider.dart';
@@ -634,6 +635,14 @@ class _CartPanelState extends State<CartPanel> {
     final pos = context.watch<PosProvider>();
     final shift = context.watch<ShiftProvider>();
     final areas = pos.areas;
+    // Global extras — load on first access (no-op if already loaded).
+    final extrasProvider = context.watch<GlobalExtrasProvider>();
+    if (extrasProvider.extras.isEmpty && !extrasProvider.isLoading) {
+      WidgetsBinding.instance.addPostFrameCallback(
+          (_) => extrasProvider.loadExtras());
+    }
+    final globalExtras =
+        extrasProvider.extras.where((e) => e.isActive).toList();
 
     return Container(
       decoration: BoxDecoration(
@@ -650,6 +659,7 @@ class _CartPanelState extends State<CartPanel> {
         onSearchCustomer: _searchCustomer,
         onGetAreaName: _getAreaName,
         showDineIn: true,
+        globalExtras: globalExtras,
       ),
     );
   }
