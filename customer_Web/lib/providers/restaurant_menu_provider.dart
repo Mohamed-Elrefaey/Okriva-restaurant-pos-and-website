@@ -51,13 +51,20 @@ class RestaurantMenuProvider extends ChangeNotifier {
     _isLoading = true;
     _error = null;
     notifyListeners();
+
+    // Start socket in background immediately — never waits for HTTP.
+    _connectSocket();
+
     dev.log('🍔 loadRestaurantMenu: fetching /customer/restaurant + /customer/unified-menu',
         name: 'RestaurantMenu');
     try {
       final results = await Future.wait([
         _api.getRestaurantDetail(),
         _api.getUnifiedMenu(),
-      ]);
+      ]).timeout(
+        const Duration(seconds: 12),
+        onTimeout: () => throw Exception('تعذّر الاتصال بالسيرفر — تحقق من الشبكة'),
+      );
       _restaurant = results[0] as RestaurantDetail;
       _menu = results[1] as MenuData;
       _branchId = _restaurant?.branches.isNotEmpty == true
@@ -80,7 +87,6 @@ class RestaurantMenuProvider extends ChangeNotifier {
           '${_restaurant?.branches.length ?? 0} branches '
           '(branchId=$_branchId, acceptingWebOrders=$_acceptingWebOrders)',
           name: 'RestaurantMenu');
-      _connectSocket();
       _fetchLiveStatus();
       _startPeriodicRefresh();
     } catch (e, st) {
@@ -182,14 +188,16 @@ class RestaurantMenuProvider extends ChangeNotifier {
   void _connectSocket() {
     _socket?.dispose();
     _statusFallbackTimer?.cancel();
-    _periodicRefreshTimer?.cancel();
 
+    // Socket connects in background — never blocks UI.
+    // Short timeout so failure is detected quickly and HTTP fallback kicks in.
     _socket = io.io(ApiConstants.socketUrl, <String, dynamic>{
       'transports': ['websocket'],
       'autoConnect': true,
       'reconnection': true,
-      'reconnectionAttempts': 3,
+      'reconnectionAttempts': 10,
       'reconnectionDelay': 5000,
+      'timeout': 5000,
       'query': {
         'type': 'customer',
       },
