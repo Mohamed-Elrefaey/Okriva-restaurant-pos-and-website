@@ -85,11 +85,27 @@ model Product {
   isActive    Boolean @default(true)
   isAvailable Boolean @default(true)
 
-  branch   Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  branch   Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  category Category      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  sizes    ProductSize[]
 
   @@index([branchId])
   @@index([categoryId])
+}
+
+model ProductSize {
+  id          String  @id @default(cuid())
+  productId   String
+  name        String
+  nameAr      String
+  price       Float
+  sku         String?
+  prepTime    Int     @default(15)
+  isAvailable Boolean @default(true)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
 }
 
 model Area {

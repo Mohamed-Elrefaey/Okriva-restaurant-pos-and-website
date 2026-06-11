@@ -35,7 +35,10 @@ router.get('/products', async (req: Request, res) => {
     if (!branchId) return res.json([]);
     const products = await prisma.product.findMany({
       where: { branchId },
-      include: { category: true },
+      include: {
+        category: true,
+        sizes: { orderBy: { price: 'asc' } },
+      },
       orderBy: { name: 'asc' },
     });
     return res.json(products);
@@ -48,9 +51,36 @@ router.post('/products', async (req: Request, res) => {
   try {
     const branchId = await resolveBranchId(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
-    const { name, nameAr, price, categoryId, isActive, isAvailable } = req.body;
+    const { name, nameAr, price, categoryId, isActive, isAvailable, sizes } = req.body;
+
+    const sizesList: any[] = Array.isArray(sizes) ? sizes : [];
+
     const product = await prisma.product.create({
-      data: { name, nameAr, price: Number(price), categoryId, branchId, isActive: isActive ?? true, isAvailable: isAvailable ?? true },
+      data: {
+        name,
+        nameAr,
+        price: Number(price ?? 0),
+        categoryId,
+        branchId,
+        isActive: isActive ?? true,
+        isAvailable: isAvailable ?? true,
+        sizes: sizesList.length > 0 ? {
+          create: sizesList
+            .filter((s: any) => s?.name || s?.nameAr)
+            .map((s: any) => ({
+              name:        s.name    || s.nameAr || '',
+              nameAr:      s.nameAr  || s.name   || '',
+              price:       Number(s.price ?? 0),
+              sku:         s.sku     ?? null,
+              prepTime:    Number(s.prepTime ?? 15),
+              isAvailable: s.isAvailable ?? true,
+            })),
+        } : undefined,
+      },
+      include: {
+        category: true,
+        sizes: { orderBy: { price: 'asc' } },
+      },
     });
     return res.status(201).json(product);
   } catch (err: any) {
@@ -62,10 +92,40 @@ router.put('/products/:id', async (req: Request, res) => {
   try {
     const branchId = await resolveBranchId(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
-    const { name, nameAr, price, categoryId, isActive, isAvailable } = req.body;
+    const { name, nameAr, price, categoryId, isActive, isAvailable, sizes } = req.body;
+
+    const sizesList: any[] = Array.isArray(sizes) ? sizes : [];
+
+    // Delete existing sizes then create new ones (replace strategy)
+    await prisma.productSize.deleteMany({ where: { productId: req.params.id } });
+
     const product = await prisma.product.update({
       where: { id: req.params.id },
-      data: { name, nameAr, price: price ? Number(price) : undefined, categoryId, branchId, isActive, isAvailable },
+      data: {
+        name,
+        nameAr,
+        price:       price       !== undefined ? Number(price) : undefined,
+        categoryId,
+        branchId,
+        isActive,
+        isAvailable,
+        sizes: sizesList.length > 0 ? {
+          create: sizesList
+            .filter((s: any) => s?.name || s?.nameAr)
+            .map((s: any) => ({
+              name:        s.name    || s.nameAr || '',
+              nameAr:      s.nameAr  || s.name   || '',
+              price:       Number(s.price ?? 0),
+              sku:         s.sku     ?? null,
+              prepTime:    Number(s.prepTime ?? 15),
+              isAvailable: s.isAvailable ?? true,
+            })),
+        } : undefined,
+      },
+      include: {
+        category: true,
+        sizes: { orderBy: { price: 'asc' } },
+      },
     });
     return res.json(product);
   } catch (err: any) {

@@ -21,9 +21,38 @@ setupSocket(io);
 
 const prisma = new PrismaClient();
 
+/** Ensure all tables exist — runs idempotent CREATE TABLE IF NOT EXISTS.
+ *  Covers new installs and DB schema upgrades for portable deployments. */
+async function ensureSchema(): Promise<void> {
+  try {
+    // ProductSize table — added in migration add_product_sizes
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "ProductSize" (
+        "id"          TEXT NOT NULL PRIMARY KEY,
+        "productId"   TEXT NOT NULL,
+        "name"        TEXT NOT NULL,
+        "nameAr"      TEXT NOT NULL,
+        "price"       REAL NOT NULL,
+        "sku"         TEXT,
+        "prepTime"    INTEGER NOT NULL DEFAULT 15,
+        "isAvailable" BOOLEAN NOT NULL DEFAULT 1,
+        CONSTRAINT "ProductSize_productId_fkey"
+          FOREIGN KEY ("productId") REFERENCES "Product" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+      )
+    `);
+    await prisma.$executeRawUnsafe(
+      `CREATE INDEX IF NOT EXISTS "ProductSize_productId_idx" ON "ProductSize"("productId")`
+    );
+    console.log('✅ Schema check complete');
+  } catch (e: any) {
+    console.warn('⚠️  Schema ensure failed (non-fatal):', e.message);
+  }
+}
+
 server.listen(PORT, async () => {
   console.log(`🚀 QuickServe API running on port ${PORT}`);
   console.log(`🔌 Socket.io ready`);
+  await ensureSchema();
   try {
     const r = await prisma.restaurant.findFirst({
       include: { branches: { where: { isActive: true } } },
