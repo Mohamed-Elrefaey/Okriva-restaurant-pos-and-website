@@ -389,7 +389,7 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                       width: 48,
                       height: 48,
                       child: Image.network(
-                        _imageUrlCtrl.text,
+                        UrlHelper.toLocalImageUrl(_imageUrlCtrl.text),
                         fit: BoxFit.cover,
                         headers: const {'Cache-Control': 'no-cache'},
                         loadingBuilder: (context, child, progress) {

@@ -54,6 +54,25 @@ class UrlHelper {
 
   static String getAdminApiUrl() => '${getBaseUrl()}/api/admin';
 
+  /// Converts a stored image URL for local display on the desktop POS.
+  ///
+  /// The POS and the backend server run on the same machine, so any external
+  /// or LAN IP address in a stored image URL (e.g. `http://12.226.1.29:5000/…`)
+  /// is replaced with `localhost` to avoid network-routing timeouts / semaphore
+  /// errors that occur when Windows tries to reach the public IP from the same
+  /// host it is running on.
+  ///
+  /// On the web the URL is returned unchanged — the browser handles routing.
+  static String toLocalImageUrl(String url) {
+    if (url.isEmpty) return url;
+    if (kIsWeb) return url; // web: let the browser resolve normally
+    // Replace http://<any IPv4>:<port>/ with http://localhost:<port>/
+    return url.replaceFirstMapped(
+      RegExp(r'http://(\d+\.\d+\.\d+\.\d+):(\d+)/'),
+      (m) => 'http://localhost:${m.group(2)}/',
+    );
+  }
+
   static String _stripTrailingSlash(String url) =>
       url.endsWith('/') ? url.substring(0, url.length - 1) : url;
 }

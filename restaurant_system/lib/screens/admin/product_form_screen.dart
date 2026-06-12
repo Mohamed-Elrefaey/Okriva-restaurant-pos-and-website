@@ -323,7 +323,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                           ClipRRect(
                             borderRadius: BorderRadius.circular(10),
                             child: Image.network(
-                              imageUrl,
+                              UrlHelper.toLocalImageUrl(imageUrl),
                               fit: BoxFit.cover,
                               headers: const {'Cache-Control': 'no-cache'},
                               loadingBuilder: (context, child, progress) {
