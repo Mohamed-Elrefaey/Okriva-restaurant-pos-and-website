@@ -22,7 +22,6 @@ import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/providers/drivers_provider.dart';
 import 'package:quickserve_shared/providers/global_extras_provider.dart';
 import 'screens/setup/local_login_screen.dart';
-import 'screens/setup/server_setup_screen.dart';
 
 import 'providers/pos_provider.dart';
 import 'providers/shift_provider.dart';
@@ -163,9 +162,6 @@ void main() async {
     debugPrint('main: server URL = $savedServerUrl');
   }
 
-  // Check if first-launch setup screen has been completed.
-  final setupComplete = (await OfflineDatabaseService.getPreference('setup_complete')) == '1';
-
   // Pre-cache shift state so ShiftService.isShiftActiveSync() returns a
   // meaningful value before the POS screen is first rendered, eliminating
   // the async gap between the first frame and checkActiveShift().
@@ -228,7 +224,6 @@ void main() async {
   runApp(QuickServeApp(
     showDefaultPinWarning: createdDefaults,
     cashierAutoLogin: cashierAutoLogin,
-    setupComplete: setupComplete,
   ));
 }
 
@@ -307,12 +302,10 @@ Future<void> _syncDriversOnStartup() async {
 class QuickServeApp extends StatefulWidget {
   final bool showDefaultPinWarning;
   final bool cashierAutoLogin;
-  final bool setupComplete;
   const QuickServeApp({
     super.key,
     this.showDefaultPinWarning = false,
     this.cashierAutoLogin = false,
-    this.setupComplete = true,
   });
 
   @override
@@ -321,7 +314,6 @@ class QuickServeApp extends StatefulWidget {
 
 class _QuickServeAppState extends State<QuickServeApp> with WindowListener {
   final _apiService = _sharedApiService;
-  late bool _setupComplete;
 
   static bool _isAdminRole(AuthProvider auth) {
     final role = auth.currentUser?.role.toUpperCase() ?? '';
@@ -331,7 +323,6 @@ class _QuickServeAppState extends State<QuickServeApp> with WindowListener {
   @override
   void initState() {
     super.initState();
-    _setupComplete = widget.setupComplete;
     windowManager.addListener(this);
     windowManager.setPreventClose(true);
   }
@@ -406,13 +397,6 @@ darkTheme: _isAdminRole(auth) ? AdminTheme.getDarkTheme() : PosTheme.getDarkThem
   }
 
   Widget _buildHome(AuthProvider auth) {
-    // First launch — show server setup screen to configure LAN IP
-    if (!_setupComplete) {
-      return ServerSetupScreen(
-        onConfigured: () => setState(() => _setupComplete = true),
-      );
-    }
-
     // CASHIER auto-login: skip PIN screen, go directly to POS
     if (widget.cashierAutoLogin) {
       // Set the user on AuthProvider + init socket after build completes

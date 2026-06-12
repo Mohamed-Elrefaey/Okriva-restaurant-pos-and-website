@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/providers/settings_provider.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
+import 'package:quickserve_shared/utils/url_helper.dart';
 
-    import '../../services/local_auth_service.dart';
+import '../../services/local_auth_service.dart';
 import '../../services/local_database.dart';
 import '../../services/restaurant_api_service.dart';
 import '../../services/user_service.dart';
@@ -41,6 +44,9 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
   bool _isLoading = false;
   String? _errorMsg;
 
+  bool _isConnected = false;
+  String _serverUrl = 'http://192.168.1.6:5000';
+
   late AnimationController _shakeCtrl;
   late Animation<double> _shakeAnim;
 
@@ -58,6 +64,7 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
     ]).animate(_shakeCtrl);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusNode.requestFocus();
+      _loadServerUrl();
       _syncUsersOnStartup();
     });
   }
@@ -75,6 +82,181 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
       final api = context.read<RestaurantApiService>();
       await UserService.syncOnStartup(api);
     } catch (_) {}
+  }
+
+  Future<void> _loadServerUrl() async {
+    final saved = await OfflineDatabaseService.getPreference('server_url');
+    if (saved != null && saved.isNotEmpty && mounted) {
+      setState(() => _serverUrl = saved);
+      UrlHelper.setOverride(saved);
+    }
+    _checkConnection();
+  }
+
+  Future<void> _checkConnection() async {
+    if (!mounted) return;
+    try {
+      final res = await http
+          .get(Uri.parse('$_serverUrl/health'))
+          .timeout(const Duration(seconds: 3));
+      if (mounted) setState(() => _isConnected = res.statusCode == 200);
+    } catch (_) {
+      if (mounted) setState(() => _isConnected = false);
+    }
+  }
+
+  void _showServerSettings() {
+    final uri    = Uri.tryParse(_serverUrl);
+    final ipCtrl = TextEditingController(text: uri?.host ?? '192.168.1.6');
+    final portCtrl = TextEditingController(
+        text: (uri?.port != null && uri!.port > 0 ? uri.port : 5000).toString());
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        bool testing = false;
+        bool success = false;
+        String message = '';
+
+        return StatefulBuilder(
+          builder: (ctx, setDlg) {
+            return Directionality(
+              textDirection: TextDirection.rtl,
+              child: AlertDialog(
+                title: const Row(
+                  children: [
+                    Icon(Icons.wifi, color: Colors.blue),
+                    SizedBox(width: 8),
+                    Text('إعدادات السيرفر'),
+                  ],
+                ),
+                content: SizedBox(
+                  width: 340,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Text('IP السيرفر',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      TextField(
+                        controller: ipCtrl,
+                        textDirection: TextDirection.ltr,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[\d.]'))
+                        ],
+                        decoration: const InputDecoration(
+                          hintText: '192.168.1.6',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                          prefixIcon: Icon(Icons.router, size: 18),
+                        ),
+                        onChanged: (_) => setDlg(() { success = false; message = ''; }),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text('البورت',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      TextField(
+                        controller: portCtrl,
+                        textDirection: TextDirection.ltr,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: const InputDecoration(
+                          hintText: '5000',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                          prefixIcon: Icon(Icons.numbers, size: 18),
+                        ),
+                        onChanged: (_) => setDlg(() { success = false; message = ''; }),
+                      ),
+                      if (message.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          message,
+                          style: TextStyle(
+                            color: success ? Colors.green : Colors.red,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text('إلغاء'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: testing
+                        ? null
+                        : () async {
+                            final url =
+                                'http://${ipCtrl.text.trim()}:${portCtrl.text.trim()}';
+                            if (ipCtrl.text.trim().isEmpty) return;
+                            setDlg(() {
+                              testing = true;
+                              message = 'جاري الاتصال...';
+                              success = false;
+                            });
+                            try {
+                              final res = await http
+                                  .get(Uri.parse('$url/health'))
+                                  .timeout(const Duration(seconds: 5));
+                              setDlg(() {
+                                testing = false;
+                                success = res.statusCode == 200;
+                                message = success
+                                    ? '✅ تم الاتصال بنجاح'
+                                    : '❌ رد ${res.statusCode}';
+                              });
+                            } catch (_) {
+                              setDlg(() {
+                                testing = false;
+                                message = '❌ تعذر الاتصال — تأكد من الشبكة';
+                              });
+                            }
+                          },
+                    icon: testing
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.wifi_tethering, size: 16),
+                    label: const Text('اختبار'),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: success
+                        ? () async {
+                            final url =
+                                'http://${ipCtrl.text.trim()}:${portCtrl.text.trim()}';
+                            await OfflineDatabaseService.savePreference(
+                                'server_url', url);
+                            UrlHelper.setOverride(url);
+                            if (mounted) {
+                              setState(() {
+                                _serverUrl = url;
+                                _isConnected = true;
+                              });
+                            }
+                            try {
+                              await LocalDatabase.syncUsersFromServerDirect(url);
+                            } catch (_) {}
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          }
+                        : null,
+                    icon: const Icon(Icons.save, size: 16),
+                    label: const Text('حفظ'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> _manualSync() async {
@@ -222,38 +404,86 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isDark
-                ? [const Color(0xFF1E1B4B), const Color(0xFF312E81)]
-                : [_indigo, _violet],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 360),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _buildHeader(isDark),
-                    const SizedBox(height: 32),
-                    if (widget.showDefaultPinWarning) ...[
-                      _buildDefaultPinWarning(),
-                      const SizedBox(height: 16),
-                    ],
-                    _buildCard(isDark),
-                  ],
+      body: Stack(
+        children: [
+          // Main gradient background + login form
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: isDark
+                    ? [const Color(0xFF1E1B4B), const Color(0xFF312E81)]
+                    : [_indigo, _violet],
+              ),
+            ),
+            child: SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _buildHeader(isDark),
+                        const SizedBox(height: 32),
+                        if (widget.showDefaultPinWarning) ...[
+                          _buildDefaultPinWarning(),
+                          const SizedBox(height: 16),
+                        ],
+                        _buildCard(isDark),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+
+          // WiFi connection badge — top-left
+          Positioned(
+            top: 12,
+            left: 12,
+            child: SafeArea(
+              child: GestureDetector(
+                onTap: _showServerSettings,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: _isConnected
+                          ? Colors.greenAccent.withValues(alpha: 0.6)
+                          : Colors.white24,
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _isConnected ? Icons.wifi : Icons.wifi_off,
+                        size: 16,
+                        color: _isConnected ? Colors.greenAccent : Colors.white54,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        _isConnected ? 'متصل' : 'غير متصل',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: _isConnected ? Colors.greenAccent : Colors.white54,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
