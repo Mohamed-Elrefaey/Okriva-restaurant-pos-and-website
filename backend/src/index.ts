@@ -70,8 +70,9 @@ async function ensureSchema(): Promise<void> {
   }
 }
 
-server.listen(PORT, async () => {
+server.listen(PORT, '0.0.0.0', async () => {
   console.log(`🚀 QuickServe API running on port ${PORT}`);
+  console.log(`📡 LAN: http://192.168.1.6:${PORT}`);
   console.log(`🔌 Socket.io ready`);
   await ensureSchema();
   try {

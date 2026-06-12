@@ -17,7 +17,20 @@ class UrlHelper {
   /// recognise it and route off-port pages back to it.
   static const int _backendPort = 5000;
 
+  /// Runtime override set on app startup from the saved LAN server URL
+  /// (entered by the operator on the Server Setup screen).
+  static String? _override;
+
+  /// Stores the LAN server URL chosen in the setup screen.
+  /// Call this once at startup after reading from SQLite preferences.
+  static void setOverride(String url) {
+    _override = url.isNotEmpty ? _stripTrailingSlash(url) : null;
+  }
+
   static String getBaseUrl() {
+    // 0. Operator-configured LAN URL (persisted in SQLite preferences).
+    if (_override != null && _override!.isNotEmpty) return _override!;
+
     // 1. Explicit override (dev: flutter run on a random port).
     if (_serverUrlEnv.isNotEmpty) return _stripTrailingSlash(_serverUrlEnv);
 
