@@ -31,6 +31,7 @@ class RestaurantMenuScreen extends StatefulWidget {
 class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _categoryScrollController = ScrollController();
+  final ScrollController _mainScrollController = ScrollController();
   String? _selectedCategoryId;
   RestaurantInfo? _restaurantSettings;
   bool _hasActiveOffers = false;
@@ -52,7 +53,20 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
   void dispose() {
     _searchController.dispose();
     _categoryScrollController.dispose();
+    _mainScrollController.dispose();
     super.dispose();
+  }
+
+  void _scrollToProducts() {
+    if (!_mainScrollController.hasClients) return;
+    const estimatedCarouselPlusSearchHeight = 280.0;
+    if (_mainScrollController.offset < estimatedCarouselPlusSearchHeight) {
+      _mainScrollController.animateTo(
+        estimatedCarouselPlusSearchHeight,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   Future<void> _loadRestaurantSettings() async {
@@ -466,26 +480,69 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
 
     final filtered = _filterProducts(provider.products);
 
-    return Column(
-      children: [
-        if (!canOrder) _buildOrdersPausedBanner(),
-        _hasActiveOffers ? const OfferCarousel() : const ImageCarousel(),
-        _buildSearchBar(),
-        _buildCategoryPills(context, categories),
-        Expanded(
-          child: filtered.isEmpty
-              ? Center(
-                  child: Text(
-                    'لا توجد منتجات',
-                    style: GoogleFonts.getFont(
-                      CustomerFonts.bodyFont,
-                      fontSize: CustomerFonts.bodyLg,
-                      color: CustomerColors.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              : _buildProductList(filtered, canOrder: canOrder),
+    return CustomScrollView(
+      controller: _mainScrollController,
+      slivers: [
+        // Orders paused banner
+        if (!canOrder)
+          SliverToBoxAdapter(child: _buildOrdersPausedBanner()),
+
+        // Carousel — scrolls away
+        SliverToBoxAdapter(
+          child: _hasActiveOffers ? const OfferCarousel() : const ImageCarousel(),
         ),
+
+        // Search bar — scrolls away with carousel
+        SliverToBoxAdapter(child: _buildSearchBar()),
+
+        // Category bar — sticky (pinned to top after scrolling past carousel)
+        SliverPersistentHeader(
+          delegate: _CategoryBarDelegate(
+            categories: categories,
+            selectedId: _selectedCategoryId,
+            scrollController: _categoryScrollController,
+            onSelect: (catId) {
+              setState(() => _selectedCategoryId = catId);
+              _scrollToProducts();
+            },
+          ),
+          pinned: true,
+        ),
+
+        // Products
+        if (filtered.isEmpty)
+          SliverToBoxAdapter(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  'لا توجد منتجات',
+                  style: GoogleFonts.getFont(
+                    CustomerFonts.bodyFont,
+                    fontSize: CustomerFonts.bodyLg,
+                    color: CustomerColors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (ctx, i) => HorizontalProductCard(
+                  product: filtered[i],
+                  canOrder: canOrder,
+                  onAdd: () => _onAddToCart(context, filtered[i]),
+                  onTap: () => _onAddToCart(context, filtered[i]),
+                ),
+                childCount: filtered.length,
+              ),
+            ),
+          ),
+
+        const SliverToBoxAdapter(child: SizedBox(height: 80)),
       ],
     );
   }
@@ -815,6 +872,93 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
       ),
     );
   }
+}
+
+class _CategoryBarDelegate extends SliverPersistentHeaderDelegate {
+  final List<Map<String, dynamic>> categories;
+  final String? selectedId;
+  final ScrollController scrollController;
+  final ValueChanged<String?> onSelect;
+
+  const _CategoryBarDelegate({
+    required this.categories,
+    required this.selectedId,
+    required this.scrollController,
+    required this.onSelect,
+  });
+
+  static const double _height = 60.0;
+
+  @override
+  double get minExtent => _height;
+
+  @override
+  double get maxExtent => _height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return Container(
+      height: _height,
+      color: CustomerColors.bg,
+      child: ListView.separated(
+        controller: scrollController,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        itemCount: categories.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (ctx, index) {
+          final isAll = index == 0;
+          final catId = isAll ? null : categories[index - 1]['id'] as String?;
+          final isSelected = isAll ? selectedId == null : selectedId == catId;
+          final label = isAll
+              ? 'الكل'
+              : (categories[index - 1]['nameAr'] as String? ??
+                  categories[index - 1]['name'] as String? ??
+                  '');
+          return GestureDetector(
+            onTap: () => onSelect(catId),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? CustomerColors.primary
+                    : CustomerColors.surfaceContainerHigh,
+                borderRadius:
+                    BorderRadius.circular(CustomerSpacing.radiusXl),
+                border: Border.all(
+                  color: isSelected
+                      ? CustomerColors.primary
+                      : CustomerColors.outline.withAlpha(40),
+                ),
+              ),
+              child: Center(
+                child: Text(
+                  label,
+                  style: GoogleFonts.getFont(
+                    CustomerFonts.bodyFont,
+                    fontSize: CustomerFonts.bodySm,
+                    fontWeight: isSelected
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                    color: isSelected
+                        ? CustomerColors.onPrimary
+                        : CustomerColors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _CategoryBarDelegate oldDelegate) =>
+      oldDelegate.selectedId != selectedId ||
+      oldDelegate.categories.length != categories.length;
 }
 
 class _CartDrawerItem extends StatelessWidget {
