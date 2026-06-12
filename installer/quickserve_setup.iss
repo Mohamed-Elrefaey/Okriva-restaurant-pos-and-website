@@ -49,8 +49,9 @@ PrivilegesRequired=admin
 UninstallDisplayName={#MyAppName}
 CreateUninstallRegKey=yes
 
-; Architecture
+; Architecture — 64-bit only, install to C:\Program Files (not x86)
 ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 
 ; Misc
 DisableProgramGroupPage=yes
