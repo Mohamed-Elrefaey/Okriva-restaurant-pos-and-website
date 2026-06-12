@@ -54,6 +54,7 @@ import 'screens/admin/offers_screen.dart';
 import 'screens/admin/slides_screen.dart';
 import 'screens/admin/settings_screen.dart';
 import 'screens/pos/all_orders_screen.dart';
+import 'screens/pos/delivery_screen.dart';
 import 'screens/pos/unpaid_orders_screen.dart';
 import 'screens/pos/web_orders_panel.dart';
 import 'screens/pos/printer_settings_dialog.dart';
@@ -1427,8 +1428,8 @@ class _PosLayoutState extends State<PosLayout> {
               IconButton(
                 icon: const Icon(Icons.delivery_dining),
                 iconSize: 20,
-                tooltip: 'السائقين',
-                onPressed: () => _showDriversDialog(),
+                tooltip: 'التوصيل',
+                onPressed: () => _openDialog(const DeliveryScreen()),
               ),
               if (_unpaidDeliveryCount > 0)
                 Positioned(
