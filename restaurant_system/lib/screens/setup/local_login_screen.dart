@@ -14,7 +14,6 @@ import '../../services/developer_auth_service.dart';
 import '../../services/user_status_service.dart';
 import '../../providers/pos_provider.dart';
 import '../developer/developer_dashboard_screen.dart';
-import 'first_user_setup_screen.dart';
 
 class LocalLoginScreen extends StatefulWidget {
   final Widget? adminDestination;
@@ -155,11 +154,14 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
       return;
     }
 
-    // No users in system — redirect to first-time setup
+    // No users in system — users must be synced from server on first install
     if (result == LoginResult.noUsers) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const FirstUserSetupScreen()),
-      );
+      _pinCtrl.clear();
+      setState(() {
+        _isLoading = false;
+        _errorMsg = '⚠️ لا يوجد مستخدمون. تأكد من الاتصال بالسيرفر وأعد تشغيل التطبيق';
+      });
+      _shakeCtrl.forward(from: 0);
       return;
     }
 

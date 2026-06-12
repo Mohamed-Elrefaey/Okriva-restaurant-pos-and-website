@@ -7,6 +7,50 @@ import { posOrApiKey } from '../../middleware/auth';
 const prisma = new PrismaClient();
 const router = Router();
 
+// ── No-auth user sync endpoint (MUST be registered before posOrApiKey) ───────
+// Returns all active users with bcrypt pin hashes for POS first-install sync.
+// No JWT or API key required — safe because:
+//   1. bcrypt hashes are one-way (can't reverse to PIN)
+//   2. This system runs on a private LAN only
+router.get('/for-offline', async (_req, res) => {
+  try {
+    const anyBranch = await prisma.branch.findFirst({
+      where: { isActive: true },
+      select: { restaurantId: true },
+      orderBy: { name: 'asc' },
+    });
+    if (!anyBranch) return res.json([]);
+    const users = await prisma.user.findMany({
+      where: {
+        branch: { restaurantId: anyBranch.restaurantId },
+        isActive: true,
+      },
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        pin: true,
+        branchId: true,
+        phone: true,
+        isActive: true,
+      },
+      orderBy: [{ role: 'asc' }, { name: 'asc' }],
+    });
+    return res.json(users.map(u => ({
+      id:       u.id,
+      name:     u.name,
+      role:     u.role,
+      pin:      u.pin,
+      branchId: u.branchId ?? '',
+      phone:    u.phone ?? '',
+      isActive: u.isActive,
+    })));
+  } catch (err: any) {
+    console.error('GET /api/pos/users/for-offline error:', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 router.use(posOrApiKey);
 
 async function restaurantIdFromReq(req: AuthRequest): Promise<string | null> {

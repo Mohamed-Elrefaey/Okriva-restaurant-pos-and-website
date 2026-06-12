@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:bcrypt/bcrypt.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -1676,115 +1677,114 @@ class LocalDatabase {
     return (rows.first['cnt'] as int?) ?? 0;
   }
 
-  /// Creates default admin (PIN 1234) + cashier (PIN 0000) if user table is empty.
-  /// Returns true if defaults were created.
-  /// Creates default admin + cashier users in the local DB on first install
-  /// so that PIN login works even when the device has never reached the server.
-  ///
-  /// Only runs when BOTH `"user"` and `local_users` are completely empty
-  /// (i.e. fresh install or after a full DB wipe).  Returns `true` the first
-  /// time defaults are written so the caller can show a "change your PIN" hint.
-  ///
-  /// Default credentials:
-  ///   Admin   → PIN 1234
-  ///   Cashier → PIN 0000
-  ///
-  /// These rows are automatically replaced the first time `syncUsersFromServer`
-  /// runs successfully (which clears both tables and re-populates from server).
+  /// No-op: users are now synced from the server on every startup via
+  /// [syncUsersFromServerDirect]. Hardcoded defaults have been removed.
+  /// Returns false always so no "change your PIN" warning is shown.
   static Future<bool> ensureDefaultUsers() async {
+    return false;
+  }
+
+  /// Fetches all active users (with bcrypt hashes) from [baseUrl]/api/pos/users/for-offline
+  /// using a direct no-auth HTTP GET — no JWT or API key required.
+  ///
+  /// Replaces both `"user"` and `local_users` tables entirely so the local cache
+  /// is always an exact mirror of the server.  Returns `true` when at least one
+  /// user was synced successfully.
+  ///
+  /// Call this on every app start before showing the login screen so freshly
+  /// added or changed PINs are immediately available for offline login.
+  static Future<bool> syncUsersFromServerDirect(String baseUrl) async {
+    if (_syncInProgress) {
+      debugPrint('LocalDatabase: syncUsersFromServerDirect — already in progress, skipping');
+      return false;
+    }
+    _syncInProgress = true;
     try {
+      final online = await ConnectivityService.isOnline();
+      if (!online) {
+        debugPrint('LocalDatabase: syncUsersFromServerDirect — server offline, keeping local cache');
+        return false;
+      }
+
+      final url = Uri.parse('$baseUrl/api/pos/users/for-offline');
+      debugPrint('LocalDatabase: syncUsersFromServerDirect — GET $url');
+
+      final response = await http.get(url).timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) {
+        debugPrint('LocalDatabase: syncUsersFromServerDirect — HTTP ${response.statusCode}: ${response.body}');
+        return false;
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! List) {
+        debugPrint('LocalDatabase: syncUsersFromServerDirect — unexpected response type: ${decoded.runtimeType}');
+        return false;
+      }
+
+      final serverUsers = List<Map<String, dynamic>>.from(
+        (decoded as List).map((e) => Map<String, dynamic>.from(e as Map)),
+      );
+      debugPrint('LocalDatabase: syncUsersFromServerDirect — got ${serverUsers.length} users');
+
+      if (serverUsers.isEmpty) {
+        debugPrint('LocalDatabase: syncUsersFromServerDirect — server returned empty list, keeping local cache');
+        return false;
+      }
+
       final db = await _db;
-
-      // Skip if any users already exist in either table
-      final userRows  = await db.rawQuery('SELECT COUNT(*) AS c FROM "user"');
-      final localRows = await db.rawQuery('SELECT COUNT(*) AS c FROM local_users');
-      final userCount  = (userRows.first['c']  as int? ?? 0);
-      final localCount = (localRows.first['c'] as int? ?? 0);
-      if (userCount > 0 || localCount > 0) return false;
-
-      debugPrint('LocalDatabase: ensureDefaultUsers — no users found, creating defaults');
-
-      const adminId    = 'default-admin-local';
-      const cashierId  = 'default-cashier-local';
-      const adminName  = 'الأدمن';
-      const cashierName = 'كاشير';
-
-      // BCrypt is slow — run both hashes in parallel
-      final results = await Future.wait([
-        Future(() => BCrypt.hashpw('1234', BCrypt.gensalt())),
-        Future(() => BCrypt.hashpw('0000', BCrypt.gensalt())),
-      ]);
-      final adminHash   = results[0];
-      final cashierHash = results[1];
-
       final now = DateTime.now().millisecondsSinceEpoch;
+      final restaurantId = await resolveRestaurantId() ?? '';
 
       await db.transaction((txn) async {
-        // ── "user" table (step 2a in loginByPin) ───────────────────────────
-        for (final row in [
-          {
-            'id':           adminId,
-            'name':         adminName,
-            'username':     '',
-            'pin':          adminHash,
-            'role':         'ADMIN',
-            'is_active':    1,
-            'branch_id':    '',
-            'restaurant_id': '',
-            'phone':        '',
-            'last_modified': now,
-            'is_synced':    0,
-          },
-          {
-            'id':           cashierId,
-            'name':         cashierName,
-            'username':     '',
-            'pin':          cashierHash,
-            'role':         'CASHIER',
-            'is_active':    1,
-            'branch_id':    '',
-            'restaurant_id': '',
-            'phone':        '',
-            'last_modified': now,
-            'is_synced':    0,
-          },
-        ]) {
-          await txn.insert('"user"', row,
-              conflictAlgorithm: ConflictAlgorithm.ignore);
-        }
+        await txn.delete('"user"');
+        await txn.delete('local_users');
 
-        // ── local_users table (step 2b in loginByPin) ──────────────────────
-        for (final row in [
-          {
-            'id':        adminId,
-            'name':      adminName,
-            'role':      'ADMIN',
-            'branch_id': '',
-            'pin_hash':  adminHash,
-            'is_active': 1,
-            'cached_at': now,
-          },
-          {
-            'id':        cashierId,
-            'name':      cashierName,
-            'role':      'CASHIER',
-            'branch_id': '',
-            'pin_hash':  cashierHash,
-            'is_active': 1,
-            'cached_at': now,
-          },
-        ]) {
-          await txn.insert('local_users', row,
-              conflictAlgorithm: ConflictAlgorithm.ignore);
+        for (final u in serverUsers) {
+          final id = u['id'] as String? ?? '';
+          if (id.isEmpty) continue;
+          final name     = u['name']     as String? ?? '';
+          final role     = u['role']     as String? ?? 'CASHIER';
+          final branchId = u['branchId'] as String? ?? '';
+          final phone    = u['phone']    as String? ?? '';
+          final isActive = u['isActive'] == true ? 1 : 0;
+          final pin      = u['pin']      as String? ?? '';
+
+          await txn.insert('"user"', {
+            'id':            id,
+            'restaurant_id': restaurantId,
+            'name':          name,
+            'username':      '',
+            'pin':           pin,
+            'role':          role,
+            'is_active':     isActive,
+            'branch_id':     branchId,
+            'phone':         phone,
+            'last_modified': now,
+            'is_synced':     1,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+          if (pin.isNotEmpty) {
+            await txn.insert('local_users', {
+              'id':                  id,
+              'name':                name,
+              'role':                role,
+              'branch_id':           branchId,
+              'pin_hash':            pin,
+              'is_active':           isActive,
+              'cached_at':           now,
+              'server_validated_at': now,
+            }, conflictAlgorithm: ConflictAlgorithm.replace);
+          }
         }
       });
 
-      debugPrint(
-          'LocalDatabase: ✅ Default users created (admin:1234 / cashier:0000)');
+      debugPrint('LocalDatabase: syncUsersFromServerDirect — done, ${serverUsers.length} users written');
       return true;
-    } catch (e, st) {
-      debugPrint('LocalDatabase: ensureDefaultUsers error: $e\n$st');
+    } catch (e) {
+      debugPrint('LocalDatabase: syncUsersFromServerDirect error: $e');
       return false;
+    } finally {
+      _syncInProgress = false;
     }
   }
 

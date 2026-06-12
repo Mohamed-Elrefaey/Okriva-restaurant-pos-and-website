@@ -11,6 +11,7 @@ import 'services/user_status_service.dart';
 
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
+import 'package:quickserve_shared/utils/url_helper.dart';
 import 'package:quickserve_shared/providers/orders_provider.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
@@ -221,14 +222,22 @@ void main() async {
 Future<void> _syncUsersOnStartup() async {
   debugPrint('main: _syncUsersOnStartup — starting...');
   try {
-    final online = await ConnectivityService.isOnline();
-    if (!online) {
-      debugPrint('main: _syncUsersOnStartup — server offline, keeping local cache');
+    // Primary path: no-auth direct HTTP sync — works on first install before any JWT exists
+    final baseUrl = UrlHelper.getBaseUrl();
+    final synced = await LocalDatabase.syncUsersFromServerDirect(baseUrl);
+    if (synced) {
+      final count = await LocalDatabase.getLocalUsersCount();
+      debugPrint('main: _syncUsersOnStartup — direct sync done, $count users in local cache');
       return;
     }
-    await LocalDatabase.syncUsersFromServer(_sharedApiService);
-    final count = await LocalDatabase.getLocalUsersCount();
-    debugPrint('main: _syncUsersOnStartup — done, $count users in local cache');
+    // Fallback: JWT-based sync (for already-logged-in sessions when token is available)
+    if (_sharedApiService.token != null) {
+      await LocalDatabase.syncUsersFromServer(_sharedApiService);
+      final count = await LocalDatabase.getLocalUsersCount();
+      debugPrint('main: _syncUsersOnStartup — JWT sync done, $count users in local cache');
+    } else {
+      debugPrint('main: _syncUsersOnStartup — server unreachable, keeping local cache');
+    }
   } catch (e) {
     debugPrint('main: _syncUsersOnStartup — error: $e');
   }
