@@ -698,7 +698,12 @@ export function buildApp(): express.Express {
   // ── Static: serve uploaded product images ─────────────────────────────
   // Files land in backend/uploads/ (one level up from compiled dist/__dirname)
   const uploadsPath = path.join(__dirname, '../uploads');
-  app.use('/uploads', express.static(uploadsPath, {
+  app.use('/uploads', (req, res, next) => {
+    // Allow mobile browsers on any LAN origin to load product images
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    next();
+  }, express.static(uploadsPath, {
     maxAge: '1d',
     etag: true,
     setHeaders: (res, filePath) => {

@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
+import 'package:quickserve_shared/utils/url_helper.dart';
 import '../services/customer_api_service.dart';
 
 class OfferCarousel extends StatefulWidget {
@@ -179,7 +180,7 @@ class _OfferCarouselState extends State<OfferCarousel>
                         child: child,
                       ),
                       child: Image.network(
-                        offer.imageUrl!,
+                        UrlHelper.fixImageUrl(offer.imageUrl),
                         width: 120,
                         height: 180,
                         fit: BoxFit.cover,
@@ -191,7 +192,7 @@ class _OfferCarouselState extends State<OfferCarousel>
                       ),
                     )
                   : Image.network(
-                      offer.imageUrl!,
+                      UrlHelper.fixImageUrl(offer.imageUrl),
                       width: 120,
                       height: 180,
                       fit: BoxFit.cover,

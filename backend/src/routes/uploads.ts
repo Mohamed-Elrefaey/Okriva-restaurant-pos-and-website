@@ -52,14 +52,11 @@ router.post(
       return res.status(400).json({ error: 'No file uploaded' });
     }
 
-    // Always derive the URL from the request's Host header so:
-    //   • POS calls from localhost:5000  → http://localhost:5000/uploads/...
-    //   • Web browser calls from LAN IP  → http://192.168.x.x:5000/uploads/...
-    // This avoids the semaphore-timeout caused by returning a public/external
-    // IP address to a client that is on the same machine as the server.
-    const host     = req.get('host') ?? `localhost:${process.env.PORT ?? 5000}`;
-    const protocol = req.protocol ?? 'http';
-    const url      = `${protocol}://${host}/uploads/products/${req.file.filename}`;
+    // Use SERVER_URL from .env (LAN IP) so all clients — mobile, POS, web —
+    // can load the image via the same accessible address.
+    const serverUrl = (process.env.SERVER_URL ?? '').replace(/\/$/, '')
+        || `${req.protocol ?? 'http'}://${req.get('host') ?? `localhost:${process.env.PORT ?? 5000}`}`;
+    const url = `${serverUrl}/uploads/products/${req.file.filename}`;
 
     console.log(`✅ Image uploaded: ${url}`);
     return res.json({ url, filename: req.file.filename });

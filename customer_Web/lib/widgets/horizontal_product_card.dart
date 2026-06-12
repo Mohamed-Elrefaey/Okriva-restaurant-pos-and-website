@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:quickserve_shared/models/display_product.dart';
+import 'package:quickserve_shared/utils/url_helper.dart';
 import '../utils/customer_theme.dart';
 
 class HorizontalProductCard extends StatelessWidget {
@@ -156,7 +157,7 @@ class HorizontalProductCard extends StatelessWidget {
   }
 
   Widget _buildImage() {
-    final url = product.imageUrl!;
+    final url = UrlHelper.fixImageUrl(product.imageUrl);
     if (url.startsWith('http://') || url.startsWith('https://')) {
       return Image.network(
         url,

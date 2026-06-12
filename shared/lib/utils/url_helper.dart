@@ -86,6 +86,24 @@ class UrlHelper {
     );
   }
 
+  /// Returns an image URL that is loadable in the current context.
+  ///
+  /// • Web: replaces `localhost` / `127.0.0.1` with the server's LAN base URL
+  ///   so mobile browsers (where localhost = the phone itself) can reach images.
+  /// • Desktop POS: delegates to [toLocalImageUrl] (LAN IP → localhost).
+  static String fixImageUrl(String? url) {
+    if (url == null || url.isEmpty) return '';
+    if (!kIsWeb) return toLocalImageUrl(url);
+    if (url.contains('localhost') || url.contains('127.0.0.1')) {
+      final base = getBaseUrl();
+      return url.replaceFirstMapped(
+        RegExp(r'https?://(localhost|127\.0\.0\.1)(:\d+)?'),
+        (_) => base,
+      );
+    }
+    return url;
+  }
+
   static String _stripTrailingSlash(String url) =>
       url.endsWith('/') ? url.substring(0, url.length - 1) : url;
 }
