@@ -32,8 +32,7 @@ class LocalAuthService {
   static const _kDeviceBranchId = 'device_branch_id';
   static const _kSessionHours  = 24;
 
-  static const _kMaxAttempts    = 5;
-  static const _kLockoutSeconds = 60;
+  // Rate limit / lockout removed — login no longer locks after failed attempts.
 
   // ─── Getters ──────────────────────────────────────────────────────────────
 
@@ -98,23 +97,12 @@ class LocalAuthService {
 
   // ─── Login ────────────────────────────────────────────────────────────────
 
-  static const _kGlobalLockKey     = 'auth_lockout_global';
-  static const _kGlobalAttemptsKey = 'auth_attempts_global';
-
   /// PIN-first login: tries server API first, falls back to local cache.
-  /// No user pre-selection required.
+  /// No user pre-selection required. No rate-limit / lockout — every attempt
+  /// is evaluated independently.
   static Future<String> loginByPin(String pin, {dynamic api}) async {
-    final prefs = await SharedPreferences.getInstance();
-
-    // Global lockout check
-    final lockUntil = prefs.getInt(_kGlobalLockKey);
-    if (lockUntil != null) {
-      if (DateTime.now().millisecondsSinceEpoch < lockUntil) {
-        return LoginResult.locked;
-      }
-      await prefs.remove(_kGlobalLockKey);
-      await prefs.remove(_kGlobalAttemptsKey);
-    }
+    debugPrint('=== LOGIN ATTEMPT ===');
+    debugPrint('PIN length: ${pin.length}');
 
     // 1. Try server first (online authentication)
     if (api != null) {
@@ -145,7 +133,6 @@ class LocalAuthService {
             : pin == stored;
         if (match) {
           if ((row['is_active'] as int? ?? 0) == 1) {
-            await _clearGlobalFailures(prefs);
             _isOfflineMode = true;
             final role     = row['role'] as String? ?? '';
             final storedBid = (row['branch_id'] as String?) ?? (row['restaurant_id'] as String?) ?? '';
@@ -169,15 +156,7 @@ class LocalAuthService {
     // fall through to local_users (which may still have a stale is_active=1).
     if (foundInactiveMatch) {
       debugPrint('LocalAuthService: user found in "user" table but inactive — rejecting');
-      final attempts = (prefs.getInt(_kGlobalAttemptsKey) ?? 0) + 1;
-      await prefs.setInt(_kGlobalAttemptsKey, attempts);
-      if (attempts >= _kMaxAttempts) {
-        final until = DateTime.now().millisecondsSinceEpoch + (_kLockoutSeconds * 1000);
-        await prefs.setInt(_kGlobalLockKey, until);
-        await prefs.remove(_kGlobalAttemptsKey);
-        return LoginResult.locked;
-      }
-      return LoginResult.wrongPin;
+      return LoginResult.blockedInactive;
     }
 
     // 2b. Try local_users cache (server-synced with pinHash)
@@ -193,7 +172,6 @@ class LocalAuthService {
             ? BCrypt.checkpw(pin, hash)
             : pin == stored;
         if (match) {
-          await _clearGlobalFailures(prefs);
           _isOfflineMode = true;
           final role     = row['role'] as String? ?? '';
           final storedBid = row['branch_id'] as String? ?? '';
@@ -212,17 +190,7 @@ class LocalAuthService {
       }
     }
 
-    // No match — record failure
-    final attempts = (prefs.getInt(_kGlobalAttemptsKey) ?? 0) + 1;
-    await prefs.setInt(_kGlobalAttemptsKey, attempts);
-    if (attempts >= _kMaxAttempts) {
-      final until = DateTime.now().millisecondsSinceEpoch + (_kLockoutSeconds * 1000);
-      await prefs.setInt(_kGlobalLockKey, until);
-      await prefs.remove(_kGlobalAttemptsKey);
-      debugPrint('LocalAuthService: global lockout applied ($_kLockoutSeconds s)');
-      return LoginResult.locked;
-    }
-    debugPrint('LocalAuthService: wrong PIN — attempt $attempts / $_kMaxAttempts');
+    debugPrint('LocalAuthService: wrong PIN — no match found');
     return LoginResult.wrongPin;
   }
 
@@ -301,19 +269,12 @@ class LocalAuthService {
       _isOfflineMode = false;
       await _setCurrentUserFromCache(userId, name, role, resolvedBranch);
 
-      final prefs = await SharedPreferences.getInstance();
-      await _clearGlobalFailures(prefs);
       debugPrint('LocalAuthService: server PIN login — $name (branch: $resolvedBranch)');
       return LoginResult.ok;
     } catch (e) {
       debugPrint('LocalAuthService: server login failed: $e');
       return null;
     }
-  }
-
-  static Future<void> _clearGlobalFailures(SharedPreferences prefs) async {
-    await prefs.remove(_kGlobalLockKey);
-    await prefs.remove(_kGlobalAttemptsKey);
   }
 
   /// One-time server bootstrap: called when local PIN lookup finds no match.
@@ -325,13 +286,6 @@ class LocalAuthService {
     try {
       final online = await ConnectivityService.isOnline();
       if (!online) return false;
-
-      // If loginByPin already tried server, skip duplicate attempt
-      final prefs = await SharedPreferences.getInstance();
-      final attempts = prefs.getInt(_kGlobalAttemptsKey) ?? 0;
-      if (attempts > 0) {
-        // loginByPin already attempted server login
-      }
 
       final data = await api.loginWithPinOnly(pin) as Map<String, dynamic>?;
       if (data == null) return false;
@@ -396,21 +350,12 @@ class LocalAuthService {
     }
   }
 
-  /// Remaining global lockout seconds (0 = not locked).
-  static Future<int> getGlobalLockoutRemaining() async {
-    final prefs    = await SharedPreferences.getInstance();
-    final until    = prefs.getInt(_kGlobalLockKey);
-    if (until == null) return 0;
-    final remaining = until - DateTime.now().millisecondsSinceEpoch;
-    return remaining > 0 ? (remaining / 1000).ceil() : 0;
-  }
+  /// Lockout system removed — always returns 0.
+  static Future<int> getGlobalLockoutRemaining() async => 0;
 
-  /// Remaining attempts before global lockout.
-  static Future<int> getGlobalRemainingAttempts() async {
-    final prefs    = await SharedPreferences.getInstance();
-    final attempts = prefs.getInt(_kGlobalAttemptsKey) ?? 0;
-    return (_kMaxAttempts - attempts).clamp(0, _kMaxAttempts);
-  }
+  /// Lockout system removed — always returns a high number so any UI based
+  /// on remaining attempts treats the user as "unlimited".
+  static Future<int> getGlobalRemainingAttempts() async => 999;
 
   /// Legacy per-user login — kept for compatibility.
   static Future<String> login(
@@ -418,8 +363,6 @@ class LocalAuthService {
     String pin, {
     dynamic api,
   }) async {
-    final lockResult = await _checkLockout(userId);
-    if (lockResult != null) return lockResult;
     return _localCacheLogin(userId, pin);
   }
 
@@ -433,13 +376,8 @@ class LocalAuthService {
           ? BCrypt.checkpw(pin, pinHash)
           : pin == pinHash;
 
-      if (!match) {
-        await _recordFailure(userId);
-        await _checkAndApplyLockout(userId);
-        return LoginResult.wrongPin;
-      }
+      if (!match) return LoginResult.wrongPin;
 
-      await _clearFailures(userId);
       _isOfflineMode = true;
       final name     = cached['name']      as String? ?? '';
       final role     = cached['role']      as String? ?? '';
@@ -461,13 +399,8 @@ class LocalAuthService {
           ? BCrypt.checkpw(pin, stored)
           : pin == stored;
 
-      if (!match) {
-        await _recordFailure(userId);
-        await _checkAndApplyLockout(userId);
-        return LoginResult.wrongPin;
-      }
+      if (!match) return LoginResult.wrongPin;
 
-      await _clearFailures(userId);
       _isOfflineMode = true;
       final name     = row['name']      as String? ?? '';
       final role     = row['role']      as String? ?? '';
@@ -629,61 +562,10 @@ class LocalAuthService {
   /// No-op in local-only mode — always returns false (no force logout).
   static Future<bool> validateActiveUser({dynamic api}) async => false;
 
-  // ─── Lockout helpers ──────────────────────────────────────────────────────
+  // ─── Lockout helpers (removed — kept as no-ops for compatibility) ────────
 
-  static String _attemptsKey(String uid) => 'auth_attempts_$uid';
-  static String _lockoutKey(String uid)  => 'auth_lockout_$uid';
-
-  static Future<String?> _checkLockout(String userId) async {
-    final prefs       = await SharedPreferences.getInstance();
-    final lockoutUntil = prefs.getInt(_lockoutKey(userId));
-    if (lockoutUntil == null) return null;
-    if (DateTime.now().millisecondsSinceEpoch < lockoutUntil) {
-      return LoginResult.locked;
-    }
-    await prefs.remove(_lockoutKey(userId));
-    await prefs.remove(_attemptsKey(userId));
-    return null;
-  }
-
-  static Future<void> _recordFailure(String userId) async {
-    final prefs    = await SharedPreferences.getInstance();
-    final attempts = (prefs.getInt(_attemptsKey(userId)) ?? 0) + 1;
-    await prefs.setInt(_attemptsKey(userId), attempts);
-  }
-
-  static Future<void> _checkAndApplyLockout(String userId) async {
-    final prefs    = await SharedPreferences.getInstance();
-    final attempts = prefs.getInt(_attemptsKey(userId)) ?? 0;
-    if (attempts >= _kMaxAttempts) {
-      final lockUntil =
-          DateTime.now().millisecondsSinceEpoch + (_kLockoutSeconds * 1000);
-      await prefs.setInt(_lockoutKey(userId), lockUntil);
-      await prefs.remove(_attemptsKey(userId));
-      debugPrint(
-          'LocalAuthService: user $userId locked for $_kLockoutSeconds s');
-    }
-  }
-
-  static Future<void> _clearFailures(String userId) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_attemptsKey(userId));
-    await prefs.remove(_lockoutKey(userId));
-  }
-
-  static Future<int> getLockoutRemaining(String userId) async {
-    final prefs       = await SharedPreferences.getInstance();
-    final lockoutUntil = prefs.getInt(_lockoutKey(userId));
-    if (lockoutUntil == null) return 0;
-    final remaining   = lockoutUntil - DateTime.now().millisecondsSinceEpoch;
-    return remaining > 0 ? (remaining / 1000).ceil() : 0;
-  }
-
-  static Future<int> getRemainingAttempts(String userId) async {
-    final prefs    = await SharedPreferences.getInstance();
-    final attempts = prefs.getInt(_attemptsKey(userId)) ?? 0;
-    return (_kMaxAttempts - attempts).clamp(0, _kMaxAttempts);
-  }
+  static Future<int> getLockoutRemaining(String userId) async => 0;
+  static Future<int> getRemainingAttempts(String userId) async => 999;
 
   // ─── Branch resolution ────────────────────────────────────────────────────
 

@@ -40,7 +40,6 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
   final _focusNode = FocusNode();
   bool _isLoading = false;
   String? _errorMsg;
-  int _lockoutRemaining = 0;
 
   late AnimationController _shakeCtrl;
   late Animation<double> _shakeAnim;
@@ -57,7 +56,6 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
       TweenSequenceItem(tween: Tween(begin: -8.0, end: 8.0), weight: 2),
       TweenSequenceItem(tween: Tween(begin: 8.0, end: 0.0), weight: 1),
     ]).animate(_shakeCtrl);
-    _checkInitialLockout();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusNode.requestFocus();
       _syncUsersOnStartup();
@@ -70,13 +68,6 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
     _pinCtrl.dispose();
     _focusNode.dispose();
     super.dispose();
-  }
-
-  Future<void> _checkInitialLockout() async {
-    final secs = await LocalAuthService.getGlobalLockoutRemaining();
-    if (!mounted || secs <= 0) return;
-    setState(() => _lockoutRemaining = secs);
-    _startLockoutCountdown();
   }
 
   Future<void> _syncUsersOnStartup() async {
@@ -112,22 +103,9 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
     if (mounted) setState(() => _isLoading = false);
   }
 
-  void _startLockoutCountdown() {
-    Future.doWhile(() async {
-      await Future.delayed(const Duration(seconds: 1));
-      if (!mounted) return false;
-      final remaining = await LocalAuthService.getGlobalLockoutRemaining();
-      setState(() {
-        _lockoutRemaining = remaining;
-        if (remaining <= 0) _errorMsg = null;
-      });
-      return remaining > 0;
-    });
-  }
-
   Future<void> _submit() async {
     final pin = _pinCtrl.text.trim();
-    if (pin.isEmpty || _isLoading || _lockoutRemaining > 0) return;
+    if (pin.isEmpty || _isLoading) return;
 
     setState(() { _isLoading = true; _errorMsg = null; });
 
@@ -201,18 +179,11 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
     }
 
     _pinCtrl.clear();
-    setState(() => _isLoading = false);
+    setState(() {
+      _isLoading = false;
+      _errorMsg = 'رقم سري خاطئ';
+    });
     _shakeCtrl.forward(from: 0);
-
-    if (result == LoginResult.locked) {
-      final secs = await LocalAuthService.getGlobalLockoutRemaining();
-      if (mounted) setState(() => _lockoutRemaining = secs);
-      _startLockoutCountdown();
-      setState(() => _errorMsg = 'تم تجاوز الحد المسموح. انتظر $_lockoutRemaining ثانية.');
-    } else {
-      setState(() => _errorMsg = 'رقم سري خاطئ');
-    }
-
     _focusNode.requestFocus();
   }
 
@@ -400,14 +371,7 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
             _buildPinField(isDark),
 
             // Error
-            if (_lockoutRemaining > 0) ...[
-              const SizedBox(height: 12),
-              Text(
-                'محظور لمدة $_lockoutRemaining ثانية',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.orange.shade700, fontSize: 13),
-              ),
-            ] else if (_errorMsg != null) ...[
+            if (_errorMsg != null) ...[
               const SizedBox(height: 12),
               Text(
                 _errorMsg!,
@@ -425,7 +389,7 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
             SizedBox(
               height: 48,
               child: ElevatedButton(
-                onPressed: (_isLoading || _lockoutRemaining > 0) ? null : _submit,
+                onPressed: _isLoading ? null : _submit,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _indigo,
                   foregroundColor: Colors.white,
@@ -449,7 +413,7 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
             SizedBox(
               height: 36,
               child: TextButton.icon(
-                onPressed: (_isLoading || _lockoutRemaining > 0) ? null : _manualSync,
+                onPressed: _isLoading ? null : _manualSync,
                 icon: Icon(Icons.sync, size: 16,
                     color: Colors.white.withValues(alpha: 0.7)),
                 label: Text(
@@ -468,7 +432,6 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
   }
 
   Widget _buildPinField(bool isDark) {
-    final locked = _lockoutRemaining > 0;
     return TextField(
       controller: _pinCtrl,
       focusNode: _focusNode,
@@ -477,7 +440,6 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       textAlign: TextAlign.center,
-      enabled: !locked,
       style: TextStyle(
         fontSize: 28,
         letterSpacing: 12,
