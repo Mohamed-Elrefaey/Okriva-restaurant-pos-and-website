@@ -1677,11 +1677,124 @@ class LocalDatabase {
     return (rows.first['cnt'] as int?) ?? 0;
   }
 
-  /// No-op: users are now synced from the server on every startup via
-  /// [syncUsersFromServerDirect]. Hardcoded defaults have been removed.
-  /// Returns false always so no "change your PIN" warning is shown.
+  /// Creates default admin (PIN 1234) + cashier (PIN 0000) on first launch.
+  ///
+  /// Only runs when the "user" table is completely empty — i.e. fresh install
+  /// with no server.  Inserts into both "user" and local_users tables so that
+  /// [loginByPin] finds the users via either code path.  Also seeds a default
+  /// restaurant + branch row so [_resolveBranchId] has something to return.
+  ///
+  /// Returns true when defaults were created (caller shows "change PIN" warning).
   static Future<bool> ensureDefaultUsers() async {
-    return false;
+    try {
+      final db = await _db;
+
+      // Check how many users already exist
+      final countRows = await db.rawQuery('SELECT COUNT(*) as cnt FROM "user"');
+      final count = (countRows.first['cnt'] as int?) ?? 0;
+      if (count > 0) {
+        debugPrint('LocalDatabase: ensureDefaultUsers — $count users exist, skip');
+        return false;
+      }
+
+      debugPrint('LocalDatabase: ensureDefaultUsers — fresh install, creating defaults...');
+
+      // Hash PINs with bcrypt
+      final adminHash   = BCrypt.hashpw('1234', BCrypt.gensalt());
+      final cashierHash = BCrypt.hashpw('0000', BCrypt.gensalt());
+
+      const _uuid        = Uuid();
+      final restaurantId = _uuid.v4();
+      final branchId     = _uuid.v4();
+      final adminId      = _uuid.v4();
+      final cashierId    = _uuid.v4();
+      final now          = DateTime.now().millisecondsSinceEpoch;
+
+      await db.transaction((txn) async {
+        // 1. Default restaurant (needed for restaurant_id FK + resolveRestaurantId)
+        await txn.insert('restaurant', {
+          'id':                    restaurantId,
+          'slug':                  'default',
+          'name':                  'المطعم',
+          'name_ar':               'المطعم',
+          'is_active':             1,
+          'accepting_web_orders':  0,
+          'current_serial_number': 0,
+          'last_synced':           DateTime.now().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+
+        // 2. Default branch (needed for _resolveBranchId admin fallback)
+        await txn.insert('branch', {
+          'id':            branchId,
+          'restaurant_id': restaurantId,
+          'name':          'الفرع الرئيسي',
+          'name_ar':       'الفرع الرئيسي',
+          'slug':          'main',
+          'is_main':       1,
+          'is_active':     1,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+
+        // 3a. Admin in "user" table
+        await txn.insert('"user"', {
+          'id':            adminId,
+          'restaurant_id': restaurantId,
+          'name':          'الأدمن',
+          'username':      'admin',
+          'pin':           adminHash,
+          'role':          'ADMIN',
+          'is_active':     1,
+          'branch_id':     branchId,
+          'phone':         '',
+          'last_modified': now,
+          'is_synced':     0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+        // 3b. Cashier in "user" table
+        await txn.insert('"user"', {
+          'id':            cashierId,
+          'restaurant_id': restaurantId,
+          'name':          'كاشير',
+          'username':      'cashier',
+          'pin':           cashierHash,
+          'role':          'CASHIER',
+          'is_active':     1,
+          'branch_id':     branchId,
+          'phone':         '',
+          'last_modified': now,
+          'is_synced':     0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+        // 4a. Admin in local_users cache (for loginByPin fallback path)
+        await txn.insert('local_users', {
+          'id':                  adminId,
+          'name':                'الأدمن',
+          'role':                'ADMIN',
+          'branch_id':           branchId,
+          'pin_hash':            adminHash,
+          'is_active':           1,
+          'cached_at':           now,
+          'server_validated_at': null,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+        // 4b. Cashier in local_users cache
+        await txn.insert('local_users', {
+          'id':                  cashierId,
+          'name':                'كاشير',
+          'role':                'CASHIER',
+          'branch_id':           branchId,
+          'pin_hash':            cashierHash,
+          'is_active':           1,
+          'cached_at':           now,
+          'server_validated_at': null,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      });
+
+      debugPrint('LocalDatabase: ensureDefaultUsers ✅ admin(1234) + cashier(0000) created');
+      return true; // signals caller to show "please change your PIN" warning
+    } catch (e) {
+      debugPrint('LocalDatabase: ensureDefaultUsers error: $e');
+      return false;
+    }
   }
 
   /// Fetches all active users (with bcrypt hashes) from [baseUrl]/api/pos/users/for-offline
