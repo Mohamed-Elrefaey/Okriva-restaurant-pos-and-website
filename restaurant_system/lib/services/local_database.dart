@@ -1678,8 +1678,114 @@ class LocalDatabase {
 
   /// Creates default admin (PIN 1234) + cashier (PIN 0000) if user table is empty.
   /// Returns true if defaults were created.
+  /// Creates default admin + cashier users in the local DB on first install
+  /// so that PIN login works even when the device has never reached the server.
+  ///
+  /// Only runs when BOTH `"user"` and `local_users` are completely empty
+  /// (i.e. fresh install or after a full DB wipe).  Returns `true` the first
+  /// time defaults are written so the caller can show a "change your PIN" hint.
+  ///
+  /// Default credentials:
+  ///   Admin   → PIN 1234
+  ///   Cashier → PIN 0000
+  ///
+  /// These rows are automatically replaced the first time `syncUsersFromServer`
+  /// runs successfully (which clears both tables and re-populates from server).
   static Future<bool> ensureDefaultUsers() async {
-    return false;
+    try {
+      final db = await _db;
+
+      // Skip if any users already exist in either table
+      final userRows  = await db.rawQuery('SELECT COUNT(*) AS c FROM "user"');
+      final localRows = await db.rawQuery('SELECT COUNT(*) AS c FROM local_users');
+      final userCount  = (userRows.first['c']  as int? ?? 0);
+      final localCount = (localRows.first['c'] as int? ?? 0);
+      if (userCount > 0 || localCount > 0) return false;
+
+      debugPrint('LocalDatabase: ensureDefaultUsers — no users found, creating defaults');
+
+      const adminId    = 'default-admin-local';
+      const cashierId  = 'default-cashier-local';
+      const adminName  = 'الأدمن';
+      const cashierName = 'كاشير';
+
+      // BCrypt is slow — run both hashes in parallel
+      final results = await Future.wait([
+        Future(() => BCrypt.hashpw('1234', BCrypt.gensalt())),
+        Future(() => BCrypt.hashpw('0000', BCrypt.gensalt())),
+      ]);
+      final adminHash   = results[0];
+      final cashierHash = results[1];
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+
+      await db.transaction((txn) async {
+        // ── "user" table (step 2a in loginByPin) ───────────────────────────
+        for (final row in [
+          {
+            'id':           adminId,
+            'name':         adminName,
+            'username':     '',
+            'pin':          adminHash,
+            'role':         'ADMIN',
+            'is_active':    1,
+            'branch_id':    '',
+            'restaurant_id': '',
+            'phone':        '',
+            'last_modified': now,
+            'is_synced':    0,
+          },
+          {
+            'id':           cashierId,
+            'name':         cashierName,
+            'username':     '',
+            'pin':          cashierHash,
+            'role':         'CASHIER',
+            'is_active':    1,
+            'branch_id':    '',
+            'restaurant_id': '',
+            'phone':        '',
+            'last_modified': now,
+            'is_synced':    0,
+          },
+        ]) {
+          await txn.insert('"user"', row,
+              conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+
+        // ── local_users table (step 2b in loginByPin) ──────────────────────
+        for (final row in [
+          {
+            'id':        adminId,
+            'name':      adminName,
+            'role':      'ADMIN',
+            'branch_id': '',
+            'pin_hash':  adminHash,
+            'is_active': 1,
+            'cached_at': now,
+          },
+          {
+            'id':        cashierId,
+            'name':      cashierName,
+            'role':      'CASHIER',
+            'branch_id': '',
+            'pin_hash':  cashierHash,
+            'is_active': 1,
+            'cached_at': now,
+          },
+        ]) {
+          await txn.insert('local_users', row,
+              conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+      });
+
+      debugPrint(
+          'LocalDatabase: ✅ Default users created (admin:1234 / cashier:0000)');
+      return true;
+    } catch (e, st) {
+      debugPrint('LocalDatabase: ensureDefaultUsers error: $e\n$st');
+      return false;
+    }
   }
 
   // ─── Catalog sync timestamps ─────────────────────────────────────────────
