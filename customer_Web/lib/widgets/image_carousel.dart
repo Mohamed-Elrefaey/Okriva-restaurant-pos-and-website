@@ -71,10 +71,10 @@ class _ImageCarouselState extends State<ImageCarousel>
   Widget build(BuildContext context) {
     if (_slides.isEmpty) return const SizedBox.shrink();
 
-    // Responsive banner: ~16:7 of screen width, capped so it never
-    // dominates the viewport (was a fixed 280px ≈ half a phone screen).
+    // Responsive banner: roughly a third of the screen width, capped so it
+    // never dominates the viewport (was a fixed 280px ≈ half a phone screen).
     final screenWidth = MediaQuery.of(context).size.width;
-    final slideHeight = (screenWidth * 0.45).clamp(140.0, 220.0);
+    final slideHeight = (screenWidth * 0.32).clamp(100.0, 170.0);
     final dotsHeight = _slides.length > 1 ? 24.0 : 0.0;
 
     return SizedBox(

@@ -110,7 +110,7 @@ class _OfferCarouselState extends State<OfferCarousel>
     if (_offers.isEmpty) return const SizedBox.shrink();
 
     return SizedBox(
-      height: 200,
+      height: 172,
       child: Column(
         children: [
           Expanded(
@@ -182,7 +182,7 @@ class _OfferCarouselState extends State<OfferCarousel>
                       child: Image.network(
                         UrlHelper.fixImageUrl(offer.imageUrl),
                         width: 120,
-                        height: 180,
+                        height: 148,
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) =>
                             _buildPlaceholderImage(offer),
@@ -194,7 +194,7 @@ class _OfferCarouselState extends State<OfferCarousel>
                   : Image.network(
                       UrlHelper.fixImageUrl(offer.imageUrl),
                       width: 120,
-                      height: 180,
+                      height: 148,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) =>
                           _buildPlaceholderImage(offer),
@@ -313,7 +313,7 @@ class _OfferCarouselState extends State<OfferCarousel>
   Widget _buildPlaceholderImage(Offer offer) {
     return Container(
       width: 120,
-      height: 180,
+      height: 148,
       decoration: const BoxDecoration(
         color: Color(0xFF0e0e0e),
         borderRadius: BorderRadius.horizontal(left: Radius.circular(12)),

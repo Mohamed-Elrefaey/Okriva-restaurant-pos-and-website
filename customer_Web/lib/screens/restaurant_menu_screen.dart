@@ -8,6 +8,7 @@ import 'package:quickserve_shared/models/display_product.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/models/product_size_model.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
+import 'package:quickserve_shared/utils/url_helper.dart';
 import 'package:quickserve_shared/widgets/menu/extras_selection_sheet.dart';
 import 'package:quickserve_shared/widgets/menu/size_selection_dialog.dart';
 import 'package:quickserve_shared/widgets/menu/weight_selection_dialog.dart';
@@ -30,11 +31,25 @@ class RestaurantMenuScreen extends StatefulWidget {
 
 class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _categoryScrollController = ScrollController();
   final ScrollController _mainScrollController = ScrollController();
   String? _selectedCategoryId;
   RestaurantInfo? _restaurantSettings;
   bool _hasActiveOffers = false;
+  bool _searchOpen = false;
+
+  void _toggleSearch() {
+    setState(() {
+      _searchOpen = !_searchOpen;
+      if (_searchOpen) {
+        _searchFocusNode.requestFocus();
+      } else {
+        _searchController.clear();
+        _searchFocusNode.unfocus();
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -52,6 +67,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocusNode.dispose();
     _categoryScrollController.dispose();
     _mainScrollController.dispose();
     super.dispose();
@@ -93,16 +109,26 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     }
   }
 
+  /// Category filter for the main list. Text search lives in the header
+  /// search dropdown, so it no longer narrows the list below.
   List<DisplayProduct> _filterProducts(List<DisplayProduct> products) {
-    final query = _searchController.text.trim().toLowerCase();
     return products.where((p) {
       if (_selectedCategoryId != null && p.categoryId != _selectedCategoryId) {
         return false;
       }
-      if (query.isEmpty) return true;
-      return p.nameAr.toLowerCase().contains(query) ||
-          p.name.toLowerCase().contains(query);
+      return true;
     }).toList();
+  }
+
+  List<DisplayProduct> _searchMatches(List<DisplayProduct> products) {
+    final query = _searchController.text.trim().toLowerCase();
+    if (query.isEmpty) return const [];
+    return products
+        .where((p) =>
+            p.nameAr.toLowerCase().contains(query) ||
+            p.name.toLowerCase().contains(query))
+        .take(8)
+        .toList();
   }
 
   Future<void> _onAddToCart(
@@ -260,20 +286,60 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
                       child: Row(
-                        mainAxisSize: MainAxisSize.min,
                         children: [
                           _buildLogo(p.restaurant?.logoUrl),
                           const SizedBox(width: 8),
-                          Text(
-                            name,
-                            style: GoogleFonts.getFont(
-                              CustomerFonts.displayFont,
-                              fontSize: CustomerFonts.titleSm,
-                              fontWeight: FontWeight.w700,
-                              color: CustomerColors.onSurface,
+                          Expanded(
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 250),
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: (child, animation) =>
+                                  FadeTransition(
+                                opacity: animation,
+                                child: SizeTransition(
+                                  sizeFactor: animation,
+                                  axis: Axis.horizontal,
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: child,
+                                ),
+                              ),
+                              child: _searchOpen
+                                  ? _buildHeaderSearchField()
+                                  : Row(
+                                      key: const ValueKey('title'),
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            name,
+                                            style: GoogleFonts.getFont(
+                                              CustomerFonts.displayFont,
+                                              fontSize: CustomerFonts.titleSm,
+                                              fontWeight: FontWeight.w700,
+                                              color: CustomerColors.onSurface,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        if (!p.canOrder) ...[
+                                          const SizedBox(width: 8),
+                                          _buildPausedPill(),
+                                        ],
+                                      ],
+                                    ),
                             ),
-                            textAlign: TextAlign.center,
-                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            onPressed: _toggleSearch,
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(
+                              _searchOpen
+                                  ? Icons.close_rounded
+                                  : Icons.search_rounded,
+                              color: CustomerColors.onSurface,
+                              size: 24,
+                            ),
                           ),
                         ],
                       ),
@@ -281,24 +347,37 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                   },
                 ),
             Expanded(
-              child: Consumer<RestaurantMenuProvider>(
-                builder: (context, provider, _) {
-                  if (provider.isLoading) {
-                    return const Center(
-                      child: CircularProgressIndicator(
-                        color: CustomerColors.primary,
-                      ),
-                    );
-                  }
-                  if (provider.error != null) {
-                    return _buildError(provider);
-                  }
-                  final restaurant = provider.restaurant;
-                  if (restaurant == null) {
-                    return const Center(child: Text('جار التحميل...'));
-                  }
-                  return _buildMenuContent(context, provider);
-                },
+              child: Stack(
+                children: [
+                  Consumer<RestaurantMenuProvider>(
+                    builder: (context, provider, _) {
+                      if (provider.isLoading) {
+                        return const Center(
+                          child: CircularProgressIndicator(
+                            color: CustomerColors.primary,
+                          ),
+                        );
+                      }
+                      if (provider.error != null) {
+                        return _buildError(provider);
+                      }
+                      final restaurant = provider.restaurant;
+                      if (restaurant == null) {
+                        return const Center(child: Text('جار التحميل...'));
+                      }
+                      return _buildMenuContent(context, provider);
+                    },
+                  ),
+                  // Live search results — dropdown under the header field
+                  if (_searchOpen &&
+                      _searchController.text.trim().isNotEmpty)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: _buildSearchDropdown(),
+                    ),
+                ],
               ),
             ),
             Consumer2<RestaurantMenuProvider, CartProvider>(
@@ -353,18 +432,21 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     );
   }
 
-  Widget _buildSearchBar() {
+  /// Compact search field that expands inside the header row.
+  Widget _buildHeaderSearchField() {
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      key: const ValueKey('search'),
+      height: 38,
       decoration: BoxDecoration(
         color: CustomerColors.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+        borderRadius: BorderRadius.circular(CustomerSpacing.radiusXl),
         border: Border.all(
           color: CustomerColors.outline.withAlpha(60),
         ),
       ),
       child: TextField(
         controller: _searchController,
+        focusNode: _searchFocusNode,
         onChanged: (_) => setState(() {}),
         style: GoogleFonts.getFont(
           CustomerFonts.bodyFont,
@@ -381,27 +463,124 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
           prefixIcon: Icon(
             Icons.search_rounded,
             color: CustomerColors.onSurfaceVariant.withAlpha(180),
-            size: 22,
+            size: 20,
           ),
-          suffixIcon: _searchController.text.isNotEmpty
-              ? IconButton(
-                  icon: Icon(Icons.close_rounded,
-                      color: CustomerColors.onSurfaceVariant.withAlpha(180),
-                      size: 18),
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() {});
-                  },
-                )
-              : null,
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 10),
+          contentPadding: const EdgeInsets.symmetric(vertical: 9),
           filled: false,
           isDense: true,
         ),
       ),
+    );
+  }
+
+  /// Dropdown of live search results, overlaid on the menu content just
+  /// below the header.
+  Widget _buildSearchDropdown() {
+    return Consumer<RestaurantMenuProvider>(
+      builder: (context, provider, _) {
+        final matches = _searchMatches(provider.products);
+        return Container(
+          margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+          constraints: const BoxConstraints(maxHeight: 320),
+          decoration: BoxDecoration(
+            color: CustomerColors.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
+            border: Border.all(color: CustomerColors.outline.withAlpha(60)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withAlpha(120),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: matches.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    'لا توجد نتائج',
+                    style: GoogleFonts.getFont(
+                      CustomerFonts.bodyFont,
+                      fontSize: CustomerFonts.bodySm,
+                      color: CustomerColors.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  itemCount: matches.length,
+                  separatorBuilder: (_, __) => Divider(
+                    height: 1,
+                    color: CustomerColors.outlineVariant.withAlpha(40),
+                  ),
+                  itemBuilder: (ctx, i) {
+                    final product = matches[i];
+                    final price = product.branchPrices.isNotEmpty
+                        ? product.branchPrices.first.price
+                        : 0.0;
+                    return ListTile(
+                      dense: true,
+                      onTap: () {
+                        _toggleSearch();
+                        _onAddToCart(context, product);
+                      },
+                      leading: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(8),
+                          color: CustomerColors.primary.withAlpha(15),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: (product.imageUrl != null &&
+                                product.imageUrl!.isNotEmpty)
+                            ? Image.network(
+                                UrlHelper.fixImageUrl(product.imageUrl),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Icon(
+                                  Icons.restaurant_rounded,
+                                  size: 20,
+                                  color: CustomerColors.primary.withAlpha(60),
+                                ),
+                              )
+                            : Icon(
+                                Icons.restaurant_rounded,
+                                size: 20,
+                                color: CustomerColors.primary.withAlpha(60),
+                              ),
+                      ),
+                      title: Text(
+                        product.nameAr.isNotEmpty
+                            ? product.nameAr
+                            : product.name,
+                        style: GoogleFonts.getFont(
+                          CustomerFonts.bodyFont,
+                          fontSize: CustomerFonts.bodyMd,
+                          fontWeight: FontWeight.w600,
+                          color: CustomerColors.onSurface,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Text(
+                        '${price.toStringAsFixed(0)} ج.م',
+                        style: GoogleFonts.getFont(
+                          CustomerFonts.displayFont,
+                          fontSize: CustomerFonts.bodySm,
+                          fontWeight: FontWeight.w700,
+                          color: CustomerColors.tertiary,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        );
+      },
     );
   }
 
@@ -421,17 +600,13 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     return CustomScrollView(
       controller: _mainScrollController,
       slivers: [
-        // Orders paused banner
-        if (!canOrder)
-          SliverToBoxAdapter(child: _buildOrdersPausedBanner()),
+        // NOTE: the "orders paused" notice lives in the header row now
+        // (compact pill beside the logo/name) — no banner sliver here.
 
         // Carousel — scrolls away
         SliverToBoxAdapter(
           child: _hasActiveOffers ? const OfferCarousel() : const ImageCarousel(),
         ),
-
-        // Search bar — scrolls away with carousel
-        SliverToBoxAdapter(child: _buildSearchBar()),
 
         // Category bar — sticky (pinned to top after scrolling past carousel)
         SliverPersistentHeader(
@@ -485,32 +660,31 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     );
   }
 
-  Widget _buildOrdersPausedBanner() {
+  /// Compact "orders paused" pill shown in the header row beside the
+  /// restaurant logo/name (replaces the old full-width banner).
+  Widget _buildPausedPill() {
     return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: CustomerColors.tertiary.withAlpha(20),
-        borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+        borderRadius: BorderRadius.circular(CustomerSpacing.radiusXl),
         border: Border.all(
           color: CustomerColors.tertiary.withAlpha(50),
         ),
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           const Icon(Icons.pause_circle_outline_rounded,
-              size: 18, color: CustomerColors.tertiary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'الطلبات متوقفة حالياً — يمكنك تصفح القائمة فقط',
-              style: GoogleFonts.getFont(
-                CustomerFonts.bodyFont,
-                fontSize: CustomerFonts.bodySm,
-                fontWeight: FontWeight.w500,
-                color: CustomerColors.tertiary,
-              ),
+              size: 14, color: CustomerColors.tertiary),
+          const SizedBox(width: 5),
+          Text(
+            'الطلبات متوقفة',
+            style: GoogleFonts.getFont(
+              CustomerFonts.bodyFont,
+              fontSize: CustomerFonts.labelSm,
+              fontWeight: FontWeight.w600,
+              color: CustomerColors.tertiary,
             ),
           ),
         ],
