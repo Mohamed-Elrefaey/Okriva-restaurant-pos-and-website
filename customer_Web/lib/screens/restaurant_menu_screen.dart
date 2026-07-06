@@ -355,7 +355,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
 
   Widget _buildSearchBar() {
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       decoration: BoxDecoration(
         color: CustomerColors.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
@@ -397,72 +397,10 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          contentPadding: const EdgeInsets.symmetric(vertical: 10),
           filled: false,
+          isDense: true,
         ),
-      ),
-    );
-  }
-
-  Widget _buildCategoryPills(
-      BuildContext context, List<Map<String, dynamic>> categories) {
-    if (categories.isEmpty) return const SizedBox.shrink();
-    return Container(
-      height: 44,
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      child: ListView.separated(
-        controller: _categoryScrollController,
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: categories.length + 1,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final isAll = index == 0;
-          final selected = isAll
-              ? _selectedCategoryId == null
-              : _selectedCategoryId == categories[index - 1]['id'];
-          final label = isAll
-              ? 'الكل'
-              : (categories[index - 1]['nameAr'] ??
-                  categories[index - 1]['name'] ??
-                  '');
-          return GestureDetector(
-            onTap: () {
-              setState(() {
-                _selectedCategoryId =
-                    isAll ? null : categories[index - 1]['id'];
-              });
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: selected
-                    ? CustomerColors.primary
-                    : CustomerColors.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(CustomerSpacing.radiusXl),
-                border: Border.all(
-                  color: selected
-                      ? CustomerColors.primary
-                      : CustomerColors.outline.withAlpha(40),
-                ),
-              ),
-              child: Center(
-                child: Text(
-                  label,
-                  style: GoogleFonts.getFont(
-                    CustomerFonts.bodyFont,
-                    fontSize: CustomerFonts.bodySm,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected
-                        ? CustomerColors.onPrimary
-                        : CustomerColors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
       ),
     );
   }
@@ -550,8 +488,8 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
   Widget _buildOrdersPausedBanner() {
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
         color: CustomerColors.tertiary.withAlpha(20),
         borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
@@ -577,22 +515,6 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildProductList(List<DisplayProduct> products,
-      {bool canOrder = true}) {
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
-      itemCount: products.length,
-      itemBuilder: (context, index) {
-        return HorizontalProductCard(
-          product: products[index],
-          canOrder: canOrder,
-          onAdd: () => _onAddToCart(context, products[index]),
-          onTap: () => _onAddToCart(context, products[index]),
-        );
-      },
     );
   }
 
@@ -887,7 +809,7 @@ class _CategoryBarDelegate extends SliverPersistentHeaderDelegate {
     required this.onSelect,
   });
 
-  static const double _height = 60.0;
+  static const double _height = 52.0;
 
   @override
   double get minExtent => _height;
@@ -903,7 +825,7 @@ class _CategoryBarDelegate extends SliverPersistentHeaderDelegate {
       child: ListView.separated(
         controller: scrollController,
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
         itemCount: categories.length + 1,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (ctx, index) {

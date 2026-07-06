@@ -31,7 +31,7 @@ class HorizontalProductCard extends StatelessWidget {
     return GestureDetector(
       onTap: canOrder ? onTap : null,
       child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
         decoration: BoxDecoration(
           color: CustomerColors.surfaceContainer,
           borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
@@ -123,7 +123,7 @@ class HorizontalProductCard extends StatelessWidget {
                                   ? Icons.add_rounded
                                   : Icons.block_rounded,
                               color: canOrder
-                                  ? Colors.white
+                                  ? CustomerColors.onPrimary
                                   : CustomerColors.onSurfaceVariant
                                       .withAlpha(100),
                               size: 20,
@@ -138,8 +138,8 @@ class HorizontalProductCard extends StatelessWidget {
             ),
             // RIGHT: Product image
             Container(
-              width: 100,
-              height: 100,
+              width: 84,
+              height: 84,
               margin: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
@@ -162,14 +162,14 @@ class HorizontalProductCard extends StatelessWidget {
       return Image.network(
         url,
         fit: BoxFit.cover,
-        width: 100,
-        height: 100,
+        width: 84,
+        height: 84,
         headers: const {'Cache-Control': 'no-cache'},
         loadingBuilder: (context, child, progress) {
           if (progress == null) return child;
           return Container(
-            width: 100,
-            height: 100,
+            width: 84,
+            height: 84,
             color: CustomerColors.surfaceContainer,
             child: const Center(
               child: SizedBox(
@@ -189,8 +189,8 @@ class HorizontalProductCard extends StatelessWidget {
         return Image.memory(
           bytes,
           fit: BoxFit.cover,
-          width: 100,
-          height: 100,
+          width: 84,
+          height: 84,
         );
       } catch (_) {}
     }
