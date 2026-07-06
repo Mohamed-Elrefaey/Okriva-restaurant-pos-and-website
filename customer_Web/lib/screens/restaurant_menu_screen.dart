@@ -232,16 +232,16 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
               final isNetwork = lUrl.startsWith('http://') || lUrl.startsWith('https://');
               if (!isNetwork) return const SizedBox.shrink();
               return Positioned(
-                top: 12,
-                right: 12,
+                top: 8,
+                right: 8,
                 child: FloatingImage(
                   imageUrl: lUrl,
-                  width: 85,
-                  height: 85,
+                  width: 44,
+                  height: 44,
                   rotation: 5,
-                  borderRadius: 28,
-                  shadowBlur: 25,
-                  floatDistance: 10,
+                  borderRadius: 14,
+                  shadowBlur: 12,
+                  floatDistance: 5,
                   shadowColor: CustomerColors.primary.withValues(alpha: 0.35),
                 ),
               );
@@ -258,17 +258,17 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                         'القائمة';
                     return Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           _buildLogo(p.restaurant?.logoUrl),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 8),
                           Text(
                             name,
                             style: GoogleFonts.getFont(
                               CustomerFonts.displayFont,
-                              fontSize: CustomerFonts.titleLg,
+                              fontSize: CustomerFonts.titleSm,
                               fontWeight: FontWeight.w700,
                               color: CustomerColors.onSurface,
                             ),
@@ -321,14 +321,14 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     if (logoUrl == null || logoUrl.isEmpty) {
       return Icon(
         Icons.restaurant_rounded,
-        size: 48,
+        size: 26,
         color: CustomerColors.primary.withAlpha(120),
       );
     }
     if (logoUrl.startsWith('http://') || logoUrl.startsWith('https://')) {
       return GlassmorphicImage(
         imageUrl: logoUrl,
-        size: 80,
+        size: 36,
       );
     }
     if (logoUrl.contains(',')) {
@@ -336,11 +336,11 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
         final bytes = base64Decode(logoUrl.split(',').last);
         return Image.memory(
           bytes,
-          height: 80,
+          height: 36,
           fit: BoxFit.contain,
           errorBuilder: (_, __, ___) => Icon(
             Icons.restaurant_rounded,
-            size: 48,
+            size: 26,
             color: CustomerColors.primary.withAlpha(120),
           ),
         );
@@ -348,7 +348,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     }
     return Icon(
       Icons.restaurant_rounded,
-      size: 48,
+      size: 26,
       color: CustomerColors.primary.withAlpha(120),
     );
   }
