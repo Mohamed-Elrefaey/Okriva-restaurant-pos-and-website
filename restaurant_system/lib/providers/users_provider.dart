@@ -72,6 +72,7 @@ class UsersProvider extends ChangeNotifier {
   }
 
   Future<bool> deleteUser(String id) async {
+    _error = null;
     try {
       final success = await _api.deleteUser(id);
       if (success) {

@@ -137,6 +137,7 @@ abstract class ApiService {
   Future<Category> createCategory(Map<String, dynamic> data);
   Future<Category> updateCategory(String id, Map<String, dynamic> data);
   Future<bool> deleteCategory(String id);
+  Future<bool> reorderCategories(List<String> orderedIds);
 
   Future<List<Product>> getProducts();
   Future<Product> getProduct(String id);

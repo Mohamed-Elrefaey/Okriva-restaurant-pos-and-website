@@ -483,6 +483,17 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
+  Future<bool> reorderCategories(List<String> orderedIds) async {
+    _ensureToken('reorderCategories');
+    final response = await http.put(
+      Uri.parse('${UrlHelper.getAdminApiUrl()}/categories/reorder'),
+      headers: _headers,
+      body: jsonEncode({'orderedIds': orderedIds}),
+    );
+    return response.statusCode == 200;
+  }
+
+  @override
   Future<List<Product>> getProducts() async {
     final url = Uri.parse('${UrlHelper.getAdminApiUrl()}/products');
     final response = await http.get(url, headers: _headers);
@@ -1174,7 +1185,16 @@ class RestaurantApiService implements ApiService {
       Uri.parse('${UrlHelper.getAdminApiUrl()}/users/$id'),
       headers: _headers,
     );
-    return response.statusCode == 200;
+    // 200 = deleted on the server. 404 = already gone — treat as success so the
+    // local list is cleared too.
+    if (response.statusCode == 200 || response.statusCode == 404) return true;
+    // Surface the server's reason (e.g. last admin / developer) to the UI.
+    String msg = 'تعذّر حذف المستخدم';
+    try {
+      final body = jsonDecode(response.body);
+      if (body is Map && body['error'] != null) msg = body['error'].toString();
+    } catch (_) {}
+    throw Exception(msg);
   }
 
   @override

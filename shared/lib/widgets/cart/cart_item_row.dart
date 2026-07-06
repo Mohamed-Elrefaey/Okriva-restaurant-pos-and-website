@@ -453,9 +453,12 @@ class _CartItemRowState extends State<CartItemRow> {
                 const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
             filled: true,
-            fillColor: Colors.grey.shade50,
+            fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
           ),
-          style: const TextStyle(fontSize: 12),
+          style: TextStyle(
+            fontSize: 12,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
           onChanged: (v) {
             cart.updateItemNotes(widget.index, v);
           },
@@ -552,7 +555,7 @@ class _CartItemRowState extends State<CartItemRow> {
 
   Widget _qtyButton(IconData icon, VoidCallback onPressed) {
     return Material(
-      color: Colors.grey[200],
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(4),
       child: InkWell(
         borderRadius: BorderRadius.circular(4),
@@ -561,7 +564,7 @@ class _CartItemRowState extends State<CartItemRow> {
           width: 26,
           height: 26,
           alignment: Alignment.center,
-          child: Icon(icon, size: 16, color: Colors.grey[700]),
+          child: Icon(icon, size: 16, color: Theme.of(context).colorScheme.onSurface),
         ),
       ),
     );

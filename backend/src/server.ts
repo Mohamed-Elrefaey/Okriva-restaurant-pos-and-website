@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
+import fs from 'fs';
 import cookieParser from 'cookie-parser';
 import { PrismaClient } from '@prisma/client';
 
@@ -718,7 +719,22 @@ export function buildApp(): express.Express {
   }));
 
   // ── Static: serve the Flutter customer web build, same-origin ──────────
-  const webBuildPath = path.join(__dirname, '../../customer_Web/build/web');
+  // Prefer the build bundled inside this repo (backend/web — used on Railway,
+  // where only the backend folder is deployed). Fall back to the sibling
+  // customer_Web build used in the local monorepo during development.
+  const webBuildCandidates = [
+    path.join(__dirname, '../web'),          // dist sibling (Railway: /app/web)
+    path.join(process.cwd(), 'web'),         // cwd-based  (Railway: /app/web)
+    path.join(__dirname, 'web'),             // server.js next to web/
+    path.join(__dirname, '../../customer_Web/build/web'), // local monorepo
+  ];
+  const webBuildPath =
+    webBuildCandidates.find((p) => fs.existsSync(path.join(p, 'index.html')))
+    ?? webBuildCandidates[0];
+  console.log(
+    `🌐 Web build: ${webBuildPath} ` +
+    `(found: ${fs.existsSync(path.join(webBuildPath, 'index.html'))})`,
+  );
   app.use(express.static(webBuildPath));
   app.get('*', (req, res, next) => {
     if (

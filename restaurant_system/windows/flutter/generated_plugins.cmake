@@ -6,7 +6,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
   connectivity_plus
   printing
   screen_retriever_windows
-  sqlite3_flutter_libs
   window_manager
   windows_printer
 )

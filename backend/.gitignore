@@ -1,8 +1,9 @@
-node_modules/
-dist/
-*.log
+node_modules
+dist
 .env
-.env.local
-prisma/dev.db
-prisma/dev.db-journal
-prisma/migrations/dev.db
+.npmrc
+*.sqlite
+prisma/data/dev.db
+prisma/data/dev.db.bak
+uploads/*
+!uploads/products/.gitkeep

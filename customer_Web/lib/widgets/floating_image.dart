@@ -104,9 +104,14 @@ class _FloatingImageState extends State<FloatingImage>
 
   Widget _buildFallback() {
     return Container(
-      color: widget.fallbackColor ?? Colors.grey.shade200,
+      color: widget.fallbackColor ??
+          Theme.of(context).colorScheme.surfaceContainerHigh,
       child: widget.fallbackIcon ??
-          Icon(Icons.restaurant, size: 50, color: Colors.grey.shade400),
+          Icon(
+            Icons.restaurant,
+            size: 50,
+            color: Theme.of(context).colorScheme.onSurface.withAlpha(100),
+          ),
     );
   }
 

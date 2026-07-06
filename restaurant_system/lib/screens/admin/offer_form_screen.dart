@@ -559,12 +559,16 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
               children: [
                 Expanded(
                   child: TextField(
-                    enabled: false,
+                    readOnly: true,
                     decoration: InputDecoration(
                       labelText: 'السعر العادي',
                       border: const OutlineInputBorder(),
                       filled: true,
-                      fillColor: Colors.grey[100],
+                      fillColor:
+                          Theme.of(context).colorScheme.surfaceContainerHighest,
+                    ),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                     controller: TextEditingController(
                         text: '${normalPrice.toStringAsFixed(0)} ج.م'),

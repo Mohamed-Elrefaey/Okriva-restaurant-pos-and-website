@@ -193,7 +193,6 @@ class _UsersScreenState extends State<UsersScreen> {
                                                       child: Text(user.isActive
                                                           ? 'تعطيل'
                                                           : 'تفعيل')),
-                                                  if (user.role == 'CASHIER')
                                                   const PopupMenuItem(
                                                       value: 'delete',
                                                       child: Text('حذف')),
@@ -384,10 +383,17 @@ class _UsersScreenState extends State<UsersScreen> {
                       backgroundColor: AppTheme.errorColor),
                   onPressed: () async {
                     final provider = context.read<UsersProvider>();
-                    await provider.deleteUser(user.id);
-                    if (ctx.mounted) {
-                      Navigator.pop(ctx);
-                    }
+                    final messenger = ScaffoldMessenger.of(context);
+                    final ok = await provider.deleteUser(user.id);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    messenger.showSnackBar(SnackBar(
+                      content: Text(ok
+                          ? 'تم حذف "${user.name}" نهائيًا'
+                          : (provider.error?.replaceFirst('Exception: ', '') ??
+                              'تعذّر حذف المستخدم')),
+                      backgroundColor:
+                          ok ? Colors.green : AppTheme.errorColor,
+                    ));
                   },
                   child: const Text('حذف')),
             ]));

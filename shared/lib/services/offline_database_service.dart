@@ -807,6 +807,19 @@ class OfflineDatabaseService {
     return result.first;
   }
 
+  /// Look up a customer by phone only (ignores restaurant scope). Phone is the
+  /// unique business key, so this reliably detects returning customers even when
+  /// the caller's restaurantId differs from how the record was stored/synced.
+  static Future<Map<String, dynamic>?> getCustomerByPhone(String phone) async {
+    final db = await database;
+    final p = phone.trim();
+    if (p.isEmpty) return null;
+    final result =
+        await db.query('customer', where: 'phone = ?', whereArgs: [p], limit: 1);
+    if (result.isEmpty) return null;
+    return result.first;
+  }
+
   static Future<List<Map<String, dynamic>>> searchCustomers(String restaurantId, {String? query}) async {
     final db = await database;
     if (query != null && query.isNotEmpty) {

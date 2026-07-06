@@ -12,9 +12,9 @@ router.get('/', async (req, res) => {
     if (!branchId) return res.json([]);
     const categories = await prisma.category.findMany({
       where: { branchId },
-      orderBy: { name: 'asc' },
+      orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
     });
-    const withOrder = categories.map((c, i) => ({ ...c, orderIndex: i + 1 }));
+    const withOrder = categories.map((c) => ({ ...c, orderIndex: c.displayOrder }));
     return res.json(withOrder);
   } catch (err: any) {
     console.error('GET /categories:', err);

@@ -128,10 +128,15 @@ class _GlassmorphicImageState extends State<GlassmorphicImage>
 
   Widget _buildFallback() {
     return Container(
-      color: widget.fallbackColor ?? Colors.grey.shade200,
+      color: widget.fallbackColor ??
+          Theme.of(context).colorScheme.surfaceContainerHigh,
       child: Center(
         child: widget.fallbackIcon ??
-            Icon(Icons.restaurant, size: widget.size * 0.4, color: Colors.grey.shade400),
+            Icon(
+              Icons.restaurant,
+              size: widget.size * 0.4,
+              color: Theme.of(context).colorScheme.onSurface.withAlpha(100),
+            ),
       ),
     );
   }

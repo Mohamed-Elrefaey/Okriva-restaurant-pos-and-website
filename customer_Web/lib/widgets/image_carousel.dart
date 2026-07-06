@@ -153,9 +153,13 @@ class _ImageCarouselState extends State<ImageCarousel>
 
   Widget _buildPlaceholder() {
     return Container(
-      color: Colors.grey[200],
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
       child: Center(
-        child: Icon(Icons.broken_image, size: 48, color: Colors.grey[400]),
+        child: Icon(
+          Icons.broken_image,
+          size: 48,
+          color: Theme.of(context).colorScheme.onSurface.withAlpha(100),
+        ),
       ),
     );
   }

@@ -154,12 +154,20 @@ void main() async {
 
   await LocalDatabase.init();
 
-  // Load operator-configured LAN server URL (saved in setup screen).
+  // Load operator-configured server URL (saved in setup screen).
   // Must happen before any API/sync calls so UrlHelper.getBaseUrl() is correct.
   final savedServerUrl = await OfflineDatabaseService.getPreference('server_url');
   if (savedServerUrl != null && savedServerUrl.isNotEmpty) {
-    UrlHelper.setOverride(savedServerUrl);
-    debugPrint('main: server URL = $savedServerUrl');
+    if (UrlHelper.isLocalUrl(savedServerUrl)) {
+      // Migrate: drop stale localhost/LAN server so the app uses the hosted
+      // backend (Railway) instead of trying to reach a local-network address.
+      await OfflineDatabaseService.savePreference('server_url', '');
+      debugPrint('main: dropped stale local server URL ($savedServerUrl) '
+          '→ using ${UrlHelper.getBaseUrl()}');
+    } else {
+      UrlHelper.setOverride(savedServerUrl);
+      debugPrint('main: server URL = $savedServerUrl');
+    }
   }
 
   // Pre-cache shift state so ShiftService.isShiftActiveSync() returns a

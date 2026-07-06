@@ -97,17 +97,16 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!order.isPending) return;
       if (!_isMounted) return;
 
-      // Detect whether this is a first-time customer
+      // Detect whether this is a first-time customer. Match by phone only —
+      // phone is the unique business key, so this works regardless of how the
+      // record's restaurantId was stored/synced (avoids false "new customer").
       bool isNewCustomer = false;
       if (order.customerPhone.isNotEmpty) {
         try {
-          final restaurantId = context.read<AuthProvider>().currentUser?.restaurantId;
-          if (restaurantId != null) {
-            final existing = await OfflineDatabaseService.getCustomer(
-              restaurantId, order.customerPhone,
-            );
-            isNewCustomer = existing == null;
-          }
+          final existing = await OfflineDatabaseService.getCustomerByPhone(
+            order.customerPhone,
+          );
+          isNewCustomer = existing == null;
         } catch (_) {}
       }
 

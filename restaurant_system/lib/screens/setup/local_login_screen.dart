@@ -45,7 +45,7 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
   String? _errorMsg;
 
   bool _isConnected = false;
-  String _serverUrl = 'http://192.168.1.6:5000';
+  String _serverUrl = 'https://qasrelsham.up.railway.app';
 
   late AnimationController _shakeCtrl;
   late Animation<double> _shakeAnim;
@@ -86,10 +86,12 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
 
   Future<void> _loadServerUrl() async {
     final saved = await OfflineDatabaseService.getPreference('server_url');
-    if (saved != null && saved.isNotEmpty && mounted) {
-      setState(() => _serverUrl = saved);
+    // Honour a saved URL only if it's a real hosted server — ignore stale
+    // localhost/LAN addresses so the app uses the hosted backend (Railway).
+    if (saved != null && saved.isNotEmpty && !UrlHelper.isLocalUrl(saved)) {
       UrlHelper.setOverride(saved);
     }
+    if (mounted) setState(() => _serverUrl = UrlHelper.getBaseUrl());
     _checkConnection();
   }
 
@@ -106,10 +108,8 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
   }
 
   void _showServerSettings() {
-    final uri    = Uri.tryParse(_serverUrl);
-    final ipCtrl = TextEditingController(text: uri?.host ?? '192.168.1.6');
-    final portCtrl = TextEditingController(
-        text: (uri?.port != null && uri!.port > 0 ? uri.port : 5000).toString());
+    final urlCtrl = TextEditingController(
+        text: _serverUrl.isNotEmpty ? _serverUrl : UrlHelper.productionUrl);
 
     showDialog(
       context: context,
@@ -136,38 +136,18 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      const Text('IP السيرفر',
+                      const Text('رابط السيرفر',
                           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 4),
                       TextField(
-                        controller: ipCtrl,
+                        controller: urlCtrl,
                         textDirection: TextDirection.ltr,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'[\d.]'))
-                        ],
+                        keyboardType: TextInputType.url,
                         decoration: const InputDecoration(
-                          hintText: '192.168.1.6',
+                          hintText: 'https://qasrelsham.up.railway.app',
                           isDense: true,
                           border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.router, size: 18),
-                        ),
-                        onChanged: (_) => setDlg(() { success = false; message = ''; }),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text('البورت',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 4),
-                      TextField(
-                        controller: portCtrl,
-                        textDirection: TextDirection.ltr,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: const InputDecoration(
-                          hintText: '5000',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.numbers, size: 18),
+                          prefixIcon: Icon(Icons.link, size: 18),
                         ),
                         onChanged: (_) => setDlg(() { success = false; message = ''; }),
                       ),
@@ -193,9 +173,9 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
                     onPressed: testing
                         ? null
                         : () async {
-                            final url =
-                                'http://${ipCtrl.text.trim()}:${portCtrl.text.trim()}';
-                            if (ipCtrl.text.trim().isEmpty) return;
+                            final url = urlCtrl.text.trim()
+                                .replaceAll(RegExp(r'/+$'), '');
+                            if (url.isEmpty) return;
                             setDlg(() {
                               testing = true;
                               message = 'جاري الاتصال...';
@@ -230,8 +210,8 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
                   ElevatedButton.icon(
                     onPressed: success
                         ? () async {
-                            final url =
-                                'http://${ipCtrl.text.trim()}:${portCtrl.text.trim()}';
+                            final url = urlCtrl.text.trim()
+                                .replaceAll(RegExp(r'/+$'), '');
                             await OfflineDatabaseService.savePreference(
                                 'server_url', url);
                             UrlHelper.setOverride(url);

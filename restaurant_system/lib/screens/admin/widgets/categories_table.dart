@@ -10,6 +10,8 @@ class CategoriesTable extends StatelessWidget {
   final DataColumnSortCallback onSort;
   final void Function(Category) onEdit;
   final void Function(Category) onDelete;
+  final bool reorderEnabled;
+  final void Function(int oldIndex, int newIndex)? onReorder;
 
   const CategoriesTable({
     super.key,
@@ -20,10 +22,13 @@ class CategoriesTable extends StatelessWidget {
     required this.onSort,
     required this.onEdit,
     required this.onDelete,
+    this.reorderEnabled = false,
+    this.onReorder,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (reorderEnabled) return _buildReorderableList(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth > 800;
@@ -31,6 +36,50 @@ class CategoriesTable extends StatelessWidget {
           return _buildDataTable(context);
         }
         return _buildCardList(context);
+      },
+    );
+  }
+
+  Widget _buildReorderableList(BuildContext context) {
+    return ReorderableListView.builder(
+      itemCount: categories.length,
+      onReorder: (oldIndex, newIndex) {
+        if (newIndex > oldIndex) newIndex -= 1;
+        onReorder?.call(oldIndex, newIndex);
+      },
+      itemBuilder: (context, index) {
+        final cat = categories[index];
+        final count = productCounts[cat.id] ?? 0;
+        return Card(
+          key: ValueKey(cat.id),
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: ListTile(
+            leading: ReorderableDragStartListener(
+              index: index,
+              child: const Icon(Icons.drag_handle, color: AppTheme.textSecondary),
+            ),
+            title: Text(cat.nameAr, style: const TextStyle(fontWeight: FontWeight.w500)),
+            subtitle: Text('${cat.name} • $count منتج'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!cat.isActive)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 4),
+                    child: Icon(Icons.visibility_off, color: AppTheme.errorColor, size: 18),
+                  ),
+                IconButton(
+                  icon: const Icon(Icons.edit, size: 18, color: AppTheme.accentColor),
+                  onPressed: () => onEdit(cat),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete, size: 18, color: AppTheme.errorColor),
+                  onPressed: () => onDelete(cat),
+                ),
+              ],
+            ),
+          ),
+        );
       },
     );
   }

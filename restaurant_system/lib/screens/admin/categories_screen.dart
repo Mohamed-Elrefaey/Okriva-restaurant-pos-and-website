@@ -105,6 +105,29 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     return filtered;
   }
 
+  Future<void> _handleReorder(
+    List<Category> cats,
+    int oldIndex,
+    int newIndex,
+    ProductsProvider provider,
+  ) async {
+    final reordered = List<Category>.from(cats);
+    final moved = reordered.removeAt(oldIndex);
+    reordered.insert(newIndex, moved);
+    final orderedIds = reordered.map((c) => c.id).toList();
+    try {
+      await context.read<RestaurantApiService>().reorderCategories(orderedIds);
+      await provider.loadData();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('فشل حفظ الترتيب: $e'), backgroundColor: AppTheme.errorColor),
+        );
+      }
+      await provider.loadData();
+    }
+  }
+
   Map<String, int> _buildProductCounts(ProductsProvider provider) {
     final counts = <String, int>{};
     for (final p in provider.products) {
@@ -126,6 +149,12 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         }
         final counts = _buildProductCounts(provider);
         final cats = _filterAndSort(provider.categories, counts);
+        // Dragging reassigns displayOrder 0..N-1 to exactly the categories shown,
+        // so it's only safe when the visible list is the full, unfiltered set in
+        // its natural order (column 0 is the default/unclickable order sort).
+        final canReorder = _searchFilter.isEmpty &&
+            (_sortColumn == 0 || _sortColumn == 4) &&
+            _sortAscending;
 
         return Column(
           children: [
@@ -136,6 +165,18 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
               provider,
               branchId,
             ),
+            if (cats.isNotEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                color: AppTheme.primaryColor.withAlpha(10),
+                child: Text(
+                  canReorder
+                      ? '💡 اسحب ⠿ لأعلى/أسفل لتغيير ترتيب عرض الفئات'
+                      : 'امسح البحث واستخدم الترتيب الافتراضي لتتمكن من السحب لإعادة الترتيب',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
+              ),
             const Divider(height: 1),
             Expanded(
               child: cats.isEmpty
@@ -167,6 +208,9 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                         productCounts: counts,
                         sortColumn: _sortColumn,
                         sortAscending: _sortAscending,
+                        reorderEnabled: canReorder,
+                        onReorder: (oldIndex, newIndex) =>
+                            _handleReorder(cats, oldIndex, newIndex, provider),
                         onSort: (col, asc) {
                           setState(() {
                             if (_sortColumn == col) {

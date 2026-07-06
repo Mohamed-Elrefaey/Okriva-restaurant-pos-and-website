@@ -9,6 +9,26 @@ import '../utils/customer_theme.dart';
 
 final _egyptPhoneRegex = RegExp(r'^01[0125][0-9]{8}$');
 
+/// Converts Arabic-Indic (٠-٩) and Persian (۰-۹) digits to ASCII 0-9 so phone
+/// numbers typed with an Arabic keyboard validate and are stored consistently.
+String _toWesternDigits(String input) {
+  const arabic = '٠١٢٣٤٥٦٧٨٩';
+  const persian = '۰۱۲۳۴۵۶۷۸۹';
+  final buffer = StringBuffer();
+  for (final ch in input.characters) {
+    final ai = arabic.indexOf(ch);
+    final pi = persian.indexOf(ch);
+    if (ai != -1) {
+      buffer.write(ai);
+    } else if (pi != -1) {
+      buffer.write(pi);
+    } else {
+      buffer.write(ch);
+    }
+  }
+  return buffer.toString();
+}
+
 class CheckoutScreen extends StatefulWidget {
   const CheckoutScreen({super.key});
 
@@ -73,7 +93,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
     final order = await checkout.placeOrder(
       customerName: _nameController.text.trim(),
-      customerPhone: _phoneController.text.trim(),
+      customerPhone: _toWesternDigits(_phoneController.text.trim()),
       deliveryAddress:
           checkout.isDelivery ? _addressController.text.trim() : null,
       notes: _notesController.text.trim(),
@@ -586,7 +606,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               keyboardType: TextInputType.phone,
               validator: (v) {
                 if (v == null || v.trim().isEmpty) return 'رقم الهاتف مطلوب';
-                if (!_egyptPhoneRegex.hasMatch(v.trim())) {
+                if (!_egyptPhoneRegex.hasMatch(_toWesternDigits(v.trim()))) {
                   return 'رقم هاتف مصري غير صحيح';
                 }
                 return null;

@@ -8,7 +8,7 @@ import { PrismaClient } from '@prisma/client';
 import { buildApp }    from './server';
 import { setupSocket }       from './socket';
 
-const PORT = Number(process.env.PORT ?? 5000);
+const PORT = Number(process.env.PORT) || 3000;
 
 const app    = buildApp();
 const server = http.createServer(app);
@@ -62,6 +62,11 @@ async function ensureSchema(): Promise<void> {
     // ProductSize — add cost column for existing installs
     try {
       await prisma.$executeRawUnsafe(`ALTER TABLE "ProductSize" ADD COLUMN "cost" REAL NOT NULL DEFAULT 0`);
+    } catch (_) { /* already exists */ }
+
+    // Category — add displayOrder column for existing installs
+    try {
+      await prisma.$executeRawUnsafe(`ALTER TABLE "Category" ADD COLUMN "displayOrder" INTEGER NOT NULL DEFAULT 0`);
     } catch (_) { /* already exists */ }
 
     console.log('✅ Schema check complete');

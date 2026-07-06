@@ -17,7 +17,10 @@ async function resolveBranchId(req: Request): Promise<string | null> {
 router.get('/', async (req: Request, res) => {
   try {
     const { search } = req.query;
-    const branchId = (req.headers['x-branch-id'] as string) || (await resolveBranchId(req));
+    // Resolve via helper so an unknown X-Branch-Id (e.g. the desktop's local
+    // branch UUID that doesn't exist on the server) falls back to the active
+    // branch instead of filtering the list down to zero rows.
+    const branchId = await resolveBranchId(req);
     const where: Record<string, unknown> = {};
     if (branchId) where.branchId = branchId;
     if (search && String(search).trim()) {

@@ -35,9 +35,9 @@ router.get('/categories', async (_req, res) => {
     if (!branchId) return res.json([]);
     const categories = await prisma.category.findMany({
       where: { branchId, isActive: true },
-      orderBy: { name: 'asc' },
+      orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
     });
-    const withOrder = categories.map((c, i) => ({ ...c, orderIndex: i + 1 }));
+    const withOrder = categories.map((c) => ({ ...c, orderIndex: c.displayOrder }));
     return res.json(withOrder);
   } catch (err: any) {
     console.error('GET /public/categories:', err);
@@ -124,7 +124,7 @@ router.get('/menu', async (_req, res) => {
     });
     const categories = await prisma.category.findMany({
       where: { branchId },
-      orderBy: { name: 'asc' },
+      orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
     });
     return res.json({
       products: products.map((p) => ({
@@ -137,11 +137,11 @@ router.get('/menu', async (_req, res) => {
         isAvailable: p.isAvailable,
         isActive: p.isActive,
       })),
-      categories: categories.map((c, i) => ({
+      categories: categories.map((c) => ({
         id: c.id,
         name: c.name,
         nameAr: c.nameAr,
-        orderIndex: i + 1,
+        orderIndex: c.displayOrder,
       })),
     });
   } catch (err: any) {

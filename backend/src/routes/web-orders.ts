@@ -103,6 +103,45 @@ router.post('/', async (req, res) => {
     // Persist in-memory for status polling & POS endpoints
     orders.set(orderId, order);
 
+    // ── Persist the customer so they appear in the admin "Customers" screen.
+    //    Orders stay relay-only; this is best-effort and must never block the
+    //    order from reaching the POS.
+    try {
+      const phone =
+        typeof body.customerPhone === 'string' ? body.customerPhone.trim() : '';
+      if (phone) {
+        const name =
+          typeof body.customerName === 'string' && body.customerName.trim()
+            ? body.customerName.trim()
+            : phone;
+        const customer = await prisma.customer.upsert({
+          where: { phone },
+          create: { name, phone, branchId: branch.id },
+          update: { name },
+        });
+        const addrText =
+          typeof body.deliveryAddress === 'string'
+            ? body.deliveryAddress.trim()
+            : '';
+        if (addrText) {
+          const exists = await prisma.customerAddress.findFirst({
+            where: { customerId: customer.id, address: addrText },
+          });
+          if (!exists) {
+            await prisma.customerAddress.create({
+              data: {
+                customerId: customer.id,
+                address: addrText,
+                areaId: (body.areaId as string) || null,
+              },
+            });
+          }
+        }
+      }
+    } catch (e) {
+      console.error('web-order customer persist failed (non-fatal):', e);
+    }
+
     emitWebOrder(branch.id, order);
     console.log(`📨 web_order:new → branch:${branch.id} (orderId=${orderId})`);
 

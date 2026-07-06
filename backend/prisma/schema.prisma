@@ -7,7 +7,7 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = env("DATABASE_URL")
+  url      = "file:./data/dev.db"
 }
 
 model Restaurant {
@@ -63,11 +63,12 @@ model BranchStatus {
 }
 
 model Category {
-  id       String  @id @default(cuid())
-  name     String
-  nameAr   String
-  branchId String
-  isActive Boolean @default(true)
+  id           String  @id @default(cuid())
+  name         String
+  nameAr       String
+  branchId     String
+  isActive     Boolean @default(true)
+  displayOrder Int     @default(0)
 
   branch   Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
   products Product[]

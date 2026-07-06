@@ -305,16 +305,15 @@ class UnifiedCartState extends State<UnifiedCart> {
   }
 
   Widget _buildEmptyState() {
+    final muted = Theme.of(context).colorScheme.onSurface.withAlpha(100);
     return Center(
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(Icons.add_shopping_cart_outlined,
-            size: 64, color: Colors.grey[300]),
+        Icon(Icons.add_shopping_cart_outlined, size: 64, color: muted),
         const SizedBox(height: 16),
-        Text('الفاتورة فارغة',
-            style: TextStyle(color: Colors.grey[400], fontSize: 16)),
+        Text('الفاتورة فارغة', style: TextStyle(color: muted, fontSize: 16)),
         const SizedBox(height: 8),
         Text('اختر المنتجات من القائمة',
-            style: TextStyle(color: Colors.grey[400], fontSize: 12)),
+            style: TextStyle(color: muted, fontSize: 12)),
       ]),
     );
   }
@@ -458,7 +457,9 @@ class UnifiedCartState extends State<UnifiedCart> {
       Icon(
         isKnownCustomer ? Icons.lock_person : Icons.person,
         size: 16,
-        color: isKnownCustomer ? Colors.orange[700] : Colors.grey[600],
+        color: isKnownCustomer
+            ? Colors.orange[700]
+            : Theme.of(context).colorScheme.onSurface.withAlpha(150),
       ),
       const SizedBox(width: 8),
       Expanded(
@@ -482,7 +483,9 @@ class UnifiedCartState extends State<UnifiedCart> {
           ),
           style: TextStyle(
             fontSize: 13,
-            color: isKnownCustomer ? Colors.grey[600] : null,
+            color: isKnownCustomer
+                ? Theme.of(context).colorScheme.onSurface.withAlpha(150)
+                : null,
           ),
           onChanged: isKnownCustomer
               ? null
@@ -532,16 +535,17 @@ class UnifiedCartState extends State<UnifiedCart> {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
+        color: Colors.blue.withAlpha(26),
         borderRadius: BorderRadius.circular(8),
       ),
       child: const Row(children: [
-        Icon(Icons.person_add, color: Colors.white, size: 16),
+        Icon(Icons.person_add, color: Colors.blue, size: 16),
         SizedBox(width: 6),
         Text('عميل جديد',
             style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 12,
-                color: Colors.white)),
+                color: Colors.blue)),
       ]),
     );
   }
@@ -553,7 +557,9 @@ class UnifiedCartState extends State<UnifiedCart> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(children: [
-          Icon(Icons.location_on, size: 16, color: Colors.grey[600]),
+          Icon(Icons.location_on,
+              size: 16,
+              color: Theme.of(context).colorScheme.onSurface.withAlpha(150)),
           const SizedBox(width: 6),
           const Text('العنوان',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
@@ -652,20 +658,23 @@ class UnifiedCartState extends State<UnifiedCart> {
           ),
         if (selected != null) ...[
           const SizedBox(height: 6),
-          Wrap(spacing: 12, children: [
-            if (selected.building != null && selected.building!.isNotEmpty)
-              Text('مبنى: ${selected.building}',
-                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
-            if (selected.floor != null && selected.floor!.isNotEmpty)
-              Text('دور: ${selected.floor}',
-                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
-            if (selected.apartment != null && selected.apartment!.isNotEmpty)
-              Text('شقة: ${selected.apartment}',
-                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
-            if (selected.landmark != null && selected.landmark!.isNotEmpty)
-              Text('معلم: ${selected.landmark}',
-                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
-          ]),
+          Builder(builder: (context) {
+            final muted = Theme.of(context).colorScheme.onSurface.withAlpha(150);
+            return Wrap(spacing: 12, children: [
+              if (selected.building != null && selected.building!.isNotEmpty)
+                Text('مبنى: ${selected.building}',
+                    style: TextStyle(fontSize: 11, color: muted)),
+              if (selected.floor != null && selected.floor!.isNotEmpty)
+                Text('دور: ${selected.floor}',
+                    style: TextStyle(fontSize: 11, color: muted)),
+              if (selected.apartment != null && selected.apartment!.isNotEmpty)
+                Text('شقة: ${selected.apartment}',
+                    style: TextStyle(fontSize: 11, color: muted)),
+              if (selected.landmark != null && selected.landmark!.isNotEmpty)
+                Text('معلم: ${selected.landmark}',
+                    style: TextStyle(fontSize: 11, color: muted)),
+            ]);
+          }),
         ],
       ],
     );
@@ -685,7 +694,7 @@ class UnifiedCartState extends State<UnifiedCart> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -719,7 +728,10 @@ class UnifiedCartState extends State<UnifiedCart> {
                   customer.name != null
                       ? 'للعميل: ${customer.name}'
                       : customer.phone,
-                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(ctx).colorScheme.onSurface.withAlpha(150),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -741,7 +753,10 @@ class UnifiedCartState extends State<UnifiedCart> {
                       isDense: true,
                       border: OutlineInputBorder(),
                     ),
-                    style: const TextStyle(fontSize: 13, color: Colors.black),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(ctx).colorScheme.onSurface,
+                    ),
                     items: widget.areas!
                         .map((a) => DropdownMenuItem(
                               value: a.id,
@@ -1035,10 +1050,13 @@ class UnifiedCartState extends State<UnifiedCart> {
       decoration: InputDecoration(
         hintText: 'ملاحظات (اختياري)',
         filled: true,
-        fillColor: Colors.grey[50],
+        fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      style: const TextStyle(fontSize: 13),
+      style: TextStyle(
+        fontSize: 13,
+        color: Theme.of(context).colorScheme.onSurface,
+      ),
       onChanged: (v) {
         _isUserEditing = true;
         cart.setNotes(v.isNotEmpty ? v : null);
@@ -1109,10 +1127,12 @@ class UnifiedCartState extends State<UnifiedCart> {
         decoration: BoxDecoration(
           color: _customerNotPresent
               ? Colors.orange.withAlpha(30)
-              : Colors.grey.withAlpha(20),
+              : Theme.of(context).colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: _customerNotPresent ? Colors.orange : Colors.grey.shade300,
+            color: _customerNotPresent
+                ? Colors.orange
+                : Theme.of(context).colorScheme.outline.withAlpha(100),
           ),
         ),
         child: Row(
@@ -1121,7 +1141,9 @@ class UnifiedCartState extends State<UnifiedCart> {
               _customerNotPresent
                   ? Icons.check_box
                   : Icons.check_box_outline_blank,
-              color: _customerNotPresent ? Colors.orange : Colors.grey,
+              color: _customerNotPresent
+                  ? Colors.orange
+                  : Theme.of(context).colorScheme.onSurface.withAlpha(150),
               size: 20,
             ),
             const SizedBox(width: 8),
@@ -1132,7 +1154,10 @@ class UnifiedCartState extends State<UnifiedCart> {
             const SizedBox(width: 6),
             Text(
               '(طباعة ورقة المطبخ فقط)',
-              style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.onSurface.withAlpha(150),
+              ),
             ),
           ],
         ),
@@ -1272,7 +1297,7 @@ class _OrderTypeChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected
               ? Theme.of(context).colorScheme.primaryContainer
-              : const Color.fromARGB(255, 140, 140, 140),
+              : Theme.of(context).colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: selected
@@ -1284,14 +1309,22 @@ class _OrderTypeChip extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 18, color: selected ? Colors.white : Colors.black),
+            Icon(
+              icon,
+              size: 18,
+              color: selected
+                  ? Theme.of(context).colorScheme.onPrimaryContainer
+                  : Theme.of(context).colorScheme.onSurface,
+            ),
             const SizedBox(width: 6),
             Text(
               label,
               style: TextStyle(
                   fontSize: 13,
                   fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                  color: selected ? Colors.white : Colors.black),
+                  color: selected
+                      ? Theme.of(context).colorScheme.onPrimaryContainer
+                      : Theme.of(context).colorScheme.onSurface),
             ),
           ],
         ),

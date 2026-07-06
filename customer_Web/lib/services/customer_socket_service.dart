@@ -9,6 +9,32 @@ class CustomerSocketService {
   static bool _isConnected = false;
   static Timer? _reconnectTimer;
 
+  /// The order this client is tracking. Order events are broadcast to ALL
+  /// connected customers, so we must ignore any event whose order id doesn't
+  /// match — otherwise one customer sees another customer's order.
+  static String? _currentOrderId;
+
+  /// Parses an order event and forwards it only if it belongs to [_currentOrderId].
+  static void _handleOrderEvent(dynamic data, String label) {
+    if (data is! Map) return;
+    try {
+      final map = Map<String, dynamic>.from(data);
+      final raw = map['webOrder'] ?? data;
+      final rawMap = Map<String, dynamic>.from(raw as Map);
+      final eventId =
+          (map['orderId'] ?? rawMap['id'] ?? rawMap['orderId'])?.toString();
+      if (_currentOrderId != null &&
+          eventId != null &&
+          eventId != _currentOrderId) {
+        debugPrint('↩️ Ignoring $label for $eventId (tracking $_currentOrderId)');
+        return;
+      }
+      _orderStatusController.add(WebOrder.fromJson(rawMap));
+    } catch (e) {
+      debugPrint('❌ Failed to parse $label: $e');
+    }
+  }
+
   static final StreamController<WebOrder> _orderStatusController =
       StreamController<WebOrder>.broadcast();
   static Stream<WebOrder> get onOrderStatus => _orderStatusController.stream;
@@ -17,6 +43,7 @@ class CustomerSocketService {
 
   static void connect(String orderId) {
     disconnect();
+    _currentOrderId = orderId;
 
     final query = <String, String>{
       'type': 'customer',
@@ -51,74 +78,27 @@ class CustomerSocketService {
 
     _socket?.on('web_order:status', (data) {
       debugPrint('📦 Socket: web_order:status received');
-      if (data is Map) {
-        try {
-          final map = Map<String, dynamic>.from(data);
-          final raw = map['webOrder'] ?? data;
-          final order = WebOrder.fromJson(Map<String, dynamic>.from(raw as Map));
-          _orderStatusController.add(order);
-        } catch (e) {
-          debugPrint('❌ Failed to parse web_order:status: $e');
-        }
-      }
+      _handleOrderEvent(data, 'web_order:status');
     });
 
     _socket?.on('web_order:accepted', (data) {
       debugPrint('✅ Socket: web_order:accepted received');
-      if (data is Map) {
-        try {
-          final map = Map<String, dynamic>.from(data);
-          final raw = map['webOrder'] ?? data;
-          final order = WebOrder.fromJson(Map<String, dynamic>.from(raw as Map));
-          _orderStatusController.add(order);
-        } catch (e) {
-          debugPrint('❌ Failed to parse web_order:accepted: $e');
-        }
-      }
+      _handleOrderEvent(data, 'web_order:accepted');
     });
 
     _socket?.on('web_order:rejected', (data) {
       debugPrint('❌ Socket: web_order:rejected received');
-      if (data is Map) {
-        try {
-          final map = Map<String, dynamic>.from(data);
-          final raw = map['webOrder'] ?? data;
-          final order = WebOrder.fromJson(Map<String, dynamic>.from(raw as Map));
-          _orderStatusController.add(order);
-        } catch (e) {
-          debugPrint('❌ Failed to parse web_order:rejected: $e');
-        }
-      }
+      _handleOrderEvent(data, 'web_order:rejected');
     });
 
     _socket?.on('web_order:completed', (data) {
       debugPrint('🏁 Socket: web_order:completed received');
-      if (data is Map) {
-        try {
-          final map = Map<String, dynamic>.from(data);
-          final raw = map['webOrder'] ?? data;
-          final order = WebOrder.fromJson(Map<String, dynamic>.from(raw as Map));
-          _orderStatusController.add(order);
-        } catch (e) {
-          debugPrint('❌ Failed to parse web_order:completed: $e');
-        }
-      }
+      _handleOrderEvent(data, 'web_order:completed');
     });
 
     _socket?.on('order:cancelled', (data) {
       debugPrint('🚫 Socket: order:cancelled received');
-      if (data is Map) {
-        try {
-          final map = Map<String, dynamic>.from(data);
-          final raw = map['webOrder'] ?? data;
-          if (raw is Map) {
-            final order = WebOrder.fromJson(Map<String, dynamic>.from(raw));
-            _orderStatusController.add(order);
-          }
-        } catch (e) {
-          debugPrint('❌ Failed to parse order:cancelled: $e');
-        }
-      }
+      _handleOrderEvent(data, 'order:cancelled');
     });
 
     _socket?.connect();

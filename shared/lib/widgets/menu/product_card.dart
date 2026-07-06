@@ -233,14 +233,16 @@ class ProductCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: canOrder
               ? theme.colorScheme.primary
-              : Colors.grey[300],
+              : theme.colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(6),
         ),
         alignment: Alignment.center,
         child: Icon(
           Icons.add_shopping_cart,
           size: 14,
-          color: canOrder ? Colors.white : Colors.grey[500],
+          color: canOrder
+              ? theme.colorScheme.onPrimary
+              : theme.colorScheme.onSurface.withAlpha(120),
         ),
       ),
     );

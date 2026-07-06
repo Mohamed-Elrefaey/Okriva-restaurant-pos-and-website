@@ -165,9 +165,9 @@ router.get('/categories', async (req: Request, res) => {
     if (!branchId) return res.json([]);
     const categories = await prisma.category.findMany({
       where: { branchId },
-      orderBy: { name: 'asc' },
+      orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
     });
-    const withOrder = categories.map((c, i) => ({ ...c, orderIndex: i + 1 }));
+    const withOrder = categories.map((c) => ({ ...c, orderIndex: c.displayOrder }));
     return res.json(withOrder);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -178,11 +178,46 @@ router.post('/categories', async (req: Request, res) => {
   try {
     const branchId = await resolveBranchId(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
-    const { name, nameAr } = req.body;
+    const { name, nameAr, orderIndex } = req.body;
+    let displayOrder = Number.isFinite(orderIndex) ? Number(orderIndex) : undefined;
+    if (displayOrder === undefined) {
+      const last = await prisma.category.findFirst({
+        where: { branchId },
+        orderBy: { displayOrder: 'desc' },
+        select: { displayOrder: true },
+      });
+      displayOrder = (last?.displayOrder ?? 0) + 1;
+    }
     const category = await prisma.category.create({
-      data: { name, nameAr, branchId },
+      data: { name, nameAr, branchId, displayOrder },
     });
-    return res.status(201).json(category);
+    return res.status(201).json({ ...category, orderIndex: category.displayOrder });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Batch-persist a new drag-and-drop order for categories.
+// Body: { orderedIds: string[] } — index in the array becomes the new displayOrder.
+// NOTE: must be registered before PUT /categories/:id, otherwise Express would
+// match "reorder" as the :id param and this route would never be reached.
+router.put('/categories/reorder', async (req: Request, res) => {
+  try {
+    const branchId = await resolveBranchId(req);
+    if (!branchId) return res.status(400).json({ error: 'No active branch' });
+    const { orderedIds } = req.body as { orderedIds?: string[] };
+    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+      return res.status(400).json({ error: 'orderedIds is required' });
+    }
+    await prisma.$transaction(
+      orderedIds.map((id, index) =>
+        prisma.category.update({
+          where: { id },
+          data: { displayOrder: index },
+        }),
+      ),
+    );
+    return res.json({ success: true });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -190,12 +225,16 @@ router.post('/categories', async (req: Request, res) => {
 
 router.put('/categories/:id', async (req: Request, res) => {
   try {
-    const { name, nameAr } = req.body;
+    const { name, nameAr, orderIndex } = req.body;
     const category = await prisma.category.update({
       where: { id: req.params.id },
-      data: { name, nameAr },
+      data: {
+        name,
+        nameAr,
+        ...(Number.isFinite(orderIndex) ? { displayOrder: Number(orderIndex) } : {}),
+      },
     });
-    return res.json(category);
+    return res.json({ ...category, orderIndex: category.displayOrder });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

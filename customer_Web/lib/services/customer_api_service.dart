@@ -499,6 +499,9 @@ class CustomerApiService implements ApiService {
       throw UnsupportedError('');
   @override
   Future<bool> deleteCategory(String id) => throw UnsupportedError('');
+  @override
+  Future<bool> reorderCategories(List<String> orderedIds) =>
+      throw UnsupportedError('');
 
   // ── Products ───────────────────────────────────────────────────────────
 

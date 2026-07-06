@@ -3,11 +3,12 @@ import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
-const SEED_MODE             = process.env.SEED_MODE             ?? 'empty';
-const SEED_ADMIN_PIN        = process.env.SEED_ADMIN_PIN        ?? '1234';
-const SEED_ADMIN_NAME       = process.env.SEED_ADMIN_NAME       ?? 'Admin';
-const SEED_RESTAURANT_NAME  = process.env.SEED_RESTAURANT_NAME  ?? 'My Restaurant';
-const SEED_RESTAURANT_NAME_AR = process.env.SEED_RESTAURANT_NAME_AR ?? 'مطعمي';
+const SEED_MODE               = process.env.SEED_MODE               ?? 'minimal';
+const SEED_ADMIN_PIN          = process.env.SEED_ADMIN_PIN          ?? process.env.ADMIN_PIN ?? '1234';
+const SEED_ADMIN_NAME         = process.env.SEED_ADMIN_NAME         ?? process.env.ADMIN_NAME ?? 'Admin';
+const SEED_RESTAURANT_NAME    = process.env.SEED_RESTAURANT_NAME    ?? process.env.RESTAURANT_NAME ?? 'My Restaurant';
+const SEED_RESTAURANT_NAME_AR = process.env.SEED_RESTAURANT_NAME_AR ?? process.env.RESTAURANT_NAME_AR ?? 'مطعمي';
+const SEED_RESTAURANT_SLUG    = process.env.RESTAURANT_SLUG         ?? '';
 
 function slugify(text: string): string {
   return text
@@ -23,9 +24,27 @@ async function main() {
   console.log('🌱 Seeding database...');
   console.log(`   Mode: ${SEED_MODE}`);
 
+  const existingRestaurant = await prisma.restaurant.findFirst();
+  if (!existingRestaurant) {
+    console.log('📦 Creating default restaurant...');
+    const restSlug = SEED_RESTAURANT_SLUG || slugify(SEED_RESTAURANT_NAME);
+    await prisma.restaurant.upsert({
+      where: { slug: restSlug },
+      update: {},
+      create: {
+        name:   SEED_RESTAURANT_NAME,
+        nameAr: SEED_RESTAURANT_NAME_AR,
+        slug:   restSlug,
+      },
+    });
+    console.log(`   ✅ Restaurant created: ${SEED_RESTAURANT_NAME_AR} (${restSlug})`);
+  } else {
+    console.log(`   ℹ️  Restaurant exists: ${existingRestaurant.nameAr}`);
+  }
+
   if (SEED_MODE === 'empty') {
-    console.log('✅ No default data — system starts empty.');
-    console.log('📌 Use SEED_MODE=minimal or SEED_MODE=demo to add default data.');
+    console.log('✅ Base restaurant seeded — no additional data.');
+    console.log('📌 Use SEED_MODE=minimal or SEED_MODE=demo to add more default data.');
     return;
   }
 
@@ -39,28 +58,25 @@ async function main() {
 }
 
 async function seedMinimal() {
-  const existingRestaurant = await prisma.restaurant.findFirst();
-  if (existingRestaurant) {
-    console.log('   ℹ️  Restaurant already exists — skipping.');
-    return;
-  }
-  const existingUser = await prisma.user.findFirst();
-  if (existingUser) {
-    console.log('   ℹ️  Users already exist — skipping.');
-    return;
-  }
+  // NOTE: main() always upserts the restaurant first, so we can't bail just
+  // because a restaurant exists. Every step below is an idempotent upsert, so
+  // this safely *ensures* an active branch + admin exist on every deploy —
+  // which the admin panel needs (writes 400 with "No active branch" otherwise).
+  console.log('📦 Ensuring minimal default data (branch + admin)...');
 
-  console.log('📦 Creating minimal default data...');
-
-  const restaurant = await prisma.restaurant.upsert({
-    where: { slug: slugify(SEED_RESTAURANT_NAME) },
-    update: {},
-    create: {
-      name:   SEED_RESTAURANT_NAME,
-      nameAr: SEED_RESTAURANT_NAME_AR,
-      slug:   slugify(SEED_RESTAURANT_NAME),
-    },
-  });
+  // Attach to the restaurant main() already created (avoid creating a duplicate
+  // when RESTAURANT_NAME/SLUG env differs from the existing record's slug).
+  const restaurant =
+    (await prisma.restaurant.findFirst()) ??
+    (await prisma.restaurant.upsert({
+      where: { slug: slugify(SEED_RESTAURANT_NAME) },
+      update: {},
+      create: {
+        name:   SEED_RESTAURANT_NAME,
+        nameAr: SEED_RESTAURANT_NAME_AR,
+        slug:   slugify(SEED_RESTAURANT_NAME),
+      },
+    }));
   console.log(`   ✅ Restaurant: ${restaurant.nameAr} (${restaurant.slug})`);
 
   const branch = await prisma.branch.upsert({

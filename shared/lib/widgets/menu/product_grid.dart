@@ -153,7 +153,7 @@ class _ProductGridState extends State<ProductGrid> {
                   height: 8,
                   width: 60,
                   decoration: BoxDecoration(
-                    color: Colors.grey[200],
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -162,7 +162,7 @@ class _ProductGridState extends State<ProductGrid> {
                   height: 8,
                   width: 40,
                   decoration: BoxDecoration(
-                    color: Colors.grey[200],
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -291,33 +291,34 @@ class _ProductGridState extends State<ProductGrid> {
   }
 
   Widget _buildEmptyState() {
+    final muted = Theme.of(context).colorScheme.onSurface.withAlpha(100);
     if (_searchQuery.isNotEmpty) {
       return Center(
         child: Text(
           'لا توجد نتائج',
-          style: TextStyle(color: Colors.grey[400]),
+          style: TextStyle(color: muted),
         ),
       );
     }
     if (widget.categories.isEmpty) {
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.restaurant_menu, size: 64, color: Colors.grey[300]),
+          Icon(Icons.restaurant_menu, size: 64, color: muted),
           const SizedBox(height: 16),
           Text(
             'لا توجد أصناف',
-            style: TextStyle(color: Colors.grey[500], fontSize: 18),
+            style: TextStyle(color: muted, fontSize: 18),
           ),
         ]),
       );
     }
     return Center(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.inventory_2_outlined, size: 64, color: Colors.grey[300]),
+        Icon(Icons.inventory_2_outlined, size: 64, color: muted),
         const SizedBox(height: 16),
         Text(
           'لا توجد منتجات في هذا القسم',
-          style: TextStyle(color: Colors.grey[500], fontSize: 16),
+          style: TextStyle(color: muted, fontSize: 16),
         ),
       ]),
     );
