@@ -79,7 +79,7 @@ router.get('/unified-menu', async (_req, res) => {
     const branchIds = branches.map((b) => b.id);
     const categories = await prisma.category.findMany({
       where:   { branchId: { in: branchIds } },
-      orderBy: { name: 'asc' },
+      orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
     });
     const products = await prisma.product.findMany({
       where:   { branchId: { in: branchIds }, isActive: true },
@@ -134,11 +134,11 @@ router.get('/unified-menu', async (_req, res) => {
 
     res.json({
       products:   Array.from(merged.values()),
-      categories: categories.map((c, i) => ({
+      categories: categories.map((c) => ({
         id:           c.id,
         name:         c.name,
         nameAr:       c.nameAr,
-        sortOrder:    i + 1,
+        sortOrder:    c.displayOrder,
         productCount: products.filter((p) => p.categoryId === c.id).length,
       })),
       branches: branches.map((b) => ({

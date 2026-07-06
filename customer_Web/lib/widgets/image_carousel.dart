@@ -74,7 +74,7 @@ class _ImageCarouselState extends State<ImageCarousel>
     // Responsive banner: roughly a third of the screen width, capped so it
     // never dominates the viewport (was a fixed 280px ≈ half a phone screen).
     final screenWidth = MediaQuery.of(context).size.width;
-    final slideHeight = (screenWidth * 0.32).clamp(100.0, 170.0);
+    final slideHeight = (screenWidth * 0.38).clamp(120.0, 190.0);
     final dotsHeight = _slides.length > 1 ? 24.0 : 0.0;
 
     return SizedBox(

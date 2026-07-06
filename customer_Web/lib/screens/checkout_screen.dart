@@ -351,11 +351,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget _buildNarrowLayout(
       BuildContext context, CartProvider cart, CheckoutProvider checkout) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
       child: Column(
         children: [
           _buildForm(context, checkout),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           _buildCartSummary(context, cart, checkout),
         ],
       ),
@@ -368,7 +368,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _sectionHeader('أصناف الطلب', Icons.receipt_long_rounded),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         ...List.generate(cart.items.length, (index) {
           final item = cart.items[index];
           return _CheckoutCartItem(
@@ -376,9 +376,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             item: item,
           );
         }),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: CustomerColors.surfaceContainer,
             borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
@@ -473,20 +473,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     return Row(
       children: [
         Container(
-          width: 32,
-          height: 32,
+          width: 28,
+          height: 28,
           decoration: BoxDecoration(
             color: CustomerColors.primary.withAlpha(25),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(icon, size: 16, color: CustomerColors.primary),
+          child: Icon(icon, size: 15, color: CustomerColors.primary),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         Text(
           title,
           style: GoogleFonts.getFont(
             CustomerFonts.displayFont,
-            fontSize: CustomerFonts.titleSm,
+            fontSize: CustomerFonts.bodyLg,
             fontWeight: FontWeight.w700,
             color: CustomerColors.onSurface,
           ),
@@ -502,20 +502,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _sectionHeader('بيانات الطلب', Icons.article_outlined),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _buildOrderTypeSelector(context, checkout),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _buildCustomerInfoSection(),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           if (checkout.isDelivery)
             _buildDeliverySection(checkout)
           else
             _buildPickupSection(checkout),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _buildNotesField(),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           _buildSubmitButton(checkout),
-          const SizedBox(height: 32),
+          const SizedBox(height: 24),
         ],
       ),
     );
@@ -568,7 +568,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -588,7 +588,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             _buildTextField(
               controller: _nameController,
               label: 'الاسم *',
@@ -597,7 +597,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'الاسم مطلوب' : null,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             _buildTextField(
               controller: _phoneController,
               label: 'رقم الهاتف *',
@@ -628,7 +628,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -648,7 +648,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             if (checkout.isLoadingAreas)
               const Center(
                 child: Padding(
@@ -661,7 +661,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               _buildWarningBox('لا توجد مناطق توصيل متاحة حالياً')
             else
               _buildAreaDropdown(checkout),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             _buildTextField(
               controller: _addressController,
               label: 'العنوان المفصل *',
@@ -693,7 +693,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -713,12 +713,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.all(14),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
               decoration: BoxDecoration(
                 color: CustomerColors.primary.withAlpha(15),
                 borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: CustomerColors.primary.withAlpha(40),
+                ),
               ),
               child: Row(
                 children: [
@@ -805,8 +809,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           borderSide:
               const BorderSide(color: CustomerColors.primary, width: 1.5),
         ),
+        isDense: true,
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       ),
       style: GoogleFonts.getFont(
         CustomerFonts.bodyFont,
@@ -943,7 +948,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1032,8 +1037,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
             borderSide: const BorderSide(color: CustomerColors.error, width: 1.5),
         ),
+        isDense: true,
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       ),
       validator: validator,
     );
@@ -1042,7 +1048,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget _buildSubmitButton(CheckoutProvider checkout) {
     final busy = checkout.isPlacingOrder || checkout.isValidating;
     return SizedBox(
-      height: 54,
+      height: 48,
       child: FilledButton.icon(
         onPressed: busy ? null : _placeOrder,
         icon: busy
@@ -1050,7 +1056,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 width: 18,
                 height: 18,
                 child: CircularProgressIndicator(
-                    color: Colors.white, strokeWidth: 2),
+                    color: CustomerColors.onPrimary, strokeWidth: 2),
               )
             : const Icon(Icons.check_circle_rounded),
         label: Text(
@@ -1089,7 +1095,7 @@ class _OrderTypeButton extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
         decoration: BoxDecoration(
           color: selected
               ? CustomerColors.primary
@@ -1138,8 +1144,8 @@ class _CheckoutCartItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final cart = context.read<CartProvider>();
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: CustomerColors.surfaceContainer,
         borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
