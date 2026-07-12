@@ -69,6 +69,27 @@ export function buildApp(): express.Express {
   }));
   app.options('*', cors());
 
+  // ── Security headers ───────────────────────────────────────────────────
+  // Deliberately permissive on script/style/img/connect so the Flutter Web
+  // build (inline bootstrap script, Google Fonts, base64 data-URI slide
+  // images, same-origin Socket.IO over wss) keeps working unmodified.
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; " +
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+      "font-src 'self' https://fonts.gstatic.com data:; " +
+      "img-src 'self' data: blob: https:; " +
+      "connect-src 'self' https: wss: ws:;",
+    );
+    next();
+  });
+
   app.use(express.json({ limit: '20mb' }));
   app.use(express.urlencoded({ extended: true, limit: '20mb' }));
   app.use(cookieParser());
