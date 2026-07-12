@@ -78,6 +78,36 @@ async function ensureSchema(): Promise<void> {
 }
 
 /**
+ * One-time migration: before the `trust proxy` fix, uploaded image URLs were
+ * stored with http:// instead of https:// (Railway's proxy terminates TLS
+ * and forwards plain HTTP internally, and req.protocol wasn't told to trust
+ * X-Forwarded-Proto). Any such URL is now blocked by the CSP connect-src
+ * directive and flagged as mixed content — rewrite them to https:// in
+ * place. Idempotent (WHERE clause only matches remaining http:// rows).
+ */
+async function fixInsecureImageUrls(): Promise<void> {
+  try {
+    const tables: Array<[string, string]> = [
+      ['Restaurant', 'logoUrl'],
+      ['Product', 'imageUrl'],
+      ['Slide', 'imageUrl'],
+      ['Offer', 'imageUrl'],
+    ];
+    for (const [table, column] of tables) {
+      const result: unknown = await prisma.$executeRawUnsafe(
+        `UPDATE "${table}" SET "${column}" = REPLACE("${column}", 'http://', 'https://') ` +
+        `WHERE "${column}" LIKE 'http://%'`,
+      );
+      if (typeof result === 'number' && result > 0) {
+        console.log(`✅ Fixed ${result} insecure http:// URL(s) in ${table}.${column}`);
+      }
+    }
+  } catch (e: any) {
+    console.warn('⚠️  fixInsecureImageUrls failed (non-fatal):', e.message);
+  }
+}
+
+/**
  * One-time migration: Slide.imageUrl used to store the raw image as a base64
  * string directly in the JSON response (5 MB+ payloads, heavy client-side
  * base64/JSON decode on every menu load). Convert any leftover base64 slides
@@ -127,6 +157,7 @@ server.listen(PORT, '0.0.0.0', async () => {
   console.log(`🔌 Socket.io ready`);
   await ensureSchema();
   await migrateSlideImagesToFiles();
+  await fixInsecureImageUrls();
   try {
     const r = await prisma.restaurant.findFirst({
       include: { branches: { where: { isActive: true } } },
