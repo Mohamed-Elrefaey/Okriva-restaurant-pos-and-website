@@ -49,6 +49,24 @@
         regs.forEach(function(reg) { reg.unregister(); });
       });
     }
+
+    // The Flutter Web engine hardcodes user-scalable=no on its injected
+    // <meta name="viewport" flt-viewport> tag (full_page_embedding_strategy.dart)
+    // with no config flag to disable it. Watch for it and strip the
+    // zoom-blocking parts so pinch-zoom stays available for accessibility.
+    (function () {
+      var ACCESSIBLE_CONTENT = 'width=device-width, initial-scale=1.0';
+      function fixViewport(meta) {
+        if (meta && meta.getAttribute('content') !== ACCESSIBLE_CONTENT) {
+          meta.setAttribute('content', ACCESSIBLE_CONTENT);
+        }
+      }
+      var existing = document.querySelector('meta[name="viewport"]');
+      if (existing) fixViewport(existing);
+      new MutationObserver(function () {
+        fixViewport(document.querySelector('meta[name="viewport"][flt-viewport]'));
+      }).observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ['content'] });
+    })();
   </script>
 </head>
 <body>

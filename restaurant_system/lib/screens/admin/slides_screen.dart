@@ -1,9 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/slide_model.dart';
+import 'package:quickserve_shared/utils/url_helper.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 
@@ -39,23 +43,67 @@ class _SlidesScreenState extends State<SlidesScreen> {
     final result = await FilePicker.pickFiles(
       type: FileType.image,
       allowMultiple: true,
+      withData: true,
     );
     if (result == null || result.files.isEmpty) return;
     setState(() => _isUploading = true);
 
     for (final file in result.files) {
-      if (file.path == null) continue;
-      final bytes = await File(file.path!).readAsBytes();
-      final base64 = base64Encode(bytes);
+      final filePath = file.path;
+      final bytes = file.bytes ??
+          (filePath != null ? await File(filePath).readAsBytes() : null);
+      if (bytes == null) continue;
+
+      final url = await _uploadImage(bytes, file.name);
+      if (url == null) continue;
+
       final maxOrder = _slides.isEmpty
           ? 0
           : _slides.map((s) => s.displayOrder).reduce((a, b) => a > b ? a : b);
-
-      await api.createSlide(base64, displayOrder: maxOrder + 1);
+      await api.createSlide(url, displayOrder: maxOrder + 1);
+      // Keep displayOrder correct across multiple files in this same batch.
+      _slides = await api.getSlides();
     }
 
     await _loadSlides();
     if (mounted) setState(() => _isUploading = false);
+  }
+
+  /// Uploads raw image bytes to the shared /api/uploads/image endpoint
+  /// (same one used by product/offer images) and returns the resulting URL.
+  Future<String?> _uploadImage(Uint8List bytes, String filename) async {
+    try {
+      final uri = Uri.parse('${UrlHelper.getBaseUrl()}/api/uploads/image');
+      final request = http.MultipartRequest('POST', uri)
+        ..files.add(http.MultipartFile.fromBytes(
+          'image',
+          bytes,
+          filename: filename,
+          contentType: MediaType.parse(_mimeFromFilename(filename)),
+        ));
+      final streamed = await request.send().timeout(const Duration(seconds: 30));
+      final body = await streamed.stream.bytesToString();
+      if (streamed.statusCode == 200 || streamed.statusCode == 201) {
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        final url = data['url'] as String? ?? '';
+        return url.isNotEmpty ? url : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  String _mimeFromFilename(String filename) {
+    final ext = filename.split('.').last.toLowerCase();
+    switch (ext) {
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      default:
+        return 'image/jpeg';
+    }
   }
 
   Future<void> _toggleSlide(Slide slide) async {
@@ -211,18 +259,7 @@ class _SlidesScreenState extends State<SlidesScreen> {
             const SizedBox(width: 8),
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.memory(
-                base64Decode(slide.imageUrl),
-                width: 100,
-                height: 70,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
-                  width: 100,
-                  height: 70,
-                  color: Colors.grey[200],
-                  child: const Icon(Icons.broken_image, color: Colors.grey),
-                ),
-              ),
+              child: _buildThumbnail(slide.imageUrl),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -259,5 +296,40 @@ class _SlidesScreenState extends State<SlidesScreen> {
         ),
       ),
     );
+  }
+
+  /// Slides now store a real URL (`/api/uploads/image`), but any row not
+  /// yet touched by the server's one-time base64→file migration still holds
+  /// the raw base64 string — fall back to decoding it directly so the admin
+  /// screen never shows a broken thumbnail mid-migration.
+  Widget _buildThumbnail(String imageUrl) {
+    const placeholder = SizedBox(
+      width: 100,
+      height: 70,
+      child: ColoredBox(
+        color: Color(0xFFEEEEEE),
+        child: Icon(Icons.broken_image, color: Colors.grey),
+      ),
+    );
+    if (imageUrl.startsWith('http')) {
+      return Image.network(
+        UrlHelper.toLocalImageUrl(imageUrl),
+        width: 100,
+        height: 70,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => placeholder,
+      );
+    }
+    try {
+      return Image.memory(
+        base64Decode(imageUrl),
+        width: 100,
+        height: 70,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => placeholder,
+      );
+    } catch (_) {
+      return placeholder;
+    }
   }
 }

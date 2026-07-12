@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/slide_model.dart';
+import 'package:quickserve_shared/utils/url_helper.dart';
 import '../services/customer_api_service.dart';
 
 class ImageCarousel extends StatefulWidget {
@@ -142,14 +143,7 @@ class _ImageCarouselState extends State<ImageCarousel>
                 scale: isActive ? _breatheAnimation.value : 1.0,
                 child: child,
               ),
-              child: Image.memory(
-                base64Decode(slide.imageUrl),
-                width: double.infinity,
-                height: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => _buildPlaceholder(),
-                filterQuality: FilterQuality.high,
-              ),
+              child: _buildSlideImage(slide.imageUrl),
             ),
           ],
         ),
@@ -168,5 +162,36 @@ class _ImageCarouselState extends State<ImageCarousel>
         ),
       ),
     );
+  }
+
+  /// Slides now store a real URL, so loading one is a normal cheap network
+  /// image fetch instead of downloading+decoding a multi-MB base64 blob per
+  /// slide. Any row not yet touched by the server's one-time migration still
+  /// holds raw base64 — fall back to decoding it so nothing breaks mid-migration.
+  Widget _buildSlideImage(String imageUrl) {
+    if (imageUrl.startsWith('http')) {
+      return Image.network(
+        UrlHelper.fixImageUrl(imageUrl),
+        width: double.infinity,
+        height: double.infinity,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.high,
+        loadingBuilder: (context, child, progress) =>
+            progress == null ? child : _buildPlaceholder(),
+        errorBuilder: (_, __, ___) => _buildPlaceholder(),
+      );
+    }
+    try {
+      return Image.memory(
+        base64Decode(imageUrl),
+        width: double.infinity,
+        height: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => _buildPlaceholder(),
+        filterQuality: FilterQuality.high,
+      );
+    } catch (_) {
+      return _buildPlaceholder();
+    }
   }
 }

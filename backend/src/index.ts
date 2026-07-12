@@ -2,6 +2,8 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import http from 'http';
+import fs   from 'fs';
+import path from 'path';
 import { Server as IOServer } from 'socket.io';
 import { PrismaClient } from '@prisma/client';
 
@@ -75,11 +77,56 @@ async function ensureSchema(): Promise<void> {
   }
 }
 
+/**
+ * One-time migration: Slide.imageUrl used to store the raw image as a base64
+ * string directly in the JSON response (5 MB+ payloads, heavy client-side
+ * base64/JSON decode on every menu load). Convert any leftover base64 slides
+ * to real files under uploads/slides/ and rewrite the column to a URL, same
+ * as how product/offer images already work. Idempotent — skips rows that
+ * already look like a URL.
+ */
+async function migrateSlideImagesToFiles(): Promise<void> {
+  try {
+    const slides = await prisma.slide.findMany({ select: { id: true, imageUrl: true } });
+    const legacy = slides.filter((s) => !/^https?:\/\//i.test(s.imageUrl));
+    if (legacy.length === 0) return;
+
+    const slidesDir = path.join(__dirname, '../uploads/slides');
+    fs.mkdirSync(slidesDir, { recursive: true });
+
+    const serverUrl = (process.env.SERVER_URL ?? '').replace(/\/$/, '');
+
+    for (const slide of legacy) {
+      try {
+        // Some rows may carry a data: URI prefix (data:image/png;base64,...),
+        // others just the raw base64 body — handle both.
+        const match = slide.imageUrl.match(/^data:image\/(\w+);base64,(.+)$/);
+        const ext = match ? (match[1] === 'jpeg' ? 'jpg' : match[1]) : 'jpg';
+        const raw = match ? match[2] : slide.imageUrl;
+        const bytes = Buffer.from(raw, 'base64');
+        const filename = `${slide.id}.${ext}`;
+        fs.writeFileSync(path.join(slidesDir, filename), bytes);
+
+        const url = serverUrl
+          ? `${serverUrl}/uploads/slides/${filename}`
+          : `/uploads/slides/${filename}`;
+        await prisma.slide.update({ where: { id: slide.id }, data: { imageUrl: url } });
+      } catch (e: any) {
+        console.warn(`⚠️  Slide ${slide.id} migration failed (non-fatal):`, e.message);
+      }
+    }
+    console.log(`✅ Migrated ${legacy.length} slide image(s) from base64 to files`);
+  } catch (e: any) {
+    console.warn('⚠️  Slide migration failed (non-fatal):', e.message);
+  }
+}
+
 server.listen(PORT, '0.0.0.0', async () => {
   console.log(`🚀 QuickServe API running on port ${PORT}`);
   console.log(`📡 LAN: http://192.168.1.6:${PORT}`);
   console.log(`🔌 Socket.io ready`);
   await ensureSchema();
+  await migrateSlideImagesToFiles();
   try {
     const r = await prisma.restaurant.findFirst({
       include: { branches: { where: { isActive: true } } },
