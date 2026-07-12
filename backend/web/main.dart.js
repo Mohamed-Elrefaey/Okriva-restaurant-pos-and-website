@@ -19455,8 +19455,7 @@ k=e}}l=f}m=h}}if(j){if(n)p=o
 else{j=s?q:b
 o=(j==null?p.a(j):j).b
 p=o}A.cR(p)
-a=new A.aq(Math.max(A.kn(m),A.kn(k)),Math.max(A.kn(l),p))
-p=a
+p=new A.aq(Math.max(A.kn(m),A.kn(k)),Math.max(A.kn(l),p))
 break A}p=d}return p},
 bF3(a,b,c,d,e,f,g,h,i){var s,r=null,q=A.at(),p=J.bpQ(4,t.iy)
 for(s=0;s<4;++s)p[s]=new A.a81(r,B.bx,B.x,new A.iu(1),r,r,r,r,B.bg,r)
@@ -35409,7 +35408,7 @@ $S:3}
 A.bgd.prototype={
 $1(a){var s=A.e2().b
 s=s==null?null:s.canvasKitBaseUrl
-return(s==null?"https://www.gstatic.com/flutter-canvaskit/a10d8ac38de835021c8d2f920dbf50a920ccc030/":s)+a},
+return(s==null?"canvaskit/":s)+a},
 $S:45}
 A.akP.prototype={
 gE(a){var s=this.a
@@ -138712,3 +138711,4 @@ return}var s=document.scripts
 function onLoad(b){for(var q=0;q<s.length;++q){s[q].removeEventListener("load",onLoad,false)}a(b.target)}for(var r=0;r<s.length;++r){s[r].addEventListener("load",onLoad,false)}})(function(a){v.currentScript=a
 var s=A.bhW
 if(typeof dartMainRunner==="function"){dartMainRunner(s,[])}else{s([])}})})()
+//# sourceMappingURL=main.dart.js.map
