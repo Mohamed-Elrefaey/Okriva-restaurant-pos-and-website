@@ -192,7 +192,11 @@ class RestaurantMenuProvider extends ChangeNotifier {
     // Socket connects in background — never blocks UI.
     // Short timeout so failure is detected quickly and HTTP fallback kicks in.
     _socket = io.io(ApiConstants.socketUrl, <String, dynamic>{
-      'transports': ['websocket'],
+      // 'polling' as a fallback lets socket.io-client fall back to long-poll
+      // over plain HTTPS if the WebSocket upgrade is blocked/unreliable on
+      // the client's network — otherwise every failed WS attempt is a
+      // separate console error, repeated up to reconnectionAttempts times.
+      'transports': ['websocket', 'polling'],
       'autoConnect': true,
       'reconnection': true,
       'reconnectionAttempts': 10,

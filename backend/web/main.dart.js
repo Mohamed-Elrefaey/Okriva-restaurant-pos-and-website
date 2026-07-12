@@ -31474,7 +31474,7 @@ A.boA()
 $.boz=a
 s=t.N
 r=A.b(["type","customer","orderId",a],s,s)
-s=A.bus(A.a8x(),A.b(["transports",A.e(["websocket"],t.s),"autoConnect",!1,"reconnection",!0,"reconnectionAttempts",10,"reconnectionDelay",1000,"reconnectionDelayMax",5000,"timeout",2e4,"query",r],s,t.z))
+s=A.bus(A.a8x(),A.b(["transports",A.e(["websocket","polling"],t.s),"autoConnect",!1,"reconnection",!0,"reconnectionAttempts",10,"reconnectionDelay",1000,"reconnectionDelayMax",5000,"timeout",2e4,"query",r],s,t.z))
 $.kv=s
 s.eM(0,"connect",new A.aIj(a))
 s=$.kv
@@ -108265,7 +108265,7 @@ if(r!=null){r.Dg(0)
 r.x_()}r=s.CW
 if(r!=null)r.aS(0)
 r=t.N
-r=A.bus(A.a8x(),A.b(["transports",A.e(["websocket"],t.s),"autoConnect",!0,"reconnection",!0,"reconnectionAttempts",10,"reconnectionDelay",5000,"timeout",5000,"query",A.b(["type","customer"],r,r)],r,t.z))
+r=A.bus(A.a8x(),A.b(["transports",A.e(["websocket","polling"],t.s),"autoConnect",!0,"reconnection",!0,"reconnectionAttempts",10,"reconnectionDelay",5000,"timeout",5000,"query",A.b(["type","customer"],r,r)],r,t.z))
 s.ax=r
 r.eM(0,"connect",new A.aWB(s))
 s.ax.eM(0,"connect_error",new A.aWC(s))
