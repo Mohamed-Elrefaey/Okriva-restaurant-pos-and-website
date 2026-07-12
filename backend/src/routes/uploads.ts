@@ -53,9 +53,17 @@ router.post(
     }
 
     // Use SERVER_URL from .env (LAN IP) so all clients — mobile, POS, web —
-    // can load the image via the same accessible address.
+    // can load the image via the same accessible address. req.protocol
+    // defaults to 'http' behind Railway's reverse proxy unless Express is
+    // told to trust X-Forwarded-Proto (see `app.set('trust proxy', ...)`
+    // in server.ts) — 'https' is the correct fallback default regardless,
+    // since this server is never reached over plain HTTP in any real
+    // deployment (only local dev, which overrides SERVER_URL anyway).
+    const host = req.get('host') ?? `localhost:${process.env.PORT ?? 5000}`;
+    const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
+    const protocol = isLocal ? (req.protocol ?? 'http') : 'https';
     const serverUrl = (process.env.SERVER_URL ?? '').replace(/\/$/, '')
-        || `${req.protocol ?? 'http'}://${req.get('host') ?? `localhost:${process.env.PORT ?? 5000}`}`;
+        || `${protocol}://${host}`;
     const url = `${serverUrl}/uploads/products/${req.file.filename}`;
 
     console.log(`✅ Image uploaded: ${url}`);

@@ -45,6 +45,13 @@ import uploadsRoutes        from './routes/uploads';
 export function buildApp(): express.Express {
   const app = express();
 
+  // Railway (and most PaaS) terminate TLS at their edge and forward plain
+  // HTTP internally — without this, req.protocol always reports 'http' even
+  // though the real request was HTTPS, which broke the SERVER_URL fallback
+  // in routes/uploads.ts (image URLs came back as http://, tripping CSP's
+  // connect-src and the browser's mixed-content check).
+  app.set('trust proxy', 1);
+
   // ── CORS ────────────────────────────────────────────────────────────────
   // Same-origin (no Origin header) always allowed.  Any localhost / 127.0.0.1
   // port is allowed for Flutter Web's random dev port.  Other origins follow

@@ -51,8 +51,8 @@ class CustomerSocketService {
     };
 
     _socket = io.io(ApiConstants.socketUrl, <String, dynamic>{
-      // 'polling' fallback — see restaurant_menu_provider.dart for rationale.
-      'transports': ['websocket', 'polling'],
+      // 'polling' first — see restaurant_menu_provider.dart for rationale.
+      'transports': ['polling', 'websocket'],
       'autoConnect': false,
       'reconnection': true,
       'reconnectionAttempts': 10,
