@@ -1578,10 +1578,14 @@ class LocalDatabase {
 
   static bool _syncInProgress = false;
 
-  /// Fetches all users (with pins) from the server, replaces the local cache
-  /// so the same PIN works online and offline, and deleted users don't linger.
-  /// Server is source of truth — ALWAYS clears local before writing.
-  /// If server returns empty (or error), local is cleared to match.
+  /// Fetches all users (with pins) from the server and replaces the local
+  /// cache so the same PIN works online and offline, and deleted users don't
+  /// linger. Server is source of truth for a genuinely successful, non-empty
+  /// response — but a failed call or an empty/null result (e.g. the server
+  /// was reachable for the connectivity check but dropped mid-request) does
+  /// NOT clear local data: losing every cached PIN is catastrophic (locks
+  /// out every cashier/admin), while keeping a stale-but-present cache is
+  /// merely inconvenient.
   static Future<void> syncUsersFromServer(dynamic api, {bool force = false}) async {
     if (_syncInProgress) {
       debugPrint('LocalDatabase: syncUsersFromServer — already in progress, skipping');
@@ -1600,9 +1604,15 @@ class LocalDatabase {
       final serverUsers = await api.getCashiersForOffline() as List<Map<String, dynamic>>?;
       debugPrint('LocalDatabase: syncUsersFromServer — server returned ${serverUsers?.length ?? 0} users');
 
+      if (serverUsers == null || serverUsers.isEmpty) {
+        debugPrint('LocalDatabase: syncUsersFromServer — empty/null response, keeping local cache');
+        _syncInProgress = false;
+        return;
+      }
+
       final db = await _db;
       final now = DateTime.now().millisecondsSinceEpoch;
-      final list = serverUsers ?? [];
+      final list = serverUsers;
       final restaurantId = await resolveRestaurantId() ?? '';
       await db.transaction((txn) async {
         await txn.delete('"user"');
@@ -3320,10 +3330,14 @@ class LocalDatabase {
     final db = await _db;
     final placeholders = List.filled(orderIds.length, '?').join(',');
     return db.rawQuery(
-      'SELECT product_name, SUM(quantity) AS qty FROM order_item '
-      'WHERE order_id IN ($placeholders) '
-      'GROUP BY product_name '
-      'ORDER BY qty DESC',
+      'SELECT oi.product_name, SUM(oi.quantity) AS qty, '
+      "COALESCE(MAX(c.name_ar), '') AS category_name "
+      'FROM order_item oi '
+      'LEFT JOIN product p ON p.id = oi.product_id '
+      'LEFT JOIN category c ON c.id = p.category_id '
+      'WHERE oi.order_id IN ($placeholders) '
+      'GROUP BY oi.product_name '
+      'ORDER BY category_name ASC, qty DESC',
       orderIds,
     );
   }

@@ -32014,7 +32014,7 @@ _.b=b
 _.c=c
 _.d=d
 _.r=e},
-a8x(){return"https://qasrelsham.up.railway.app"},
+a8x(){return"https://qasr-elsham.up.railway.app"},
 arb(a){var s
 if(a==null||a.length===0)return""
 if(B.h.t(a,"localhost")||B.h.t(a,"127.0.0.1")){s=A.a8x()

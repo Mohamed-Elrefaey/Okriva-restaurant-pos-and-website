@@ -45,7 +45,7 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
   String? _errorMsg;
 
   bool _isConnected = false;
-  String _serverUrl = 'https://qasrelsham.up.railway.app';
+  String _serverUrl = 'https://qasr-elsham.up.railway.app';
 
   late AnimationController _shakeCtrl;
   late Animation<double> _shakeAnim;
@@ -144,7 +144,7 @@ class _LocalLoginScreenState extends State<LocalLoginScreen>
                         textDirection: TextDirection.ltr,
                         keyboardType: TextInputType.url,
                         decoration: const InputDecoration(
-                          hintText: 'https://qasrelsham.up.railway.app',
+                          hintText: 'https://qasr-elsham.up.railway.app',
                           isDense: true,
                           border: OutlineInputBorder(),
                           prefixIcon: Icon(Icons.link, size: 18),

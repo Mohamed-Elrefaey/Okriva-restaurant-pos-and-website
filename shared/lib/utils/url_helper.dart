@@ -14,7 +14,7 @@ class UrlHelper {
 
   /// Production backend, deployed on Railway. Used as the default base URL for
   /// both the customer web build and the desktop POS unless overridden above.
-  static const String _productionUrl = 'https://qasrelsham.up.railway.app';
+  static const String _productionUrl = 'https://qasr-elsham.up.railway.app';
 
   /// Runtime override set on app startup from the saved LAN server URL
   /// (entered by the operator on the Server Setup screen).

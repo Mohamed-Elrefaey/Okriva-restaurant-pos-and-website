@@ -3,4 +3,4 @@
 A digital menu and ordering system for Qasr El Sham restaurant, offering delivery and pickup ordering.
 
 ## Links
-- [Menu](https://qasrelsham.up.railway.app/)
+- [Menu](https://qasr-elsham.up.railway.app/)
