@@ -41,6 +41,7 @@ import developerAuthRoutes  from './routes/developer/auth';
 import debugRoutes          from './routes/debug';
 import usersRoutes          from './routes/users';
 import uploadsRoutes        from './routes/uploads';
+import { uploadsRootDir }   from './config/uploadPaths';
 
 export function buildApp(): express.Express {
   const app = express();
@@ -728,8 +729,7 @@ export function buildApp(): express.Express {
   });
 
   // ── Static: serve uploaded product images ─────────────────────────────
-  // Files land in backend/uploads/ (one level up from compiled dist/__dirname)
-  const uploadsPath = path.join(__dirname, '../uploads');
+  const uploadsPath = uploadsRootDir;
   app.use('/uploads', (req, res, next) => {
     // Allow mobile browsers on any LAN origin to load product images
     res.setHeader('Access-Control-Allow-Origin', '*');

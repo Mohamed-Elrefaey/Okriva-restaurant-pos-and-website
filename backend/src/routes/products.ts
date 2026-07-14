@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { resolveBranchId } from './_helpers';
 import fs from 'fs';
 import path from 'path';
+import { productsUploadsDir } from '../config/uploadPaths';
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -51,9 +52,7 @@ router.post('/upload-image', async (req, res) => {
     const ext = ['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(rawExt) ? rawExt : '.jpg';
     const safeName = `${Date.now()}_${Math.random().toString(36).slice(2)}${ext}`;
 
-    // Save to uploads/products/
-    // __dirname in compiled output = backend/dist/routes/ → go up two levels
-    const uploadsDir = path.join(__dirname, '../../uploads/products');
+    const uploadsDir = productsUploadsDir;
     if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
     fs.writeFileSync(path.join(uploadsDir, safeName), buffer);

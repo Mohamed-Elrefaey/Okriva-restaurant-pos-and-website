@@ -2,12 +2,11 @@ import { Router, Request, Response, NextFunction } from 'express';
 import multer      from 'multer';
 import path        from 'path';
 import fs          from 'fs';
+import { productsUploadsDir } from '../config/uploadPaths';
 
 const router = Router();
 
-// Uploads land in backend/uploads/products/
-// __dirname in compiled output = backend/dist/routes/ → go up two levels
-const uploadsDir = path.join(__dirname, '../../uploads/products');
+const uploadsDir = productsUploadsDir;
 fs.mkdirSync(uploadsDir, { recursive: true });
 console.log('✅ Uploads directory ready:', uploadsDir);
 

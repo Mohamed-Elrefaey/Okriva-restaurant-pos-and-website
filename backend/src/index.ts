@@ -9,6 +9,7 @@ import { PrismaClient } from '@prisma/client';
 
 import { buildApp }    from './server';
 import { setupSocket }       from './socket';
+import { slidesUploadsDir } from './config/uploadPaths';
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -121,7 +122,7 @@ async function migrateSlideImagesToFiles(): Promise<void> {
     const legacy = slides.filter((s) => !/^https?:\/\//i.test(s.imageUrl));
     if (legacy.length === 0) return;
 
-    const slidesDir = path.join(__dirname, '../uploads/slides');
+    const slidesDir = slidesUploadsDir;
     fs.mkdirSync(slidesDir, { recursive: true });
 
     const serverUrl = (process.env.SERVER_URL ?? '').replace(/\/$/, '');
