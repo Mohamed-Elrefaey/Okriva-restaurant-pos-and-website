@@ -8,7 +8,17 @@ const router = Router();
 router.get('/', async (_req, res) => {
   try {
     const restaurant = await prisma.restaurant.findFirst({
-      include: { branches: { where: { isActive: true } } },
+      select: {
+        id: true, name: true, nameAr: true, slug: true, logoUrl: true,
+        phones: true, createdAt: true, updatedAt: true,
+        branches: {
+          where: { isActive: true },
+          select: {
+            id: true, name: true, nameAr: true, restaurantId: true,
+            isActive: true, acceptingWebOrders: true,
+          },
+        },
+      },
     });
     if (!restaurant) return res.status(404).json({ error: 'No restaurant configured' });
     return res.json(restaurant);

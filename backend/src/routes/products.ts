@@ -20,9 +20,15 @@ router.get('/', async (req, res) => {
 
     const products = await prisma.product.findMany({
       where,
-      include: {
-        category: true,
-        sizes: { orderBy: { price: 'asc' } },
+      select: {
+        id: true, name: true, nameAr: true, description: true, imageUrl: true,
+        type: true, price: true, prepTime: true, branchId: true, categoryId: true,
+        isActive: true, isAvailable: true,
+        category: { select: { id: true, name: true, nameAr: true, branchId: true, isActive: true, displayOrder: true } },
+        sizes: {
+          orderBy: { price: 'asc' },
+          select: { id: true, productId: true, name: true, nameAr: true, price: true, sku: true, prepTime: true, isAvailable: true },
+        },
       },
       orderBy: { name: 'asc' },
     });

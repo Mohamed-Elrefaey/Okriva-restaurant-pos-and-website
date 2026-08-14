@@ -10,10 +10,10 @@ const router = Router();
 router.post('/login', async (req, res) => {
   try {
     const { pin } = (req.body ?? {}) as { pin?: string };
-    const adminPin = process.env.ADMIN_PIN ?? '1234';
+    const adminPin = process.env.ADMIN_PIN;
     const name     = process.env.ADMIN_NAME ?? 'الأدمن';
 
-    if (!pin || pin !== adminPin) {
+    if (!adminPin || !pin || pin !== adminPin) {
       return res.status(401).json({ error: 'Invalid PIN' });
     }
 
@@ -135,6 +135,9 @@ router.post('/login-pin', async (req, res) => {
       restaurantId: restaurant?.id ?? null,
       branchId:     branch?.id ?? null,
     });
+    const canProvisionDevice = ['ADMIN', 'DEVELOPER', 'MANAGER'].includes(
+      String(matchedUser.role).toUpperCase(),
+    );
 
     return res.json({
       token,
@@ -151,7 +154,7 @@ router.post('/login-pin', async (req, res) => {
         name:               branch.name,
         nameAr:             branch.nameAr,
         acceptingWebOrders: branch.acceptingWebOrders,
-        apiKey:             branch.apiKey,
+        ...(canProvisionDevice && branch.apiKey ? { apiKey: branch.apiKey } : {}),
       } : null,
     });
   } catch (err: any) {
@@ -162,7 +165,7 @@ router.post('/login-pin', async (req, res) => {
 
 // GET /api/auth/me — return current server info
 router.get('/me', async (_req, res) => {
-  return res.json({ server: 'QuickServe POS', version: '1.0' });
+  return res.json({ server: 'RestoPOS', version: '1.0' });
 });
 
 export default router;

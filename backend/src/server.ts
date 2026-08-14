@@ -38,13 +38,17 @@ import adminBranchesRoutes    from './routes/admin/branches';
 import setupRoutes         from './routes/setup';
 import developerUsersRoutes from './routes/developer/users';
 import developerAuthRoutes  from './routes/developer/auth';
-import debugRoutes          from './routes/debug';
 import usersRoutes          from './routes/users';
 import uploadsRoutes        from './routes/uploads';
 import { uploadsRootDir }   from './config/uploadPaths';
+import { posOrApiKey, requireRoles } from './middleware/auth';
+import { createRateLimiter } from './middleware/rateLimit';
 
 export function buildApp(): express.Express {
   const app = express();
+  const authRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 10 });
+  const uploadRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 20 });
+  const webOrderRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 30 });
 
   // Railway (and most PaaS) terminate TLS at their edge and forward plain
   // HTTP internally — without this, req.protocol always reports 'http' even
@@ -57,8 +61,9 @@ export function buildApp(): express.Express {
   // Same-origin (no Origin header) always allowed.  Any localhost / 127.0.0.1
   // port is allowed for Flutter Web's random dev port.  Other origins follow
   // CORS_ORIGIN.
-  const rawCors = (process.env.CORS_ORIGIN ?? '*').trim();
-  const allowAll = rawCors === '*';
+  const rawCors = (process.env.CORS_ORIGIN ?? '').trim();
+  // Wildcard origins are never safe with credentialed requests.
+  const allowAll = false;
   const allowList = rawCors.split(',').map((o) => o.trim()).filter(Boolean);
 
   app.use(cors({
@@ -75,7 +80,6 @@ export function buildApp(): express.Express {
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Api-Key', 'X-Branch-Id', 'Cache-Control', 'Pragma'],
   }));
-  app.options('*', cors());
 
   // ── Security headers ───────────────────────────────────────────────────
   // Deliberately permissive on script/style/img/connect so the Flutter Web
@@ -106,10 +110,10 @@ export function buildApp(): express.Express {
   app.use(cookieParser());
 
   // ── Image upload (no auth — accessible from POS and web admin) ──────────
-  app.use('/api/uploads', uploadsRoutes);
+  app.use('/api/uploads', uploadRateLimit, posOrApiKey, uploadsRoutes);
 
   // ── Public routes (web customer — no auth required to read) ─────────────
-  app.use('/api/auth',        authRoutes);
+  app.use('/api/auth',        authRateLimit, authRoutes);
   app.use('/api/restaurants', restaurantsRoutes);
   app.use('/api/branches',    branchesRoutes);
   app.use('/api/categories',  categoriesRoutes);
@@ -117,10 +121,11 @@ export function buildApp(): express.Express {
   app.use('/api/extras',      extrasRoutes);
   app.use('/api/areas',       areasRoutes);
   app.use('/api/drivers',     driversRoutes);
-  app.use('/api/web-orders',  webOrdersRoutes);
+  app.use('/api/web-orders',  webOrderRateLimit, webOrdersRoutes);
   app.use('/api/customer',    customerCompat);
 
   // ── POS routes (JWT required) ──────────────────────────────────────────
+  app.use('/api/pos', posOrApiKey);
   app.use('/api/pos/catalog',  posCatalogRoutes);
   app.use('/api/pos/branches', posStatusRoutes);
   app.use('/api/pos/branches', posBranchCustomersRoutes);
@@ -135,6 +140,7 @@ export function buildApp(): express.Express {
   app.use('/api/public', publicRoutes);
 
   // ── Simplified admin routes ───────────────────────────────────────────
+  app.use('/api/admin', posOrApiKey, requireRoles('ADMIN', 'DEVELOPER', 'MANAGER'));
   app.use('/api/admin/customers', adminCustomersRoutes);
   app.use('/api/admin/orders', adminOrdersRoutes);
   app.use('/api/admin', adminRoutes);
@@ -153,14 +159,14 @@ export function buildApp(): express.Express {
   app.use('/api/users', usersRoutes);
 
   // ── Debug routes (no auth — TEMPORARY) ─────────────────────────────────
-  app.use('/api/debug', debugRoutes);
+  // Debug routes intentionally remain unmounted in normal deployments.
 
   // ── Health check ───────────────────────────────────────────────────────
   app.get('/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
   // ── Developer dashboard (password protected) ──────────────────────────
-  const ADMIN_DEV_PASSWORD = '381672945';
+  const ADMIN_DEV_PASSWORD = process.env.ADMIN_DEV_PASSWORD ?? '';
 
   async function renderDashboard(req: express.Request, res: express.Response) {
     try {
@@ -213,7 +219,7 @@ export function buildApp(): express.Express {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>لوحة تحكم المطور - QuickServe</title>
+  <title>لوحة تحكم المطور - RestoPOS</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: system-ui, 'Segoe UI', sans-serif; margin: 0; padding: 20px; background: #e8ecf1; color: #333; }
@@ -272,7 +278,7 @@ export function buildApp(): express.Express {
 <body>
   <div id="toast" class="toast"></div>
   <div class="container">
-    <h1><span>&#x1f6e0;</span> لوحة تحكم المطور - QuickServe <a href="/admindev/logout" class="logout">&#x1f6aa; خروج</a></h1>
+    <h1><span>&#x1f6e0;</span> لوحة تحكم المطور - RestoPOS <a href="/admindev/logout" class="logout">&#x1f6aa; خروج</a></h1>
 
     <div class="card">
       <h2><span>&#x1f3ea;</span> معلومات المطعم</h2>
@@ -393,7 +399,7 @@ export function buildApp(): express.Express {
       </div>
     </div>
 
-    <div class="footer">QuickServe POS v2.0 — لوحة تحكم المطور &copy; ${new Date().getFullYear()}</div>
+    <div class="footer">RestoPOS v2.0 — لوحة تحكم المطور &copy; ${new Date().getFullYear()}</div>
   </div>
 
   <div id="resetModal" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeResetModal()">
@@ -646,6 +652,44 @@ export function buildApp(): express.Express {
   // GET /admindev — show login or dashboard
   app.get('/admindev', (req, res) => {
     if (!getSession(req.cookies?.admin_session)) {
+      // Surface the misconfiguration up-front instead of letting the operator
+      // type a password and hit an opaque 503 from the POST handler. This is
+      // a deployment setting (an env var), not something the app can fix
+      // itself — deliberately no default password, since this dashboard is
+      // publicly reachable.
+      if (!ADMIN_DEV_PASSWORD) {
+        return res.status(503).send(`<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لوحة المطور غير مفعّلة</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, 'Segoe UI', sans-serif; background: #e8ecf1; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
+    .box { background: white; padding: 40px; border-radius: 15px; box-shadow: 0 5px 20px rgba(0,0,0,0.1); max-width: 560px; line-height: 1.9; }
+    h2 { color: #c62828; margin-bottom: 16px; }
+    p { color: #444; margin-bottom: 12px; }
+    code { background: #f1f3f5; padding: 3px 8px; border-radius: 5px; font-family: Consolas, monospace; direction: ltr; display: inline-block; }
+    ol { margin: 12px 24px 0; color: #444; }
+    li { margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>&#x26a0;&#xfe0f; لوحة المطور غير مفعّلة</h2>
+    <p>لم يتم ضبط كلمة مرور لوحة المطور على هذا السيرفر، لذلك لا يمكن تسجيل الدخول.</p>
+    <p><strong>لتفعيلها:</strong></p>
+    <ol>
+      <li>افتح لوحة تحكم Railway واختر مشروع السيرفر.</li>
+      <li>ادخل على تبويب <code>Variables</code>.</li>
+      <li>أضف متغيراً جديداً باسم <code>ADMIN_DEV_PASSWORD</code> وضع فيه كلمة المرور التي تريدها.</li>
+      <li>احفظ — سيعيد Railway تشغيل السيرفر تلقائياً، ثم حدّث هذه الصفحة.</li>
+    </ol>
+  </div>
+</body>
+</html>`);
+      }
       return res.send(`<!DOCTYPE html>
 <html dir="rtl" lang="ar">
 <head>
@@ -670,7 +714,7 @@ export function buildApp(): express.Express {
       <input type="password" name="password" placeholder="كلمة المرور" autocomplete="off" required>
       <button type="submit">دخول</button>
     </form>
-    <div class="hint">QuickServe POS v2.0</div>
+    <div class="hint">RestoPOS v2.0</div>
   </div>
 </body>
 </html>`);
@@ -681,6 +725,9 @@ export function buildApp(): express.Express {
   // POST /admindev/login — authenticate
   app.post('/admindev/login', async (req, res) => {
     const { password } = req.body || {};
+    if (!ADMIN_DEV_PASSWORD) {
+      return res.status(503).send('Developer dashboard is not configured.');
+    }
     if (password === ADMIN_DEV_PASSWORD) {
       const sessionId = Math.random().toString(36).substring(2) + Date.now().toString(36);
       let userId = '';
@@ -691,7 +738,12 @@ export function buildApp(): express.Express {
         await prisma.$disconnect();
       } catch {}
       adminSessions.set(sessionId, { expiry: Date.now() + 3600000, userId });
-      res.cookie('admin_session', sessionId, { httpOnly: true, maxAge: 3600000 });
+      res.cookie('admin_session', sessionId, {
+        httpOnly: true,
+        sameSite: 'strict',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 3600000,
+      });
       return res.redirect('/admindev');
     }
     res.send(`<!DOCTYPE html>

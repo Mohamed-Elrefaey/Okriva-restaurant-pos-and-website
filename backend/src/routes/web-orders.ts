@@ -94,10 +94,25 @@ router.post('/', async (req, res) => {
     // null, empty string, or omit the field entirely, and the Flutter parser
     // uses `is List` which silently yields [] for non-list values.
     if (Array.isArray(order.items)) {
-      order.items = (order.items as any[]).map((item: any) => ({
-        ...item,
-        extras: Array.isArray(item.extras) ? item.extras : [],
-      }));
+      const hiddenSizeNames = new Set([
+        'standard',
+        'default',
+        'single',
+        'ستاندر',
+        'قياسي',
+      ]);
+      order.items = (order.items as any[]).map((item: any) => {
+        const sizeName =
+          typeof item.sizeName === 'string' ? item.sizeName.trim() : null;
+        return {
+          ...item,
+          sizeName:
+            sizeName && !hiddenSizeNames.has(sizeName.toLocaleLowerCase('ar'))
+              ? sizeName
+              : null,
+          extras: Array.isArray(item.extras) ? item.extras : [],
+        };
+      });
     }
 
     // Persist in-memory for status polling & POS endpoints

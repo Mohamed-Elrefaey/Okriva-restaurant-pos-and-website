@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 
 let _io: Server | null = null;
 const _prisma = new PrismaClient();
-const JWT_SECRET = process.env.JWT_SECRET ?? 'dev-secret-change-me';
+const JWT_SECRET = process.env.JWT_SECRET ?? '';
 
 /**
  * Single-branch system — the server uses the first/only active branch for all

@@ -1,8 +1,7 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import type { AuthRequest } from '../../middleware/auth';
-import { posOrApiKey } from '../../middleware/auth';
+import { requireRoles, type AuthRequest } from '../../middleware/auth';
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -12,7 +11,7 @@ const router = Router();
 // No JWT or API key required — safe because:
 //   1. bcrypt hashes are one-way (can't reverse to PIN)
 //   2. This system runs on a private LAN only
-router.get('/for-offline', async (_req, res) => {
+router.get('/for-offline', requireRoles('ADMIN', 'DEVELOPER', 'MANAGER'), async (_req, res) => {
   try {
     const anyBranch = await prisma.branch.findFirst({
       where: { isActive: true },
@@ -50,8 +49,6 @@ router.get('/for-offline', async (_req, res) => {
     return res.status(500).json({ error: err.message });
   }
 });
-
-router.use(posOrApiKey);
 
 async function restaurantIdFromReq(req: AuthRequest): Promise<string | null> {
   if (req.user?.restaurantId) return req.user.restaurantId;
@@ -99,7 +96,7 @@ router.get('/', async (req: AuthRequest, res) => {
   }
 });
 
-router.get('/offline-sync', async (req: AuthRequest, res) => {
+router.get('/offline-sync', requireRoles('ADMIN', 'DEVELOPER', 'MANAGER'), async (req: AuthRequest, res) => {
   try {
     const rid = await restaurantIdFromReq(req);
     if (!rid) return res.json({ cashiers: [] });

@@ -17,6 +17,10 @@ router.get('/', async (req, res) => {
     const branches = await prisma.branch.findMany({
       where: { restaurantId, isActive: true },
       orderBy: { name: 'asc' },
+      select: {
+        id: true, name: true, nameAr: true, restaurantId: true,
+        isActive: true, acceptingWebOrders: true,
+      },
     });
     return res.json(branches);
   } catch (err: any) {

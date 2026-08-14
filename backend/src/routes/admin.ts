@@ -4,6 +4,7 @@ import { emitWebOrdersStatusChanged, getIO } from '../socket';
 import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
+import { requireRoles } from '../middleware/auth';
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -847,7 +848,7 @@ router.get('/reset-data/counts', async (_req, res) => {
   }
 });
 
-router.post('/reset-data', async (_req, res) => {
+router.post('/reset-data', requireRoles('DEVELOPER'), async (_req, res) => {
   try {
     const counts = await Promise.all([
       prisma.orderItem.count(),

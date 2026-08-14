@@ -7,7 +7,7 @@ import { getSession } from '../../session';
 const prisma = new PrismaClient();
 const router = Router();
 
-const JWT_SECRET = process.env.JWT_SECRET ?? 'dev-secret-change-me';
+const JWT_SECRET = process.env.JWT_SECRET ?? '';
 
 async function resolveRestaurantId(req: Request): Promise<string | null> {
   const session = getSession(req.cookies?.admin_session);

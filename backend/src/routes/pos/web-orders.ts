@@ -17,7 +17,8 @@ router.get('/pending', (_req, res) => {
 
 /**
  * PATCH /api/pos/web-orders/:id/accept
- * Marks the order as ACCEPTED, emits socket event, returns updated order.
+ * Pickup orders are completed and paid immediately. Delivery orders remain
+ * accepted and unpaid until cash collection.
  */
 router.patch('/:id/accept', (req, res) => {
   const order = orders.get(req.params.id);
@@ -28,7 +29,11 @@ router.patch('/:id/accept', (req, res) => {
     return res.status(400).json({ error: 'already_processed', status: order.status });
   }
 
-  order.status = 'ACCEPTED';
+  const isPickup = String(order.orderType ?? order.type ?? '')
+    .toUpperCase()
+    .startsWith('PICKUP');
+  order.status = isPickup ? 'COMPLETED' : 'ACCEPTED';
+  order.isPaid = isPickup || order.isPaid === true;
   order.updatedAt = new Date().toISOString();
   orders.set(req.params.id, order);
 

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { forceUserLogout } from '../../socket';
+import jwt from 'jsonwebtoken';
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -12,8 +13,7 @@ function getDeveloperId(req: any): string | null {
     const header = req.headers.authorization ?? '';
     const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     if (!token) return null;
-    const jwt = require('jsonwebtoken');
-    const secret = process.env.JWT_SECRET ?? 'dev-secret-change-me';
+    const secret = process.env.JWT_SECRET ?? '';
     const decoded = jwt.verify(token, secret) as any;
     if (decoded.role === 'developer') return decoded.userId || decoded.id || null;
     return null;

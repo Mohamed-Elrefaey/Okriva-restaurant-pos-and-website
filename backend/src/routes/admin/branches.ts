@@ -1,5 +1,6 @@
 import { Router, Request } from 'express';
 import { PrismaClient } from '@prisma/client';
+import jwt from 'jsonwebtoken';
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -9,8 +10,7 @@ function isAuthenticated(req: Request): boolean {
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (token) {
     try {
-      const jwt = require('jsonwebtoken');
-      jwt.verify(token, process.env.JWT_SECRET ?? 'dev-secret-change-me');
+      jwt.verify(token, process.env.JWT_SECRET ?? '');
       return true;
     } catch {}
   }

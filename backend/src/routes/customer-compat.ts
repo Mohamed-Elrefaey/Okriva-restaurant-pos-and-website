@@ -13,8 +13,28 @@ import { getPosStatusFromCache } from '../socket';
 const prisma = new PrismaClient();
 const router = Router();
 
+router.get('/logo', async (_req, res) => {
+  try {
+    const restaurant = await prisma.restaurant.findFirst({
+      select: { logoUrl: true },
+    });
+    const logoUrl = restaurant?.logoUrl?.trim();
+    if (!logoUrl) return res.sendStatus(404);
+    if (/^https?:\/\//i.test(logoUrl)) return res.redirect(logoUrl);
+
+    const match = /^data:([^;,]+);base64,(.+)$/s.exec(logoUrl);
+    if (!match) return res.sendStatus(404);
+
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.type(match[1]);
+    return res.send(Buffer.from(match[2], 'base64'));
+  } catch (e: any) {
+    return res.status(500).json({ error: e.message });
+  }
+});
+
 // GET /api/customer/restaurant — RestaurantDetail
-router.get('/restaurant', async (_req, res) => {
+router.get('/restaurant', async (req, res) => {
   try {
     const r = await prisma.restaurant.findFirst({
       include: { branches: { where: { isActive: true }, orderBy: { name: 'asc' } } },
@@ -27,7 +47,9 @@ router.get('/restaurant', async (_req, res) => {
       slug:                r.slug,
       isActive:            true,
       acceptingWebOrders:  r.branches.some((b) => b.acceptingWebOrders),
-      logoUrl:             r.logoUrl,
+      logoUrl:             r.logoUrl?.startsWith('data:')
+        ? `${req.protocol}://${req.get('host')}/api/customer/logo`
+        : r.logoUrl,
       branchCount:         r.branches.length,
       branches: r.branches.map((b) => ({
         id:                  b.id,
@@ -83,6 +105,7 @@ router.get('/unified-menu', async (_req, res) => {
     });
     const products = await prisma.product.findMany({
       where:   { branchId: { in: branchIds }, isActive: true },
+      include: { sizes: { where: { isAvailable: true }, orderBy: { price: 'asc' } } },
       orderBy: { name: 'asc' },
     });
     const extras = await prisma.globalExtra.findMany({
@@ -99,9 +122,11 @@ router.get('/unified-menu', async (_req, res) => {
       nameAr: string;
       imageUrl: string | null;
       description: string | null;
+      type: string;
       categoryId: string;
       categoryName: string;
       branches: Array<{ branchId: string; branchName: string; price: number; sizes: any[]; extras: any[] }>;
+      mergedSizes: any[];
       mergedExtras: any[];
     };
     const merged = new Map<string, Merged>();
@@ -114,9 +139,11 @@ router.get('/unified-menu', async (_req, res) => {
         nameAr:       p.nameAr,
         imageUrl:     (p as any).imageUrl ?? null,
         description:  (p as any).description ?? null,
+        type:         p.type,
         categoryId:   p.categoryId,
         categoryName: cat?.nameAr ?? cat?.name ?? '',
         branches:     [],
+        mergedSizes:  [],
         mergedExtras: extras
           .filter((e) => e.branchId === p.branchId)
           .map((e) => ({ name: e.name, nameAr: e.nameAr, minPrice: e.price, maxPrice: e.price, isActive: e.isActive })),
@@ -126,10 +153,54 @@ router.get('/unified-menu', async (_req, res) => {
         branchId:   p.branchId,
         branchName: b?.nameAr ?? b?.name ?? '',
         price:      p.price,
-        sizes:      [],
+        sizes:      p.sizes.map((s) => ({
+          id:          s.id,
+          productId:   s.productId,
+          name:        s.name,
+          nameAr:      s.nameAr,
+          price:       s.price,
+          sku:         s.sku,
+          cost:        s.cost,
+          prepTime:    s.prepTime,
+          isAvailable: s.isAvailable,
+        })),
         extras:     [],
       });
       merged.set(key, entry);
+    }
+
+    // Merge same-named sizes across branches while retaining the per-branch
+    // lists above for availability and fulfilment decisions.
+    const normalizeName = (value: string) =>
+      value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ar');
+    for (const entry of merged.values()) {
+      const sizeGroups = new Map<string, {
+        name: string;
+        nameAr: string;
+        minPrice: number;
+        maxPrice: number;
+        isAvailable: boolean;
+      }>();
+      for (const branch of entry.branches) {
+        for (const size of branch.sizes) {
+          const key = normalizeName(size.nameAr || size.name);
+          const existing = sizeGroups.get(key);
+          if (existing) {
+            existing.minPrice = Math.min(existing.minPrice, size.price);
+            existing.maxPrice = Math.max(existing.maxPrice, size.price);
+            existing.isAvailable ||= size.isAvailable;
+          } else {
+            sizeGroups.set(key, {
+              name: size.name,
+              nameAr: size.nameAr,
+              minPrice: size.price,
+              maxPrice: size.price,
+              isAvailable: size.isAvailable,
+            });
+          }
+        }
+      }
+      entry.mergedSizes = Array.from(sizeGroups.values());
     }
 
     res.json({

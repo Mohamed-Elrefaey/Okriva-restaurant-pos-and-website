@@ -12,11 +12,18 @@ import { setupSocket }       from './socket';
 import { slidesUploadsDir } from './config/uploadPaths';
 
 const PORT = Number(process.env.PORT) || 3000;
+const socketCorsOrigins = (process.env.CORS_ORIGIN ?? '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter((origin) => origin.length > 0 && origin !== '*');
 
 const app    = buildApp();
 const server = http.createServer(app);
 const io     = new IOServer(server, {
-  cors: { origin: true, credentials: true },
+  cors: {
+    origin: socketCorsOrigins.length > 0 ? socketCorsOrigins : false,
+    credentials: true,
+  },
   pingTimeout:  60000,
   pingInterval: 25000,
 });
@@ -153,7 +160,7 @@ async function migrateSlideImagesToFiles(): Promise<void> {
 }
 
 server.listen(PORT, '0.0.0.0', async () => {
-  console.log(`🚀 QuickServe API running on port ${PORT}`);
+  console.log(`🚀 RestoPOS API running on port ${PORT}`);
   console.log(`📡 LAN: http://192.168.1.6:${PORT}`);
   console.log(`🔌 Socket.io ready`);
   await ensureSchema();

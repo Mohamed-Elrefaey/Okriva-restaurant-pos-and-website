@@ -7,16 +7,17 @@ const prisma = new PrismaClient();
 export interface AuthRequest extends Request {
   user?: {
     name: string;
-    role: 'admin';
+    role: string;
     restaurantId?: string;
     branchId?: string;
   };
   branch?: { id: string; restaurantId: string; apiKey: string };
 }
 
-const SECRET = process.env.JWT_SECRET ?? 'dev-secret-change-me';
+const SECRET = process.env.JWT_SECRET ?? '';
 
 export function signToken(payload: Record<string, unknown>): string {
+  if (!SECRET) throw new Error('JWT_SECRET must be configured');
   return jwt.sign(payload, SECRET, { expiresIn: '24h' });
 }
 
@@ -25,6 +26,10 @@ export function requireAuth(
   res: Response,
   next: NextFunction,
 ): void {
+  if (!SECRET) {
+    res.status(503).json({ error: 'Authentication is not configured' });
+    return;
+  }
   const header = req.headers.authorization ?? '';
   const token  = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
 
@@ -45,6 +50,26 @@ export function requireAuth(
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });
   }
+}
+
+/** Require an authenticated user with one of the supplied application roles. */
+export function requireRoles(...allowedRoles: string[]) {
+  const allowed = new Set(allowedRoles.map((role) => role.toUpperCase()));
+  return (req: AuthRequest, res: Response, next: NextFunction): void => {
+    const checkRole = () => {
+      const role = String(req.user?.role ?? '').toUpperCase();
+      if (!allowed.has(role)) {
+        res.status(403).json({ error: 'Insufficient permissions' });
+        return;
+      }
+      next();
+    };
+    if (req.user) {
+      checkRole();
+      return;
+    }
+    requireAuth(req, res, checkRole);
+  };
 }
 
 /**
