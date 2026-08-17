@@ -1,4 +1,4 @@
-// QuickServe — single restaurant, multi-branch catalog.
+// RestoPOS — single restaurant, multi-branch catalog.
 // Storage: SQLite for dev. Switch the provider for production.
 
 generator client {
@@ -17,6 +17,9 @@ model Restaurant {
   slug      String   @unique
   logoUrl   String?
   phones    String? // JSON-encoded array of phone strings
+  announcementEnabled Boolean @default(false)
+  announcementText    String?
+  announcementDirection String @default("rtl")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -68,6 +71,8 @@ model Category {
   nameAr       String
   branchId     String
   isActive     Boolean @default(true)
+  showOnWeb    Boolean @default(true)
+  imageUrl     String?
   displayOrder Int     @default(0)
 
   branch   Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
@@ -90,6 +95,7 @@ model Product {
   categoryId  String
   isActive    Boolean @default(true)
   isAvailable Boolean @default(true)
+  showOnWeb   Boolean @default(true)
 
   branch   Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
   category Category      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
@@ -109,6 +115,7 @@ model ProductSize {
   cost        Float   @default(0)
   prepTime    Int     @default(15)
   isAvailable Boolean @default(true)
+  showOnWeb   Boolean @default(true)
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
@@ -142,12 +149,13 @@ model Driver {
 }
 
 model GlobalExtra {
-  id       String  @id @default(cuid())
-  name     String
-  nameAr   String
-  price    Float
-  branchId String
-  isActive Boolean @default(true)
+  id        String  @id @default(cuid())
+  name      String
+  nameAr    String
+  price     Float
+  branchId  String
+  isActive  Boolean @default(true)
+  showOnWeb Boolean @default(true)
 
   branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 

@@ -1,38 +1,24 @@
 import { Router, Request } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { emitWebOrdersStatusChanged, getIO } from '../socket';
 import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { requireRoles } from '../middleware/auth';
+import { prisma } from '../db';
+import { resolveBranchIdFromHeader } from './_helpers';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
-async function defaultBranchId(): Promise<string | null> {
-  const b = await prisma.branch.findFirst({
-    where: { isActive: true },
-    select: { id: true },
-    orderBy: { name: 'asc' },
-  });
-  return b?.id ?? null;
-}
-
-/** Resolve branchId from X-Branch-Id header first (validated), then default. */
-async function resolveBranchId(req: Request): Promise<string | null> {
-  const headerId = req.headers['x-branch-id'] as string | undefined;
-  if (headerId) {
-    const b = await prisma.branch.findUnique({ where: { id: headerId }, select: { id: true } });
-    if (b) return b.id;
-  }
-  return defaultBranchId();
+function emitMenuUpdated(branchId: string, reason: string): void {
+  getIO()?.emit('menu:updated', { branchId, reason, updatedAt: new Date().toISOString() });
 }
 
 // ── Products ──────────────────────────────────────────────────────────────
 
 router.get('/products', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.json([]);
     const products = await prisma.product.findMany({
       where: { branchId },
@@ -44,15 +30,15 @@ router.get('/products', async (req: Request, res) => {
     });
     return res.json(products);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin GET /products');
   }
 });
 
 router.post('/products', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
-    const { name, nameAr, description, imageUrl, type, price, cost, prepTime, categoryId, isActive, isAvailable, sizes } = req.body;
+    const { name, nameAr, description, imageUrl, type, price, cost, prepTime, categoryId, isActive, isAvailable, showOnWeb, sizes } = req.body;
 
     const sizesList: any[] = Array.isArray(sizes) ? sizes : [];
 
@@ -70,6 +56,7 @@ router.post('/products', async (req: Request, res) => {
         branchId,
         isActive:     isActive    ?? true,
         isAvailable:  isAvailable ?? true,
+        showOnWeb:    showOnWeb   ?? true,
         sizes: sizesList.length > 0 ? {
           create: sizesList
             .filter((s: any) => s?.name || s?.nameAr)
@@ -81,6 +68,7 @@ router.post('/products', async (req: Request, res) => {
               cost:        Number(s.cost ?? 0),
               prepTime:    Number(s.prepTime ?? 15),
               isAvailable: s.isAvailable ?? true,
+              showOnWeb:   s.showOnWeb   ?? true,
             })),
         } : undefined,
       },
@@ -89,22 +77,77 @@ router.post('/products', async (req: Request, res) => {
         sizes: { orderBy: { price: 'asc' } },
       },
     });
+    emitMenuUpdated(branchId, 'product-created');
     return res.status(201).json(product);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin POST /products');
   }
 });
 
 router.put('/products/:id', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
-    const { name, nameAr, description, imageUrl, type, price, cost, prepTime, categoryId, isActive, isAvailable, sizes } = req.body;
+    const { name, nameAr, description, imageUrl, type, price, cost, prepTime, categoryId, isActive, isAvailable, showOnWeb, sizes } = req.body;
 
     const sizesList: any[] = Array.isArray(sizes) ? sizes : [];
+    const incomingSizes = sizesList.filter((s: any) => s?.name || s?.nameAr);
 
-    // Delete existing sizes then create new ones (replace strategy)
-    await prisma.productSize.deleteMany({ where: { productId: req.params.id } });
+    // Reconcile sizes by id instead of delete-then-recreate. The old replace
+    // strategy regenerated every ProductSize.id on each save and reset flags the
+    // payload doesn't carry (notably showOnWeb) back to their defaults — so an
+    // unrelated price edit silently republished sizes the admin had hidden.
+    // Note the POS assigns timestamp ids to sizes added in the form, so only ids
+    // that actually exist in the DB count as updates; the rest are creates.
+    const existingSizes = await prisma.productSize.findMany({
+      where: { productId: req.params.id },
+      select: { id: true },
+    });
+    const existingIds = new Set(existingSizes.map((s) => s.id));
+    const keptIds = new Set(
+      incomingSizes.map((s: any) => s?.id).filter((id: any) => typeof id === 'string' && existingIds.has(id)),
+    );
+
+    const sizeOps: any[] = [];
+    for (const s of incomingSizes) {
+      const base = {
+        name:     s.name   || s.nameAr || '',
+        nameAr:   s.nameAr || s.name   || '',
+        price:    Number(s.price ?? 0),
+        sku:      s.sku    ?? null,
+        cost:     Number(s.cost ?? 0),
+        prepTime: Number(s.prepTime ?? 15),
+      };
+      if (typeof s.id === 'string' && existingIds.has(s.id)) {
+        sizeOps.push(
+          prisma.productSize.update({
+            where: { id: s.id },
+            data: {
+              ...base,
+              // Only overwrite the flags when the caller actually sent them.
+              isAvailable: s.isAvailable !== undefined ? s.isAvailable : undefined,
+              showOnWeb:   s.showOnWeb   !== undefined ? s.showOnWeb   : undefined,
+            },
+          }),
+        );
+      } else {
+        sizeOps.push(
+          prisma.productSize.create({
+            data: {
+              ...base,
+              productId:   req.params.id,
+              isAvailable: s.isAvailable ?? true,
+              showOnWeb:   s.showOnWeb   ?? true,
+            },
+          }),
+        );
+      }
+    }
+    const removedIds = existingSizes.map((s) => s.id).filter((id) => !keptIds.has(id));
+    if (removedIds.length > 0) {
+      sizeOps.push(prisma.productSize.deleteMany({ where: { id: { in: removedIds } } }));
+    }
+    if (sizeOps.length > 0) await prisma.$transaction(sizeOps);
 
     const product = await prisma.product.update({
       where: { id: req.params.id },
@@ -121,40 +164,31 @@ router.put('/products/:id', async (req: Request, res) => {
         branchId,
         isActive,
         isAvailable,
-        sizes: sizesList.length > 0 ? {
-          create: sizesList
-            .filter((s: any) => s?.name || s?.nameAr)
-            .map((s: any) => ({
-              name:        s.name    || s.nameAr || '',
-              nameAr:      s.nameAr  || s.name   || '',
-              price:       Number(s.price ?? 0),
-              sku:         s.sku     ?? null,
-              cost:        Number(s.cost ?? 0),
-              prepTime:    Number(s.prepTime ?? 15),
-              isAvailable: s.isAvailable ?? true,
-            })),
-        } : undefined,
+        showOnWeb,
+        // sizes are reconciled above, before this update
       },
       include: {
         category: true,
         sizes: { orderBy: { price: 'asc' } },
       },
     });
+    emitMenuUpdated(branchId, 'product-updated');
     return res.json(product);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin PUT /products/:id');
   }
 });
 
 router.delete('/products/:id', async (req: Request, res) => {
   try {
-    await prisma.product.update({
+    const product = await prisma.product.update({
       where: { id: req.params.id },
       data: { isActive: false },
     });
+    emitMenuUpdated(product.branchId, 'product-deactivated');
     return res.json({ success: true });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin DELETE /products/:id');
   }
 });
 
@@ -162,7 +196,7 @@ router.delete('/products/:id', async (req: Request, res) => {
 
 router.get('/categories', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.json([]);
     const categories = await prisma.category.findMany({
       where: { branchId },
@@ -171,15 +205,15 @@ router.get('/categories', async (req: Request, res) => {
     const withOrder = categories.map((c) => ({ ...c, orderIndex: c.displayOrder }));
     return res.json(withOrder);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin GET /categories');
   }
 });
 
 router.post('/categories', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
-    const { name, nameAr, orderIndex } = req.body;
+    const { name, nameAr, imageUrl, orderIndex, isActive, showOnWeb } = req.body;
     let displayOrder = Number.isFinite(orderIndex) ? Number(orderIndex) : undefined;
     if (displayOrder === undefined) {
       const last = await prisma.category.findFirst({
@@ -190,11 +224,20 @@ router.post('/categories', async (req: Request, res) => {
       displayOrder = (last?.displayOrder ?? 0) + 1;
     }
     const category = await prisma.category.create({
-      data: { name, nameAr, branchId, displayOrder },
+      data: {
+        name,
+        nameAr,
+        imageUrl: imageUrl || null,
+        branchId,
+        displayOrder,
+        isActive:  isActive  ?? true,
+        showOnWeb: showOnWeb ?? true,
+      },
     });
+    emitMenuUpdated(branchId, 'category-created');
     return res.status(201).json({ ...category, orderIndex: category.displayOrder });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin POST /categories');
   }
 });
 
@@ -204,7 +247,7 @@ router.post('/categories', async (req: Request, res) => {
 // match "reorder" as the :id param and this route would never be reached.
 router.put('/categories/reorder', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
     const { orderedIds } = req.body as { orderedIds?: string[] };
     if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
@@ -220,33 +263,42 @@ router.put('/categories/reorder', async (req: Request, res) => {
     );
     return res.json({ success: true });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin PUT /categories/reorder');
   }
 });
 
 router.put('/categories/:id', async (req: Request, res) => {
   try {
-    const { name, nameAr, orderIndex } = req.body;
+    const branchId = await resolveBranchIdFromHeader(req);
+    if (!branchId) return res.status(400).json({ error: 'No active branch' });
+    const { name, nameAr, imageUrl, orderIndex, isActive, showOnWeb } = req.body;
     const category = await prisma.category.update({
       where: { id: req.params.id },
       data: {
         name,
         nameAr,
+        ...(imageUrl !== undefined ? { imageUrl: imageUrl || null } : {}),
         ...(Number.isFinite(orderIndex) ? { displayOrder: Number(orderIndex) } : {}),
+        // Both flags were previously dropped here, so the admin UI's "نشط"
+        // checkbox silently no-opped. Persist them when the caller sends them.
+        ...(typeof isActive  === 'boolean' ? { isActive }  : {}),
+        ...(typeof showOnWeb === 'boolean' ? { showOnWeb } : {}),
       },
     });
+    emitMenuUpdated(branchId, 'category-updated');
     return res.json({ ...category, orderIndex: category.displayOrder });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin PUT /categories/:id');
   }
 });
 
 router.delete('/categories/:id', async (req: Request, res) => {
   try {
-    await prisma.category.delete({ where: { id: req.params.id } });
+    const category = await prisma.category.delete({ where: { id: req.params.id } });
+    emitMenuUpdated(category.branchId, 'category-deleted');
     return res.json({ success: true });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin DELETE /categories/:id');
   }
 });
 
@@ -254,7 +306,7 @@ router.delete('/categories/:id', async (req: Request, res) => {
 
 router.get('/areas', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.json([]);
     const areas = await prisma.area.findMany({
       where: { branchId },
@@ -262,13 +314,13 @@ router.get('/areas', async (req: Request, res) => {
     });
     return res.json(areas);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin GET /areas');
   }
 });
 
 router.post('/areas', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
     const { name, nameAr, deliveryFee } = req.body;
     if (!name) return res.status(400).json({ error: 'name is required' });
@@ -280,7 +332,7 @@ router.post('/areas', async (req: Request, res) => {
     });
     return res.status(201).json(area);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin POST /areas');
   }
 });
 
@@ -293,7 +345,7 @@ router.put('/areas/:id', async (req: Request, res) => {
     });
     return res.json(area);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin PUT /areas/:id');
   }
 });
 
@@ -303,7 +355,7 @@ router.delete('/areas/:id', async (req: Request, res) => {
     await prisma.area.delete({ where: { id: req.params.id } });
     return res.json({ success: true });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin DELETE /areas/:id');
   }
 });
 
@@ -311,7 +363,7 @@ router.delete('/areas/:id', async (req: Request, res) => {
 
 router.get('/drivers', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.json([]);
     const drivers = await prisma.driver.findMany({
       where: { branchId },
@@ -319,13 +371,13 @@ router.get('/drivers', async (req: Request, res) => {
     });
     return res.json(drivers);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin GET /drivers');
   }
 });
 
 router.post('/drivers', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
     const { name, phone, isActive } = req.body;
     const driver = await prisma.driver.create({
@@ -333,7 +385,7 @@ router.post('/drivers', async (req: Request, res) => {
     });
     return res.status(201).json(driver);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin POST /drivers');
   }
 });
 
@@ -346,7 +398,7 @@ router.put('/drivers/:id', async (req: Request, res) => {
     });
     return res.json(driver);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin PUT /drivers/:id');
   }
 });
 
@@ -358,7 +410,7 @@ router.delete('/drivers/:id', async (req: Request, res) => {
     });
     return res.json({ success: true });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin DELETE /drivers/:id');
   }
 });
 
@@ -366,7 +418,7 @@ router.delete('/drivers/:id', async (req: Request, res) => {
 
 router.get('/extras', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.json([]);
     const extras = await prisma.globalExtra.findMany({
       where: { branchId },
@@ -374,46 +426,56 @@ router.get('/extras', async (req: Request, res) => {
     });
     return res.json(extras);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin GET /extras');
   }
 });
 
 router.post('/extras', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
-    const { name, nameAr, price, isActive } = req.body;
+    const { name, nameAr, price, isActive, showOnWeb } = req.body;
     const extra = await prisma.globalExtra.create({
-      data: { name, nameAr, price: Number(price ?? 0), branchId, isActive: isActive ?? true },
+      data: {
+        name,
+        nameAr,
+        price:     Number(price ?? 0),
+        branchId,
+        isActive:  isActive  ?? true,
+        showOnWeb: showOnWeb ?? true,
+      },
     });
+    emitMenuUpdated(branchId, 'extra-created');
     return res.status(201).json(extra);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin POST /extras');
   }
 });
 
 router.put('/extras/:id', async (req: Request, res) => {
   try {
-    const { name, nameAr, price, isActive } = req.body;
+    const { name, nameAr, price, isActive, showOnWeb } = req.body;
     const extra = await prisma.globalExtra.update({
       where: { id: req.params.id },
-      data: { name, nameAr, price: price ? Number(price) : undefined, isActive },
+      data: { name, nameAr, price: price ? Number(price) : undefined, isActive, showOnWeb },
     });
+    emitMenuUpdated(extra.branchId, 'extra-updated');
     return res.json(extra);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin PUT /extras/:id');
   }
 });
 
 router.delete('/extras/:id', async (req: Request, res) => {
   try {
-    await prisma.globalExtra.update({
+    const extra = await prisma.globalExtra.update({
       where: { id: req.params.id },
       data: { isActive: false },
     });
+    emitMenuUpdated(extra.branchId, 'extra-deactivated');
     return res.json({ success: true });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin DELETE /extras/:id');
   }
 });
 
@@ -445,6 +507,9 @@ router.get('/settings', async (_req: Request, res) => {
         logoUrl: null,
         phones: [],
         acceptingWebOrders: false,
+        announcementEnabled: false,
+        announcementText: null,
+        announcementDirection: 'rtl',
       });
     }
     const b = r.branches[0] ?? null;
@@ -456,15 +521,19 @@ router.get('/settings', async (_req: Request, res) => {
       logoUrl: r.logoUrl,
       phones: r.phones ? JSON.parse(r.phones) : [],
       acceptingWebOrders: b?.acceptingWebOrders ?? false,
+      announcementEnabled: r.announcementEnabled,
+      announcementText: r.announcementText,
+      announcementDirection: r.announcementDirection,
     });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin GET /settings');
   }
 });
 
 router.put('/settings', async (req: Request, res) => {
   try {
-    const { name, nameAr, slug, phones } = req.body;
+    const { name, nameAr, slug, phones, announcementEnabled, announcementText, announcementDirection } = req.body;
+    const safeAnnouncementDirection = announcementDirection === 'ltr' ? 'ltr' : 'rtl';
     const r = await prisma.restaurant.findFirst();
 
     // No restaurant yet — create one with the provided data
@@ -487,6 +556,9 @@ router.put('/settings', async (req: Request, res) => {
           nameAr: nameAr || '',
           slug: finalSlug,
           phones: phones ? JSON.stringify(phones) : null,
+          announcementEnabled: announcementEnabled === true,
+          announcementText: typeof announcementText === 'string' ? announcementText.trim() || null : null,
+          announcementDirection: safeAnnouncementDirection,
         },
       });
       return res.status(201).json({
@@ -496,6 +568,9 @@ router.put('/settings', async (req: Request, res) => {
         slug: created.slug,
         logoUrl: created.logoUrl,
         phones: created.phones ? JSON.parse(created.phones) : [],
+        announcementEnabled: created.announcementEnabled,
+        announcementText: created.announcementText,
+        announcementDirection: created.announcementDirection,
       });
     }
 
@@ -518,6 +593,13 @@ router.put('/settings', async (req: Request, res) => {
         nameAr: nameAr !== undefined ? nameAr : r.nameAr,
         slug: slug !== undefined ? slug : r.slug,
         phones: phones ? JSON.stringify(phones) : undefined,
+        announcementEnabled: announcementEnabled !== undefined ? announcementEnabled === true : r.announcementEnabled,
+        announcementText: announcementText !== undefined
+          ? (typeof announcementText === 'string' ? announcementText.trim() || null : null)
+          : r.announcementText,
+        announcementDirection: announcementDirection !== undefined
+          ? safeAnnouncementDirection
+          : r.announcementDirection,
       },
     });
     return res.json({
@@ -527,9 +609,12 @@ router.put('/settings', async (req: Request, res) => {
       slug: updated.slug,
       logoUrl: updated.logoUrl,
       phones: updated.phones ? JSON.parse(updated.phones) : [],
+      announcementEnabled: updated.announcementEnabled,
+      announcementText: updated.announcementText,
+      announcementDirection: updated.announcementDirection,
     });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin PUT /settings');
   }
 });
 
@@ -548,7 +633,7 @@ router.post('/toggle-web-orders', async (req: Request, res) => {
     emitWebOrdersStatusChanged(b.id, updated.acceptingWebOrders);
     return res.json({ acceptingWebOrders: updated.acceptingWebOrders });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin POST /toggle-web-orders');
   }
 });
 
@@ -564,7 +649,7 @@ router.get('/web-orders-status', async (_req: Request, res) => {
       isActive: b?.isActive ?? false,
     });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin GET /web-orders-status');
   }
 });
 
@@ -572,7 +657,7 @@ router.get('/web-orders-status', async (_req: Request, res) => {
 
 router.post('/orders', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
     const { items, customer, type, total, notes, paymentMethod } = req.body;
     const order = await prisma.order.create({
@@ -603,7 +688,7 @@ router.post('/orders', async (req: Request, res) => {
     });
     return res.status(201).json(order);
   } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return fail(res, err, 'routes/admin POST /orders');
     }
   }
 );
@@ -638,7 +723,7 @@ router.get('/offers', async (_req: Request, res) => {
     }));
     return res.json(offers);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin GET /offers');
   }
 });
 
@@ -674,7 +759,7 @@ router.post('/offers', async (req: Request, res) => {
 
     return res.json({ id: oid, success: true });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin POST /offers');
   }
 });
 
@@ -710,7 +795,7 @@ router.put('/offers/:id', async (req: Request, res) => {
 
     return res.json({ id, success: true });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin PUT /offers/:id');
   }
 });
 
@@ -720,7 +805,7 @@ router.delete('/offers/:id', async (req: Request, res) => {
     await prisma.$executeRawUnsafe(`DELETE FROM Offer WHERE id=?`, req.params.id);
     return res.json({ success: true });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin DELETE /offers/:id');
   }
 });
 
@@ -735,7 +820,7 @@ router.post('/offers/:id/toggle', async (req: Request, res) => {
     `, active ? 1 : 0, req.params.id);
     return res.json({ id: req.params.id, isActive: active });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin POST /offers/:id/toggle');
   }
 });
 
@@ -748,7 +833,7 @@ router.get('/slides', async (_req: Request, res) => {
     });
     return res.json(slides);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin GET /slides');
   }
 });
 
@@ -764,7 +849,7 @@ router.post('/slides', async (req: Request, res) => {
     });
     return res.status(201).json(slide);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin POST /slides');
   }
 });
 
@@ -781,7 +866,7 @@ router.put('/slides/:id', async (req: Request, res) => {
     });
     return res.json(slide);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin PUT /slides/:id');
   }
 });
 
@@ -790,7 +875,7 @@ router.delete('/slides/:id', async (req: Request, res) => {
     await prisma.slide.delete({ where: { id: req.params.id } });
     return res.json({ success: true });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin DELETE /slides/:id');
   }
 });
 
@@ -844,7 +929,7 @@ router.get('/reset-data/counts', async (_req, res) => {
              drivers + extras + offers + slides + shifts + addresses,
     });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin GET /reset-data/counts');
   }
 });
 
@@ -927,7 +1012,7 @@ router.post('/reset-data', requireRoles('DEVELOPER'), async (_req, res) => {
       },
     });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/admin POST /reset-data');
   }
 });
 

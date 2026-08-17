@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { signToken } from '../middleware/auth';
+import { prisma } from '../db';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 // POST /api/auth/login — { pin } → { token, user, restaurant, branch }
@@ -57,7 +57,7 @@ router.post('/login', async (req, res) => {
     });
   } catch (err: any) {
     console.error('login error:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/auth POST /login');
   }
 });
 
@@ -159,7 +159,7 @@ router.post('/login-pin', async (req, res) => {
     });
   } catch (err: any) {
     console.error('login-pin error:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/auth POST /login-pin');
   }
 });
 

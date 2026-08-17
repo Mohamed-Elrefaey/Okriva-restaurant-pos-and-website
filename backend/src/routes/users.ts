@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import jwt from 'jsonwebtoken';
+import { prisma } from '../db';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET ?? '';
 
@@ -37,7 +37,7 @@ router.get('/me/status', (req: any, res) => {
       res.json({ isActive: user.isActive, role: user.role, name: user.name });
     } catch (err: any) {
       console.error('GET /api/users/me/status error:', err);
-      res.status(500).json({ error: err.message });
+      fail(res, err, 'routes/users GET /me/status');
     }
   })();
 });

@@ -3,10 +3,10 @@
 // Same behaviour as catalog/areas; no auth required — uses first active branch.
 
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { resolveBranchIdForRequest } from './_helpers';
+import { prisma } from '../../db';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 router.post('/bulk', async (req: any, res) => {
@@ -41,7 +41,7 @@ router.post('/bulk', async (req: any, res) => {
     return res.json({ success: true, count: upserted });
   } catch (err: any) {
     console.error('POS areas bulk:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/pos/areas POST /bulk');
   }
 });
 

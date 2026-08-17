@@ -1,9 +1,8 @@
 import { Server, Socket } from 'socket.io';
-import { PrismaClient } from '@prisma/client';
+import { prisma as _prisma } from '../db';
 import jwt from 'jsonwebtoken';
 
 let _io: Server | null = null;
-const _prisma = new PrismaClient();
 const JWT_SECRET = process.env.JWT_SECRET ?? '';
 
 /**

@@ -6,11 +6,11 @@
 // once customer_Web is migrated to the new endpoints, delete it.
 
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { resolveBranchId } from './_helpers';
 import { getPosStatusFromCache } from '../socket';
+import { prisma } from '../db';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 router.get('/logo', async (_req, res) => {
@@ -29,7 +29,7 @@ router.get('/logo', async (_req, res) => {
     res.type(match[1]);
     return res.send(Buffer.from(match[2], 'base64'));
   } catch (e: any) {
-    return res.status(500).json({ error: e.message });
+    return fail(res, e, 'routes/customer-compat GET /logo');
   }
 });
 
@@ -47,6 +47,9 @@ router.get('/restaurant', async (req, res) => {
       slug:                r.slug,
       isActive:            true,
       acceptingWebOrders:  r.branches.some((b) => b.acceptingWebOrders),
+      announcementEnabled: r.announcementEnabled,
+      announcementText:    r.announcementText,
+      announcementDirection: r.announcementDirection,
       logoUrl:             r.logoUrl?.startsWith('data:')
         ? `${req.protocol}://${req.get('host')}/api/customer/logo`
         : r.logoUrl,
@@ -60,7 +63,7 @@ router.get('/restaurant', async (req, res) => {
         isMain:              true,
       })),
     });
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+  } catch (e: any) { fail(res, e, 'routes/customer-compat'); }
 });
 
 // GET /api/customer/web-orders-status?branchId=X
@@ -84,7 +87,7 @@ router.get('/web-orders-status', async (req, res) => {
       hasActiveCashier:   cached?.hasActiveCashier ?? false,
       hasActiveShift:     cached?.hasActiveShift ?? false,
     });
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+  } catch (e: any) { fail(res, e, 'routes/customer-compat'); }
 });
 
 // GET /api/customer/unified-menu — { products, categories, branches }
@@ -99,17 +102,31 @@ router.get('/unified-menu', async (_req, res) => {
     }
 
     const branchIds = branches.map((b) => b.id);
+    // showOnWeb is the web-only visibility flag — independent of isActive, which
+    // controls whether the POS cashier can still see and sell the item.
     const categories = await prisma.category.findMany({
-      where:   { branchId: { in: branchIds } },
+      where:   { branchId: { in: branchIds }, isActive: true, showOnWeb: true },
       orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
     });
+    const visibleCategoryIds = categories.map((c) => c.id);
+    // Products are NOT filtered on showOnWeb: a hidden product stays on the menu
+    // and is rendered as "غير متاح حالياً" instead of vanishing. Categories,
+    // sizes and extras do disappear — an empty tab or a dead size chip is noise.
     const products = await prisma.product.findMany({
-      where:   { branchId: { in: branchIds }, isActive: true },
-      include: { sizes: { where: { isAvailable: true }, orderBy: { price: 'asc' } } },
+      where: {
+        branchId:   { in: branchIds },
+        isActive:   true,
+        // A hidden category takes its products off the web with it.
+        categoryId: { in: visibleCategoryIds },
+      },
+      include: {
+        sizes:  { where: { isAvailable: true, showOnWeb: true }, orderBy: { price: 'asc' } },
+        _count: { select: { sizes: true } },
+      },
       orderBy: { name: 'asc' },
     });
     const extras = await prisma.globalExtra.findMany({
-      where:   { branchId: { in: branchIds }, isActive: true },
+      where:   { branchId: { in: branchIds }, isActive: true, showOnWeb: true },
     });
 
     const branchById   = new Map(branches.map((b) => [b.id, b]));
@@ -121,6 +138,7 @@ router.get('/unified-menu', async (_req, res) => {
       name: string;
       nameAr: string;
       imageUrl: string | null;
+      categoryImageUrl: string | null;
       description: string | null;
       type: string;
       categoryId: string;
@@ -128,7 +146,15 @@ router.get('/unified-menu', async (_req, res) => {
       branches: Array<{ branchId: string; branchName: string; price: number; sizes: any[]; extras: any[] }>;
       mergedSizes: any[];
       mergedExtras: any[];
+      showOnWeb: boolean;
     };
+
+    /** Orderable on the site from this branch: hidden products stay listed but
+     *  can't be bought, and a sized product with every size hidden has no real
+     *  price to sell at. */
+    const orderableOnWeb = (p: { showOnWeb: boolean; sizes: any[]; _count: { sizes: number } }) =>
+      p.showOnWeb && (p._count.sizes === 0 || p.sizes.length > 0);
+
     const merged = new Map<string, Merged>();
     for (const p of products) {
       const cat = categoryById.get(p.categoryId);
@@ -137,13 +163,17 @@ router.get('/unified-menu', async (_req, res) => {
         id:           p.id,
         name:         p.name,
         nameAr:       p.nameAr,
-        imageUrl:     (p as any).imageUrl ?? null,
+        // Keep both sources separate. The customer app applies this category
+        // image only as a default for products without their own photo.
+        imageUrl:     (p as any).imageUrl || null,
+        categoryImageUrl: cat?.imageUrl || null,
         description:  (p as any).description ?? null,
         type:         p.type,
         categoryId:   p.categoryId,
         categoryName: cat?.nameAr ?? cat?.name ?? '',
         branches:     [],
         mergedSizes:  [],
+        showOnWeb:    false,
         mergedExtras: extras
           .filter((e) => e.branchId === p.branchId)
           .map((e) => ({ name: e.name, nameAr: e.nameAr, minPrice: e.price, maxPrice: e.price, isActive: e.isActive })),
@@ -166,6 +196,8 @@ router.get('/unified-menu', async (_req, res) => {
         })),
         extras:     [],
       });
+      // Orderable if ANY branch can actually fulfil it.
+      entry.showOnWeb ||= orderableOnWeb(p);
       merged.set(key, entry);
     }
 
@@ -205,13 +237,17 @@ router.get('/unified-menu', async (_req, res) => {
 
     res.json({
       products:   Array.from(merged.values()),
-      categories: categories.map((c) => ({
-        id:           c.id,
-        name:         c.name,
-        nameAr:       c.nameAr,
-        sortOrder:    c.displayOrder,
-        productCount: products.filter((p) => p.categoryId === c.id).length,
-      })),
+      // A category with nothing visible under it would render as an empty tab.
+      categories: categories
+        .map((c) => ({
+          id:           c.id,
+          name:         c.name,
+          nameAr:       c.nameAr,
+          imageUrl:     c.imageUrl,
+          sortOrder:    c.displayOrder,
+          productCount: products.filter((p) => p.categoryId === c.id).length,
+        }))
+        .filter((c) => c.productCount > 0),
       branches: branches.map((b) => ({
         id:                 b.id,
         name:               b.name,
@@ -221,7 +257,7 @@ router.get('/unified-menu', async (_req, res) => {
     });
   } catch (e: any) {
     console.error('unified-menu:', e);
-    res.status(500).json({ error: e.message });
+    fail(res, e, 'routes/customer-compat GET /unified-menu');
   }
 });
 
@@ -248,7 +284,7 @@ router.get('/areas/all', async (_req, res) => {
         acceptingWebOrders: a.branch.acceptingWebOrders,
       },
     })));
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+  } catch (e: any) { fail(res, e, 'routes/customer-compat'); }
 });
 
 // GET /api/customer/branches/accepting
@@ -266,7 +302,7 @@ router.get('/branches/accepting', async (_req, res) => {
       acceptingWebOrders: b.acceptingWebOrders,
       isMain:             true,
     })));
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+  } catch (e: any) { fail(res, e, 'routes/customer-compat'); }
 });
 
 // GET /api/customer/check-availability?areaId=...|branchId=...&productIds=a,b
@@ -301,7 +337,7 @@ router.get('/check-availability', async (req, res) => {
       deliveryFee,
       unavailableProducts:  [],
     });
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+  } catch (e: any) { fail(res, e, 'routes/customer-compat'); }
 });
 
 // GET /api/customer/offers — active offers with their items

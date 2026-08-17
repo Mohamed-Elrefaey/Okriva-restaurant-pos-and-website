@@ -1,8 +1,8 @@
 import { Router, Request } from 'express';
-import { PrismaClient } from '@prisma/client';
 import jwt from 'jsonwebtoken';
+import { prisma } from '../../db';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 function isAuthenticated(req: Request): boolean {
@@ -36,7 +36,7 @@ router.get('/', async (req: Request, res) => {
     res.json(branches);
   } catch (err: any) {
     console.error('GET /api/admin/branches error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/branches GET /');
   }
 });
 

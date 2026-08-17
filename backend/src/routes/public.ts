@@ -1,31 +1,23 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../db';
+import { defaultBranchId } from './_helpers';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
-
-async function defaultBranchId(): Promise<string | null> {
-  const b = await prisma.branch.findFirst({
-    where: { isActive: true },
-    select: { id: true },
-    orderBy: { name: 'asc' },
-  });
-  return b?.id ?? null;
-}
 
 router.get('/products', async (_req, res) => {
   try {
     const branchId = await defaultBranchId();
     if (!branchId) return res.json([]);
     const products = await prisma.product.findMany({
-      where: { branchId, isActive: true },
+      where: { branchId, isActive: true, showOnWeb: true },
       include: { category: true },
       orderBy: { name: 'asc' },
     });
     return res.json(products);
   } catch (err: any) {
     console.error('GET /public/products:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/public GET /products');
   }
 });
 
@@ -34,14 +26,14 @@ router.get('/categories', async (_req, res) => {
     const branchId = await defaultBranchId();
     if (!branchId) return res.json([]);
     const categories = await prisma.category.findMany({
-      where: { branchId, isActive: true },
+      where: { branchId, isActive: true, showOnWeb: true },
       orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
     });
     const withOrder = categories.map((c) => ({ ...c, orderIndex: c.displayOrder }));
     return res.json(withOrder);
   } catch (err: any) {
     console.error('GET /public/categories:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/public GET /categories');
   }
 });
 
@@ -56,7 +48,7 @@ router.get('/areas', async (_req, res) => {
     return res.json(areas);
   } catch (err: any) {
     console.error('GET /public/areas:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/public GET /areas');
   }
 });
 
@@ -71,7 +63,7 @@ router.get('/drivers', async (_req, res) => {
     return res.json(drivers);
   } catch (err: any) {
     console.error('GET /public/drivers:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/public GET /drivers');
   }
 });
 
@@ -80,13 +72,13 @@ router.get('/extras', async (_req, res) => {
     const branchId = await defaultBranchId();
     if (!branchId) return res.json([]);
     const extras = await prisma.globalExtra.findMany({
-      where: { branchId, isActive: true },
+      where: { branchId, isActive: true, showOnWeb: true },
       orderBy: { name: 'asc' },
     });
     return res.json(extras);
   } catch (err: any) {
     console.error('GET /public/extras:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/public GET /extras');
   }
 });
 
@@ -106,10 +98,13 @@ router.get('/settings', async (_req, res) => {
       phones: r.phones ? JSON.parse(r.phones) : [],
       acceptingWebOrders: b?.acceptingWebOrders ?? false,
       isPosConnected: true,
+      announcementEnabled: r.announcementEnabled,
+      announcementText: r.announcementText,
+      announcementDirection: r.announcementDirection,
     });
   } catch (err: any) {
     console.error('GET /public/settings:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/public GET /settings');
   }
 });
 
@@ -118,12 +113,12 @@ router.get('/menu', async (_req, res) => {
     const branchId = await defaultBranchId();
     if (!branchId) return res.json({ products: [], categories: [] });
     const products = await prisma.product.findMany({
-      where: { branchId, isActive: true },
+      where: { branchId, isActive: true, showOnWeb: true },
       include: { category: true },
       orderBy: { name: 'asc' },
     });
     const categories = await prisma.category.findMany({
-      where: { branchId },
+      where: { branchId, isActive: true, showOnWeb: true },
       orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
     });
     return res.json({
@@ -134,6 +129,8 @@ router.get('/menu', async (_req, res) => {
         price: p.price,
         categoryId: p.categoryId,
         categoryName: p.category?.nameAr ?? p.category?.name ?? '',
+        imageUrl: p.imageUrl || null,
+        categoryImageUrl: p.category?.imageUrl || null,
         isAvailable: p.isAvailable,
         isActive: p.isActive,
       })),
@@ -141,12 +138,13 @@ router.get('/menu', async (_req, res) => {
         id: c.id,
         name: c.name,
         nameAr: c.nameAr,
+        imageUrl: c.imageUrl,
         orderIndex: c.displayOrder,
       })),
     });
   } catch (err: any) {
     console.error('GET /public/menu:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/public GET /menu');
   }
 });
 

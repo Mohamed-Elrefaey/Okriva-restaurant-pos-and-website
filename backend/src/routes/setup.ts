@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { prisma } from '../db';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 // POST /api/setup/first-user — create the very first user (must be DEVELOPER).
@@ -45,7 +45,7 @@ router.post('/first-user', async (req, res) => {
     });
   } catch (err: any) {
     console.error('POST /api/setup/first-user error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/setup POST /first-user');
   }
 });
 

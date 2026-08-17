@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../db';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 router.get('/users', async (_req, res) => {
@@ -24,7 +24,7 @@ router.get('/users', async (_req, res) => {
     });
   } catch (error: any) {
     console.error('Debug error:', error);
-    res.status(500).json({ error: error.message });
+    fail(res, error, 'routes/debug GET /users');
   }
 });
 

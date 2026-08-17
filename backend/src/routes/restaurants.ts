@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../db';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 // GET /api/restaurants — returns the single restaurant + active branches
@@ -24,7 +24,7 @@ router.get('/', async (_req, res) => {
     return res.json(restaurant);
   } catch (err: any) {
     console.error('GET /restaurants:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/restaurants GET /');
   }
 });
 

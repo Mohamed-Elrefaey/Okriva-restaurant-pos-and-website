@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { forceUserLogout } from '../../socket';
 import jwt from 'jsonwebtoken';
+import { prisma } from '../../db';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 /// Extracts the DEVELOPER user identity from the JWT.
@@ -55,7 +55,7 @@ router.get('/', requireDeveloper, async (req: any, res) => {
     res.json(users);
   } catch (err: any) {
     console.error('GET /api/developer/users error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/developer/users GET /');
   }
 });
 
@@ -89,7 +89,7 @@ router.post('/', requireDeveloper, async (req: any, res) => {
     res.status(201).json(safe);
   } catch (err: any) {
     console.error('POST /api/developer/users error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/developer/users POST /');
   }
 });
 
@@ -142,7 +142,7 @@ router.put('/:id', requireDeveloper, async (req: any, res) => {
     res.json({ ...safe, forceLogout: loggedOut });
   } catch (err: any) {
     console.error('PUT /api/developer/users/:id error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/developer/users PUT /:id');
   }
 });
 
@@ -170,7 +170,7 @@ router.delete('/:id', requireDeveloper, async (req: any, res) => {
     res.json({ success: true });
   } catch (err: any) {
     console.error('DELETE /api/developer/users/:id error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/developer/users DELETE /:id');
   }
 });
 

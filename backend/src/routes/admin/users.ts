@@ -1,10 +1,10 @@
 import { Router, Request } from 'express';
-import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { getSession } from '../../session';
+import { prisma } from '../../db';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 const JWT_SECRET = process.env.JWT_SECRET ?? '';
@@ -88,7 +88,7 @@ router.get('/', async (req: Request, res) => {
     res.json(users);
   } catch (err: any) {
     console.error('GET /api/admin/users error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/users GET /');
   }
 });
 
@@ -117,7 +117,7 @@ router.get('/offline-sync', async (req: Request, res) => {
     res.json({ cashiers: users });
   } catch (err: any) {
     console.error('GET /api/admin/users/offline-sync error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/users GET /offline-sync');
   }
 });
 
@@ -150,7 +150,7 @@ router.post('/', async (req: Request, res) => {
     res.status(201).json(safe);
   } catch (err: any) {
     console.error('POST /api/admin/users error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/users POST /');
   }
 });
 
@@ -196,7 +196,7 @@ router.put('/:id', async (req: Request, res) => {
     res.json(safe);
   } catch (err: any) {
     console.error('PUT /api/admin/users/:id error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/users PUT /:id');
   }
 });
 
@@ -225,7 +225,7 @@ router.delete('/:id', async (req: Request, res) => {
     res.json({ success: true });
   } catch (err: any) {
     console.error('DELETE /api/admin/users/:id error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/users DELETE /:id');
   }
 });
 

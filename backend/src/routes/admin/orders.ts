@@ -1,23 +1,14 @@
 import { Router, Request } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../db';
+import { resolveBranchIdFromHeader } from '../_helpers';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
-
-async function resolveBranchId(req: Request): Promise<string | null> {
-  const headerId = req.headers['x-branch-id'] as string | undefined;
-  if (headerId) {
-    const b = await prisma.branch.findUnique({ where: { id: headerId }, select: { id: true } });
-    if (b) return b.id;
-  }
-  const b = await prisma.branch.findFirst({ where: { isActive: true }, select: { id: true }, orderBy: { name: 'asc' } });
-  return b?.id ?? null;
-}
 
 router.get('/', async (req: Request, res) => {
   try {
     const { status, type, date, startDate, endDate, limit } = req.query;
-    const branchId = (req.headers['x-branch-id'] as string) || (await resolveBranchId(req));
+    const branchId = (req.headers['x-branch-id'] as string) || (await resolveBranchIdFromHeader(req));
     const where: Record<string, unknown> = {};
     if (branchId) where.branchId = branchId;
     if (status) where.status = String(status);
@@ -40,13 +31,13 @@ router.get('/', async (req: Request, res) => {
     });
     res.json(orders);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders GET /');
   }
 });
 
 router.post('/', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
     const { items, customer, type, total, notes, paymentMethod, status, shiftId } = req.body || {};
     const order = await prisma.order.create({
@@ -78,13 +69,13 @@ router.post('/', async (req: Request, res) => {
     });
     res.status(201).json(order);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders POST /');
   }
 });
 
 router.get('/unpaid', async (req: Request, res) => {
   try {
-    const branchId = (req.headers['x-branch-id'] as string) || (await resolveBranchId(req));
+    const branchId = (req.headers['x-branch-id'] as string) || (await resolveBranchIdFromHeader(req));
     const where: Record<string, unknown> = { status: { not: 'PAID' }, branchId };
     const orders = await prisma.order.findMany({
       where,
@@ -96,7 +87,7 @@ router.get('/unpaid', async (req: Request, res) => {
     const pickup = orders.filter((o) => o.type === 'PICKUP' || !['DINE_IN', 'DELIVERY'].includes(o.type));
     res.json({ dineIn, delivery, pickup });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders GET /unpaid');
   }
 });
 
@@ -112,7 +103,7 @@ router.put('/:id', async (req: Request, res) => {
     const order = await prisma.order.update({ where: { id: req.params.id }, data, include: { items: true, customer: true } });
     res.json(order);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders PUT /:id');
   }
 });
 
@@ -121,7 +112,7 @@ router.delete('/:id', async (req: Request, res) => {
     await prisma.order.delete({ where: { id: req.params.id } });
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders DELETE /:id');
   }
 });
 
@@ -132,7 +123,7 @@ router.patch('/:id/status', async (req: Request, res) => {
     const order = await prisma.order.update({ where: { id: req.params.id }, data: { status }, include: { items: true, customer: true } });
     res.json(order);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders PATCH /:id/status');
   }
 });
 
@@ -141,7 +132,7 @@ router.post('/:id/accept', async (req: Request, res) => {
     const order = await prisma.order.update({ where: { id: req.params.id }, data: { status: 'ACCEPTED' }, include: { items: true, customer: true } });
     res.json(order);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders POST /:id/accept');
   }
 });
 
@@ -150,7 +141,7 @@ router.post('/:id/reject', async (req: Request, res) => {
     const order = await prisma.order.update({ where: { id: req.params.id }, data: { status: 'REJECTED' }, include: { items: true, customer: true } });
     res.json(order);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders POST /:id/reject');
   }
 });
 
@@ -162,7 +153,7 @@ router.patch('/:id/pay', async (req: Request, res) => {
     const order = await prisma.order.update({ where: { id: req.params.id }, data, include: { items: true, customer: true } });
     res.json(order);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders PATCH /:id/pay');
   }
 });
 
@@ -172,7 +163,7 @@ router.patch('/:id/print', async (req: Request, res) => {
     if (!order) return res.status(404).json({ error: 'Order not found' });
     res.json({ success: true, order });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders PATCH /:id/print');
   }
 });
 
@@ -182,7 +173,7 @@ router.patch('/:id/printed', async (req: Request, res) => {
     if (!order) return res.status(404).json({ error: 'Order not found' });
     res.json({ success: true, order });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders PATCH /:id/printed');
   }
 });
 
@@ -191,7 +182,7 @@ router.post('/:id/cash-collected', async (req: Request, res) => {
     const order = await prisma.order.update({ where: { id: req.params.id }, data: { status: 'CASH_COLLECTED' }, include: { items: true, customer: true } });
     res.json(order);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders POST /:id/cash-collected');
   }
 });
 
@@ -203,7 +194,7 @@ router.post('/:id/mark-paid', async (req: Request, res) => {
     const order = await prisma.order.update({ where: { id: req.params.id }, data, include: { items: true, customer: true } });
     res.json(order);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders POST /:id/mark-paid');
   }
 });
 
@@ -213,7 +204,7 @@ router.post('/:id/assign-driver', async (req: Request, res) => {
     if (!order) return res.status(404).json({ error: 'Order not found' });
     res.json(order);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders POST /:id/assign-driver');
   }
 });
 
@@ -222,7 +213,7 @@ router.post('/:id/collect-cash', async (req: Request, res) => {
     const order = await prisma.order.update({ where: { id: req.params.id }, data: { status: 'CASH_COLLECTED' }, include: { items: true, customer: true } });
     res.json(order);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/orders POST /:id/collect-cash');
   }
 });
 

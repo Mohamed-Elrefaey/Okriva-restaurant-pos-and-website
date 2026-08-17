@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { resolveBranchId } from './_helpers';
+import { prisma } from '../db';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 // GET /api/drivers?branchId=xxx
@@ -17,7 +17,7 @@ router.get('/', async (req, res) => {
     return res.json(drivers);
   } catch (err: any) {
     console.error('GET /drivers:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/drivers GET /');
   }
 });
 
@@ -42,7 +42,7 @@ router.get('/with-stats', async (req, res) => {
     );
   } catch (err: any) {
     console.error('GET /drivers/with-stats:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/drivers GET /with-stats');
   }
 });
 

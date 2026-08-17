@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { resolveBranchId } from './_helpers';
+import { prisma } from '../db';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 // GET /api/categories?branchId=xxx
@@ -18,7 +18,7 @@ router.get('/', async (req, res) => {
     return res.json(withOrder);
   } catch (err: any) {
     console.error('GET /categories:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/categories GET /');
   }
 });
 

@@ -1,18 +1,9 @@
 import { Router, Request } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../db';
+import { resolveBranchIdFromHeader } from '../_helpers';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
-
-async function resolveBranchId(req: Request): Promise<string | null> {
-  const headerId = req.headers['x-branch-id'] as string | undefined;
-  if (headerId) {
-    const b = await prisma.branch.findUnique({ where: { id: headerId }, select: { id: true } });
-    if (b) return b.id;
-  }
-  const b = await prisma.branch.findFirst({ where: { isActive: true }, select: { id: true }, orderBy: { name: 'asc' } });
-  return b?.id ?? null;
-}
 
 router.get('/', async (req: Request, res) => {
   try {
@@ -20,7 +11,7 @@ router.get('/', async (req: Request, res) => {
     // Resolve via helper so an unknown X-Branch-Id (e.g. the desktop's local
     // branch UUID that doesn't exist on the server) falls back to the active
     // branch instead of filtering the list down to zero rows.
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     const where: Record<string, unknown> = {};
     if (branchId) where.branchId = branchId;
     if (search && String(search).trim()) {
@@ -34,7 +25,7 @@ router.get('/', async (req: Request, res) => {
     });
     res.json(customers);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers GET /');
   }
 });
 
@@ -42,12 +33,12 @@ router.post('/', async (req: Request, res) => {
   try {
     const { name, phone } = req.body || {};
     if (!name || !phone) return res.status(400).json({ error: 'Name and phone are required' });
-    const branchId = req.body.branchId || (await resolveBranchId(req));
+    const branchId = req.body.branchId || (await resolveBranchIdFromHeader(req));
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
     const customer = await prisma.customer.create({ data: { name, phone, branchId } });
     res.status(201).json(customer);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers POST /');
   }
 });
 
@@ -57,7 +48,7 @@ router.get('/phone/:phone', async (req: Request, res) => {
     if (!customer) return res.status(404).json({ error: 'Customer not found' });
     res.json(customer);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers GET /phone/:phone');
   }
 });
 
@@ -65,7 +56,7 @@ router.post('/find-or-create', async (req: Request, res) => {
   try {
     const { phone, name, address } = req.body || {};
     if (!phone) return res.status(400).json({ error: 'Phone is required' });
-    const branchId = req.body.branchId || (await resolveBranchId(req));
+    const branchId = req.body.branchId || (await resolveBranchIdFromHeader(req));
 
     const customer = await prisma.customer.upsert({
       where: { phone },
@@ -103,7 +94,7 @@ router.post('/find-or-create', async (req: Request, res) => {
     });
     res.json(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers POST /find-or-create');
   }
 });
 
@@ -123,7 +114,7 @@ router.get('/by-phone/:phone', async (req: Request, res) => {
       totalSpent: orders.reduce((sum, o) => sum + o.total, 0),
     });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers GET /by-phone/:phone');
   }
 });
 
@@ -136,7 +127,7 @@ router.get('/:id', async (req: Request, res) => {
     if (!customer) return res.status(404).json({ error: 'Customer not found' });
     res.json(customer);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers GET /:id');
   }
 });
 
@@ -149,7 +140,7 @@ router.put('/:id', async (req: Request, res) => {
     const customer = await prisma.customer.update({ where: { id: req.params.id }, data });
     res.json(customer);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers PUT /:id');
   }
 });
 
@@ -159,7 +150,7 @@ router.delete('/:id', async (req: Request, res) => {
     await prisma.customer.delete({ where: { id: req.params.id } });
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers DELETE /:id');
   }
 });
 
@@ -172,7 +163,7 @@ router.get('/:id/orders', async (req: Request, res) => {
     });
     res.json(orders);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers GET /:id/orders');
   }
 });
 
@@ -203,7 +194,7 @@ router.post('/:id/addresses', async (req: Request, res) => {
     });
     res.status(201).json(created);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers POST /:id/addresses');
   }
 });
 
@@ -218,7 +209,7 @@ router.put('/addresses/:id', async (req: Request, res) => {
     const updated = await prisma.customerAddress.update({ where: { id }, data });
     res.json(updated);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers PUT /addresses/:id');
   }
 });
 
@@ -227,7 +218,7 @@ router.delete('/addresses/:id', async (req: Request, res) => {
     await prisma.customerAddress.delete({ where: { id: req.params.id } });
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/customers DELETE /addresses/:id');
   }
 });
 

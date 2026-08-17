@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../db';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 async function resolveRestaurant(branchId?: string): Promise<{ id: string; logoUrl: string | null } | null> {
@@ -30,7 +30,7 @@ router.get('/logo', async (req, res) => {
     return res.json({ logoUrl: restaurant.logoUrl });
   } catch (err: any) {
     console.error('GET /restaurants/logo error:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/pos/restaurants GET /logo');
   }
 });
 
@@ -53,7 +53,7 @@ router.post('/logo', async (req, res) => {
     return res.json({ success: true });
   } catch (err: any) {
     console.error('POST /restaurants/logo error:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/pos/restaurants POST /logo');
   }
 });
 
@@ -73,7 +73,7 @@ router.delete('/logo', async (req, res) => {
     return res.json({ success: true });
   } catch (err: any) {
     console.error('DELETE /restaurants/logo error:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/pos/restaurants DELETE /logo');
   }
 });
 

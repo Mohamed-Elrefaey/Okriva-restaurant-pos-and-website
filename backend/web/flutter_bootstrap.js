@@ -33,10 +33,17 @@ addEventListener("message", eventListener);
 if (!window._flutter) {
   window._flutter = {};
 }
-_flutter.buildConfig = {"engineRevision":"a10d8ac38de835021c8d2f920dbf50a920ccc030","builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"},{}],"useLocalCanvasKit":true};
+_flutter.buildConfig = {"engineRevision":"a10d8ac38de835021c8d2f920dbf50a920ccc030","builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"},{}]};
+
 
 _flutter.loader.load({
+  config: {
+    // The backend ships CanvasKit with the web build. Keep the renderer
+    // same-origin so it works with the production Content-Security-Policy
+    // and does not depend on Google's CDN being reachable.
+    canvasKitBaseUrl: "canvaskit/",
+  },
   serviceWorkerSettings: {
-    serviceWorkerVersion: "3046155652" /* Flutter's service worker is deprecated and will be removed in a future Flutter release. */
-  }
+    serviceWorkerVersion: "1544741119" /* Flutter's service worker is deprecated and will be removed in a future Flutter release. */,
+  },
 });

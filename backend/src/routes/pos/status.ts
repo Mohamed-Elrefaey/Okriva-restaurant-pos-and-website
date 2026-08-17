@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import type { AuthRequest } from '../../middleware/auth';
 import { emitWebOrdersStatusChanged } from '../../socket';
+import { prisma } from '../../db';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 /**
@@ -35,7 +35,7 @@ router.get('/status', async (req: AuthRequest, res) => {
     });
   } catch (err: any) {
     console.error('POS get web-orders status:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/pos/status GET /status');
   }
 });
 
@@ -71,7 +71,7 @@ router.post('/status', async (req: AuthRequest, res) => {
     return res.json(updated);
   } catch (err: any) {
     console.error('POS toggle web-orders:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/pos/status POST /status');
   }
 });
 

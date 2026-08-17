@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../db';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 // GET /api/branches?restaurantId=xxx — defaults to the only restaurant
@@ -25,7 +25,7 @@ router.get('/', async (req, res) => {
     return res.json(branches);
   } catch (err: any) {
     console.error('GET /branches:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/branches GET /');
   }
 });
 
@@ -37,7 +37,7 @@ router.get('/_restaurant', async (_req, res) => {
     });
     return res.json(restaurant);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/branches GET /_restaurant');
   }
 });
 

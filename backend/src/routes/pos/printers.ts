@@ -1,7 +1,7 @@
 import { Router, Request } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../db';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 // GET /api/pos/printers — list all printers
@@ -13,7 +13,7 @@ router.get('/', async (_req: Request, res) => {
     return res.json(printers);
   } catch (err: any) {
     console.error('GET /printers error:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/pos/printers GET /');
   }
 });
 
@@ -38,7 +38,7 @@ router.post('/', async (req: Request, res) => {
     return res.status(201).json(printer);
   } catch (err: any) {
     console.error('POST /printers error:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/pos/printers POST /');
   }
 });
 
@@ -63,7 +63,7 @@ router.put('/:id', async (req: Request, res) => {
     return res.json(printer);
   } catch (err: any) {
     console.error(`PUT /printers/${req.params.id} error:`, err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/pos/printers PUT /:id');
   }
 });
 
@@ -75,7 +75,7 @@ router.delete('/:id', async (req: Request, res) => {
     return res.json({ success: true });
   } catch (err: any) {
     console.error(`DELETE /printers/${req.params.id} error:`, err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/pos/printers DELETE /:id');
   }
 });
 

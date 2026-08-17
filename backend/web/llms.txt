@@ -1,4 +1,4 @@
-# QuickServe - Restaurant Ordering System
+# RestoPOS - Restaurant Ordering System
 
 A digital menu and ordering system for Qasr El Sham restaurant, offering delivery and pickup ordering.
 

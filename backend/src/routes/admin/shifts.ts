@@ -1,23 +1,14 @@
 import { Router, Request } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../db';
+import { resolveBranchIdFromHeader } from '../_helpers';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
-
-async function resolveBranchId(req: Request): Promise<string | null> {
-  const headerId = req.headers['x-branch-id'] as string | undefined;
-  if (headerId) {
-    const b = await prisma.branch.findUnique({ where: { id: headerId }, select: { id: true } });
-    if (b) return b.id;
-  }
-  const b = await prisma.branch.findFirst({ where: { isActive: true }, select: { id: true }, orderBy: { name: 'asc' } });
-  return b?.id ?? null;
-}
 
 // GET /api/admin/shifts — list all shifts for the branch
 router.get('/', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.json([]);
     const shifts = await prisma.shift.findMany({
       where: { branchId },
@@ -26,14 +17,14 @@ router.get('/', async (req: Request, res) => {
     });
     res.json(shifts);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/shifts GET /');
   }
 });
 
 // POST /api/admin/shifts — create/open a shift
 router.post('/', async (req: Request, res) => {
   try {
-    const branchId = await resolveBranchId(req);
+    const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
     const { id, cashierId, cashierName, shiftName, startedAt } = req.body || {};
     if (!cashierId || !cashierName) {
@@ -51,7 +42,7 @@ router.post('/', async (req: Request, res) => {
     });
     res.status(201).json(shift);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/shifts POST /');
   }
 });
 
@@ -68,7 +59,7 @@ router.patch('/:id', async (req: Request, res) => {
     });
     res.json(shift);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/admin/shifts PATCH /:id');
   }
 });
 

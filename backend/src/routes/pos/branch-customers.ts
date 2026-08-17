@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { resolveBranchIdForRequest } from './_helpers';
+import { prisma } from '../../db';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 async function resolveBranchId(req: any, urlId: string): Promise<string | null> {
@@ -29,7 +29,7 @@ router.get('/:id/customers', async (req: any, res) => {
     });
     res.json(customers);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/branch-customers GET /:id/customers');
   }
 });
 
@@ -104,7 +104,7 @@ router.post('/:id/customers', async (req: any, res) => {
     });
     res.status(201).json(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/branch-customers POST /:id/customers');
   }
 });
 
@@ -120,7 +120,7 @@ router.put('/:id/customers/:customerId', async (req: any, res) => {
     const customer = await prisma.customer.update({ where: { id: customerId }, data });
     res.json(customer);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/branch-customers PUT /:id/customers/:customerId');
   }
 });
 
@@ -133,7 +133,7 @@ router.delete('/:id/customers/:customerId', async (req: any, res) => {
     await prisma.customer.delete({ where: { id: customerId } });
     res.json({ success: true, message: 'تم حذف العميل' });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/branch-customers DELETE /:id/customers/:customerId');
   }
 });
 
@@ -150,7 +150,7 @@ router.get('/:id/customers/:customerId/orders', async (req: any, res) => {
     });
     res.json(orders);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/branch-customers GET /:id/customers/:customerId/orders');
   }
 });
 
@@ -165,7 +165,7 @@ router.get('/:id/customers/:customerId/addresses', async (req: any, res) => {
     });
     res.json(addresses);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/branch-customers GET /:id/customers/:customerId/addresses');
   }
 });
 
@@ -198,7 +198,7 @@ router.post('/:id/customers/:customerId/addresses', async (req: any, res) => {
     });
     res.status(201).json(created);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/branch-customers POST /:id/customers/:customerId/addresses');
   }
 });
 
@@ -215,7 +215,7 @@ router.put('/:id/customers/:customerId/addresses/:addressId', async (req: any, r
     const updated = await prisma.customerAddress.update({ where: { id: addressId }, data });
     res.json(updated);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/branch-customers PUT /:id/customers/:customerId/addresses/:addressId');
   }
 });
 
@@ -227,7 +227,7 @@ router.delete('/:id/customers/:customerId/addresses/:addressId', async (req: any
     await prisma.customerAddress.delete({ where: { id: addressId } });
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/branch-customers DELETE /:id/customers/:customerId/addresses/:addressId');
   }
 });
 

@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { prisma } from '../../db';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 /// Extracts the DEVELOPER user identity from the JWT.
@@ -55,7 +55,7 @@ router.post('/verify', requireDeveloper, async (req: any, res) => {
     res.json({ success: true });
   } catch (err: any) {
     console.error('POST /api/developer/verify error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/developer/auth POST /verify');
   }
 });
 

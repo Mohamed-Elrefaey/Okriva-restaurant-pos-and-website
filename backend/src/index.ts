@@ -5,11 +5,11 @@ import http from 'http';
 import fs   from 'fs';
 import path from 'path';
 import { Server as IOServer } from 'socket.io';
-import { PrismaClient } from '@prisma/client';
 
 import { buildApp }    from './server';
 import { setupSocket }       from './socket';
 import { slidesUploadsDir } from './config/uploadPaths';
+import { prisma } from './db';
 
 const PORT = Number(process.env.PORT) || 3000;
 const socketCorsOrigins = (process.env.CORS_ORIGIN ?? '')
@@ -29,7 +29,6 @@ const io     = new IOServer(server, {
 });
 setupSocket(io);
 
-const prisma = new PrismaClient();
 
 /** Ensure all tables and columns exist — runs idempotent DDL.
  *  Covers new installs and DB schema upgrades for portable deployments. */
@@ -47,6 +46,7 @@ async function ensureSchema(): Promise<void> {
         "cost"        REAL NOT NULL DEFAULT 0,
         "prepTime"    INTEGER NOT NULL DEFAULT 15,
         "isAvailable" BOOLEAN NOT NULL DEFAULT 1,
+        "showOnWeb"   BOOLEAN NOT NULL DEFAULT 1,
         CONSTRAINT "ProductSize_productId_fkey"
           FOREIGN KEY ("productId") REFERENCES "Product" ("id") ON DELETE CASCADE ON UPDATE CASCADE
       )
@@ -78,6 +78,29 @@ async function ensureSchema(): Promise<void> {
     try {
       await prisma.$executeRawUnsafe(`ALTER TABLE "Category" ADD COLUMN "displayOrder" INTEGER NOT NULL DEFAULT 0`);
     } catch (_) { /* already exists */ }
+    try {
+      await prisma.$executeRawUnsafe(`ALTER TABLE "Category" ADD COLUMN "imageUrl" TEXT`);
+    } catch (_) { /* already exists */ }
+
+    // showOnWeb — web-only visibility, independent of isActive (POS) and isAvailable (stock).
+    // Defaults to 1 so existing rows stay visible on the customer site after upgrading.
+    for (const table of ['Category', 'Product', 'ProductSize', 'GlobalExtra']) {
+      try {
+        await prisma.$executeRawUnsafe(
+          `ALTER TABLE "${table}" ADD COLUMN "showOnWeb" BOOLEAN NOT NULL DEFAULT 1`
+        );
+      } catch (_) { /* already exists */ }
+    }
+
+    for (const [col, colDef] of [
+      ['announcementEnabled', 'BOOLEAN NOT NULL DEFAULT 0'],
+      ['announcementText', 'TEXT'],
+      ['announcementDirection', 'TEXT NOT NULL DEFAULT \'rtl\''],
+    ] as const) {
+      try {
+        await prisma.$executeRawUnsafe(`ALTER TABLE "Restaurant" ADD COLUMN "${col}" ${colDef}`);
+      } catch (_) { /* already exists */ }
+    }
 
     console.log('✅ Schema check complete');
   } catch (e: any) {

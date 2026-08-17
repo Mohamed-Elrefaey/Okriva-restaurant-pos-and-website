@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { emitWebOrder, getPosStatusFromCache } from '../socket';
 import { resolveBranchId } from './_helpers';
 import crypto from 'crypto';
+import { prisma } from '../db';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 // ── In-memory store for web orders ───────────────────────────────────────
@@ -163,7 +163,7 @@ router.post('/', async (req, res) => {
     return res.status(201).json(order);
   } catch (err: any) {
     console.error('POST /web-orders:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/web-orders POST /');
   }
 });
 

@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import { resolveBranchId } from './_helpers';
 import fs from 'fs';
 import path from 'path';
 import { productsUploadsDir } from '../config/uploadPaths';
+import { prisma } from '../db';
+import { fail } from '../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 // GET /api/products?branchId=xxx&categoryId=yyy
@@ -23,11 +23,11 @@ router.get('/', async (req, res) => {
       select: {
         id: true, name: true, nameAr: true, description: true, imageUrl: true,
         type: true, price: true, prepTime: true, branchId: true, categoryId: true,
-        isActive: true, isAvailable: true,
-        category: { select: { id: true, name: true, nameAr: true, branchId: true, isActive: true, displayOrder: true } },
+        isActive: true, isAvailable: true, showOnWeb: true,
+        category: { select: { id: true, name: true, nameAr: true, imageUrl: true, branchId: true, isActive: true, showOnWeb: true, displayOrder: true } },
         sizes: {
           orderBy: { price: 'asc' },
-          select: { id: true, productId: true, name: true, nameAr: true, price: true, sku: true, prepTime: true, isAvailable: true },
+          select: { id: true, productId: true, name: true, nameAr: true, price: true, sku: true, prepTime: true, isAvailable: true, showOnWeb: true },
         },
       },
       orderBy: { name: 'asc' },
@@ -35,7 +35,7 @@ router.get('/', async (req, res) => {
     return res.json(products);
   } catch (err: any) {
     console.error('GET /products:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/products GET /');
   }
 });
 
@@ -77,7 +77,7 @@ router.post('/upload-image', async (req, res) => {
     return res.json({ url });
   } catch (err: any) {
     console.error('POST /products/upload-image:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/products POST /upload-image');
   }
 });
 

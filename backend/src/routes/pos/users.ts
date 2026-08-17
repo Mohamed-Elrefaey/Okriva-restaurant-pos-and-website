@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { requireRoles, type AuthRequest } from '../../middleware/auth';
+import { prisma } from '../../db';
+import { fail } from '../../http-errors';
 
-const prisma = new PrismaClient();
 const router = Router();
 
 // ── No-auth user sync endpoint (MUST be registered before posOrApiKey) ───────
@@ -46,7 +46,7 @@ router.get('/for-offline', requireRoles('ADMIN', 'DEVELOPER', 'MANAGER'), async 
     })));
   } catch (err: any) {
     console.error('GET /api/pos/users/for-offline error:', err);
-    return res.status(500).json({ error: err.message });
+    return fail(res, err, 'routes/pos/users GET /for-offline');
   }
 });
 
@@ -92,7 +92,7 @@ router.get('/', async (req: AuthRequest, res) => {
     res.json(users);
   } catch (err: any) {
     console.error('GET /api/pos/users error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/users GET /');
   }
 });
 
@@ -118,7 +118,7 @@ router.get('/offline-sync', requireRoles('ADMIN', 'DEVELOPER', 'MANAGER'), async
     res.json({ cashiers: users });
   } catch (err: any) {
     console.error('GET /api/pos/users/offline-sync error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/users GET /offline-sync');
   }
 });
 
@@ -147,7 +147,7 @@ router.post('/', async (req: AuthRequest, res) => {
     res.status(201).json(safe);
   } catch (err: any) {
     console.error('POST /api/pos/users error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/users POST /');
   }
 });
 
@@ -179,7 +179,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
     res.json(safe);
   } catch (err: any) {
     console.error('PUT /api/pos/users/:id error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/users PUT /:id');
   }
 });
 
@@ -191,7 +191,7 @@ router.delete('/:id', async (req: AuthRequest, res) => {
     res.json({ success: true });
   } catch (err: any) {
     console.error('DELETE /api/pos/users/:id error:', err);
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'routes/pos/users DELETE /:id');
   }
 });
 

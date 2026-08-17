@@ -3,7 +3,6 @@ import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
 import cookieParser from 'cookie-parser';
-import { PrismaClient } from '@prisma/client';
 
 import { SERVER_START_TIME }    from './constants';
 import { isPosSocketConnected } from './socket';
@@ -35,6 +34,7 @@ import adminCustomersRoutes   from './routes/admin/customers';
 import adminOrdersRoutes      from './routes/admin/orders';
 import adminShiftsRoutes      from './routes/admin/shifts';
 import adminBranchesRoutes    from './routes/admin/branches';
+import adminWebVisibilityRoutes from './routes/admin/web-visibility';
 import setupRoutes         from './routes/setup';
 import developerUsersRoutes from './routes/developer/users';
 import developerAuthRoutes  from './routes/developer/auth';
@@ -43,6 +43,8 @@ import uploadsRoutes        from './routes/uploads';
 import { uploadsRootDir }   from './config/uploadPaths';
 import { posOrApiKey, requireRoles } from './middleware/auth';
 import { createRateLimiter } from './middleware/rateLimit';
+import { prisma } from './db';
+import { fail } from './http-errors';
 
 export function buildApp(): express.Express {
   const app = express();
@@ -132,6 +134,8 @@ export function buildApp(): express.Express {
   app.use('/api/pos/areas',    posAreasRoutes);
   app.use('/api/pos/drivers',  posDriversRoutes);
   app.use('/api/pos/web-orders', posWebOrdersRoutes);
+  // Branch-scoped catalog visibility is also managed from the cashier screen.
+  app.use('/api/pos/web-visibility', adminWebVisibilityRoutes);
   app.use('/api/pos/printers', posPrintersRoutes);
   app.use('/api/pos/restaurants', posRestaurantsRoutes);
   app.use('/api/pos/users',       posUsersRoutes);
@@ -143,6 +147,7 @@ export function buildApp(): express.Express {
   app.use('/api/admin', posOrApiKey, requireRoles('ADMIN', 'DEVELOPER', 'MANAGER'));
   app.use('/api/admin/customers', adminCustomersRoutes);
   app.use('/api/admin/orders', adminOrdersRoutes);
+  app.use('/api/admin/web-visibility', adminWebVisibilityRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/admin/users', adminUsersRoutes);
   app.use('/api/admin/shifts', adminShiftsRoutes);
@@ -170,7 +175,6 @@ export function buildApp(): express.Express {
 
   async function renderDashboard(req: express.Request, res: express.Response) {
     try {
-      const prisma = new PrismaClient();
       const [restaurant, branches, productCount, categoryCount, customerCount,
         orderCount, areaCount, driverCount, extraCount, offerCount,
         slideCount, printerCount, users, shiftCount, addressCount] = await Promise.all([
@@ -732,7 +736,6 @@ export function buildApp(): express.Express {
       const sessionId = Math.random().toString(36).substring(2) + Date.now().toString(36);
       let userId = '';
       try {
-        const prisma = new PrismaClient();
         const adminUser = await prisma.user.findFirst({ where: { role: 'ADMIN', isActive: true }, orderBy: { createdAt: 'asc' } });
         if (adminUser) userId = adminUser.id;
         await prisma.$disconnect();
@@ -785,10 +788,13 @@ export function buildApp(): express.Express {
   app.use('/uploads', (req, res, next) => {
     // Allow mobile browsers on any LAN origin to load product images
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    // Upload filenames are unique, so a new image never replaces a previous
+    // URL. Browsers can safely cache them for a year instead of downloading or
+    // validating every catalogue picture again on each site visit.
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     next();
   }, express.static(uploadsPath, {
-    maxAge: '1d',
+    maxAge: '1y',
     etag: true,
     setHeaders: (res, filePath) => {
       const ext = path.extname(filePath).toLowerCase();
@@ -833,9 +839,11 @@ export function buildApp(): express.Express {
   });
 
   // ── Last-resort error handler ──────────────────────────────────────────
-  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error('Unhandled error:', err);
-    res.status(500).json({ error: 'Internal server error', message: err?.message ?? String(err) });
+  // Routes normally catch their own errors and call fail(); this covers what
+  // escapes them (bad JSON bodies, thrown middleware, etc). It used to echo
+  // err.message straight back to the client — fail() logs that instead.
+  app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    fail(res, err, `unhandled ${req.method} ${req.path}`);
   });
 
   return app;
