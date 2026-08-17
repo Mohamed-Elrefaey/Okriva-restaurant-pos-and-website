@@ -102,6 +102,21 @@ async function ensureSchema(): Promise<void> {
       } catch (_) { /* already exists */ }
     }
 
+    // Area delivery settings. These shipped as a Prisma migration only, and on
+    // any deployment where `migrate deploy` doesn't run — the packaged .exe, or
+    // a database that drifted — the columns were simply absent while the Prisma
+    // schema still declared them. Every "add a delivery area" then failed at
+    // runtime, which also left the cashier with an empty area list.
+    for (const [col, colDef] of [
+      ['minOrder', 'REAL NOT NULL DEFAULT 0'],
+      ['estimatedTime', 'INTEGER NOT NULL DEFAULT 30'],
+      ['isActive', 'BOOLEAN NOT NULL DEFAULT 1'],
+    ] as const) {
+      try {
+        await prisma.$executeRawUnsafe(`ALTER TABLE "Area" ADD COLUMN "${col}" ${colDef}`);
+      } catch (_) { /* already exists */ }
+    }
+
     console.log('✅ Schema check complete');
   } catch (e: any) {
     console.warn('⚠️  Schema ensure failed (non-fatal):', e.message);

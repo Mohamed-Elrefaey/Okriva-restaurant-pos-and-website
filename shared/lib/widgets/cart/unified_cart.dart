@@ -956,33 +956,10 @@ class UnifiedCartState extends State<UnifiedCart> {
                       label: const Text('إعادة تحميل المناطق'),
                     ),
                   ),
-                const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: floorCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'الدور',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                      style: const TextStyle(fontSize: 13),
-                      keyboardType: TextInputType.number,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: apartmentCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'الشقة',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ),
-                ]),
+                // The floor / apartment inputs were removed from this sheet.
+                // Their controllers are still wired up and still submitted, so
+                // any value already stored on an address is preserved — the
+                // cashier just doesn't type them here any more.
                 const SizedBox(height: 8),
                 TextField(
                   controller: landmarkCtrl,
