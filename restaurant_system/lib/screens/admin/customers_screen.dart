@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/customer_model.dart';
 import 'package:quickserve_shared/models/order_model.dart';
-import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/providers/customers_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
@@ -11,6 +10,8 @@ import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/socket_service.dart';
+import 'package:quickserve_shared/widgets/branch_aware_state.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class CustomersScreen extends StatefulWidget {
   const CustomersScreen({super.key});
@@ -18,7 +19,11 @@ class CustomersScreen extends StatefulWidget {
   State<CustomersScreen> createState() => _CustomersScreenState();
 }
 
-class _CustomersScreenState extends State<CustomersScreen> {
+class _CustomersScreenState extends State<CustomersScreen>
+    with BranchAwareState<CustomersScreen> {
+  @override
+  void onBranchChanged(String branchId) => _load(branchId);
+
   final _searchController = TextEditingController();
   List<Map<String, dynamic>> _all      = [];
   List<Map<String, dynamic>> _filtered = [];
@@ -27,8 +32,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
   bool    _sortAsc     = false;
   String? _currentBranchId;
 
-  BranchProvider? _branchProvider;
-  String?         _lastBranchId;
 
   @override
   void initState() {
@@ -39,27 +42,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final bp = Provider.of<BranchProvider>(context, listen: false);
-    if (_branchProvider != bp) {
-      _branchProvider?.removeListener(_onBranchChanged);
-      _branchProvider = bp;
-      _branchProvider!.addListener(_onBranchChanged);
-      _lastBranchId = bp.currentBranchId;
-    }
-  }
-
-  void _onBranchChanged() {
-    final id = _branchProvider?.currentBranchId;
-    if (id == null || id == _lastBranchId) return;
-    _lastBranchId = id;
-    if (mounted) _load(id);
-  }
-
-  @override
   void dispose() {
-    _branchProvider?.removeListener(_onBranchChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -68,7 +51,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
     try {
       SocketService.on('customer:new',     (_) { if (mounted) _load(_currentBranchId); });
       SocketService.on('customer:updated', (_) { if (mounted) _load(_currentBranchId); });
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Customers', '_setupSocketListeners failed', e);
+    }
   }
 
   Map<String, dynamic> _customerToRow(Customer c) => {
@@ -92,7 +77,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
     // Push local customers to server first so Admin Panel sees them
     try {
       await api.syncCustomersToServer();
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Customers', '_load failed', e);
+    }
 
     try {
       await provider.loadCustomers(branchId);
@@ -108,7 +95,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
       // Sync to local SQLite for offline resilience
       _syncToLocalCache(branchId);
     } catch (e) {
-      debugPrint('CustomersScreen: failed to load customers: $e');
+      Log.e('Customers', 'CustomersScreen: failed to load customers: $e');
     }
   }
 
@@ -123,7 +110,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
         customers.map((c) => c.toJson()).toList(),
         restaurantId,
       );
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Customers', '_syncToLocalCache failed', e);
+    }
   }
 
   bool _isValid(Map<String, dynamic> r) {
@@ -384,7 +373,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
             ? DateTime.fromMillisecondsSinceEpoch(lastRaw)
             : DateTime.tryParse(lastRaw.toString());
         if (dt != null) lastOrderStr = Formatters.formatRelativeTime(dt);
-      } catch (_) {}
+      } catch (e) {
+        Log.w('Customers', '_tableRow failed', e);
+      }
     }
 
     return InkWell(
@@ -730,7 +721,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
           'phone': phoneCtrl.text.trim(),
         }, restaurantId);
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Customers', '_saveCustomer failed', e);
+    }
     if (dialogCtx.mounted) Navigator.pop(dialogCtx);
     if (mounted) _load(branchId);
   }

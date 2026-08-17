@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'restaurant_api_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class DeveloperAuthService extends ChangeNotifier {
   static const _kAuthKey = 'dev_auth';
@@ -41,10 +42,10 @@ class DeveloperAuthService extends ChangeNotifier {
       if (!_isSessionExpired) {
         _isAuthenticated = true;
         _resetInactivityTimer();
-        debugPrint('DeveloperAuthService: restored valid session');
+        Log.d('DeveloperAuth', 'DeveloperAuthService: restored valid session');
       } else {
         await _clearAuthState();
-        debugPrint('DeveloperAuthService: session expired');
+        Log.d('DeveloperAuth', 'DeveloperAuthService: session expired');
       }
     }
     notifyListeners();
@@ -52,7 +53,7 @@ class DeveloperAuthService extends ChangeNotifier {
 
   Future<bool> authenticate(String password) async {
     if (_api == null) {
-      debugPrint('DeveloperAuthService: API not set');
+      Log.d('DeveloperAuth', 'DeveloperAuthService: API not set');
       return false;
     }
 
@@ -63,11 +64,11 @@ class DeveloperAuthService extends ChangeNotifier {
       await _saveAuthState();
       _resetInactivityTimer();
       notifyListeners();
-      debugPrint('DeveloperAuthService: authenticated');
+      Log.d('DeveloperAuth', 'DeveloperAuthService: authenticated');
       return true;
     }
 
-    debugPrint('DeveloperAuthService: authentication failed');
+    Log.e('DeveloperAuth', 'DeveloperAuthService: authentication failed');
     return false;
   }
 
@@ -78,7 +79,7 @@ class DeveloperAuthService extends ChangeNotifier {
     _inactivityTimer = null;
     notifyListeners();
     _clearAuthState();
-    debugPrint('DeveloperAuthService: logged out');
+    Log.d('DeveloperAuth', 'DeveloperAuthService: logged out');
   }
 
   void onUserActivity() {
@@ -91,7 +92,7 @@ class DeveloperAuthService extends ChangeNotifier {
     _inactivityTimer?.cancel();
     _inactivityTimer = Timer(_kInactivityTimeout, () {
       if (_isAuthenticated) {
-        debugPrint('DeveloperAuthService: inactivity timeout');
+        Log.d('DeveloperAuth', 'DeveloperAuthService: inactivity timeout');
         logout();
       }
     });
@@ -114,7 +115,7 @@ class DeveloperAuthService extends ChangeNotifier {
       final response = await _api!.developerVerify(password);
       return response;
     } catch (e) {
-      debugPrint('DeveloperAuthService: verify error: $e');
+      Log.e('DeveloperAuth', 'DeveloperAuthService: verify error: $e');
       return false;
     }
   }

@@ -5,14 +5,24 @@ import 'package:quickserve_shared/models/display_product.dart';
 class ExtrasSelectionSheet extends StatefulWidget {
   final DisplayProduct product;
   final Set<String>? initialSelectedIds;
+  final double? basePrice;
 
-  const ExtrasSelectionSheet({super.key, required this.product, this.initialSelectedIds});
+  const ExtrasSelectionSheet({
+    super.key,
+    required this.product,
+    this.initialSelectedIds,
+    this.basePrice,
+  });
 
   /// Shows the extras sheet. Returns the selected [ExtraSelection] list (may
   /// be empty if the customer chose no extras), or null if the sheet was
   /// dismissed without confirming.
   static Future<List<ExtraSelection>?> show(
-      BuildContext context, DisplayProduct product, {Set<String>? initialSelectedIds}) {
+    BuildContext context,
+    DisplayProduct product, {
+    Set<String>? initialSelectedIds,
+    double? basePrice,
+  }) {
     return showModalBottomSheet<List<ExtraSelection>>(
       context: context,
       isScrollControlled: true,
@@ -20,7 +30,11 @@ class ExtrasSelectionSheet extends StatefulWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => ExtrasSelectionSheet(product: product, initialSelectedIds: initialSelectedIds),
+      builder: (_) => ExtrasSelectionSheet(
+        product: product,
+        initialSelectedIds: initialSelectedIds,
+        basePrice: basePrice,
+      ),
     );
   }
 
@@ -51,9 +65,10 @@ class _ExtrasSelectionSheetState extends State<ExtrasSelectionSheet> {
       .toList();
 
   double get _basePrice =>
-      widget.product.branchPrices.isEmpty
+      widget.basePrice ??
+      (widget.product.branchPrices.isEmpty
           ? 0
-          : widget.product.branchPrices.first.price;
+          : widget.product.branchPrices.first.price);
 
   double get _extrasTotal => widget.product.extras
       .where((e) => e.isActive && _selectedIds.contains(e.id))
@@ -68,8 +83,7 @@ class _ExtrasSelectionSheetState extends State<ExtrasSelectionSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final productName =
-        isRtl ? widget.product.nameAr : widget.product.name;
+    final productName = isRtl ? widget.product.nameAr : widget.product.name;
     final activeExtras =
         widget.product.extras.where((e) => e.isActive).toList();
 
@@ -100,8 +114,7 @@ class _ExtrasSelectionSheetState extends State<ExtrasSelectionSheet> {
               const SizedBox(height: 2),
               Text(
                 'اختر الإضافات (اختياري)',
-                style:
-                    TextStyle(color: Colors.grey[600], fontSize: 14),
+                style: TextStyle(color: Colors.grey[600], fontSize: 14),
                 textAlign: TextAlign.center,
               ),
               if (_anyExtraHasRange) ...[
@@ -191,16 +204,14 @@ class _ExtrasSelectionSheetState extends State<ExtrasSelectionSheet> {
                 const SizedBox(height: 4),
                 Text(
                   '${_basePrice.toStringAsFixed(0)} + ${_extrasTotal.toStringAsFixed(0)} ج.م إضافات',
-                  style:
-                      TextStyle(fontSize: 12, color: Colors.grey[500]),
+                  style: TextStyle(fontSize: 12, color: Colors.grey[500]),
                 ),
               ],
               const SizedBox(height: 14),
 
               // Confirm button
               FilledButton.icon(
-                onPressed: () =>
-                    Navigator.pop(context, _selectedExtras),
+                onPressed: () => Navigator.pop(context, _selectedExtras),
                 icon: const Icon(Icons.add_shopping_cart),
                 label: Text(
                   _selectedIds.isEmpty
@@ -249,8 +260,7 @@ class _ExtraItem extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         margin: const EdgeInsets.only(bottom: 8),
-        padding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
@@ -259,9 +269,7 @@ class _ExtraItem extends StatelessWidget {
                 : theme.colorScheme.outline.withAlpha(60),
             width: selected ? 2 : 1,
           ),
-          color: selected
-              ? theme.colorScheme.primary.withAlpha(15)
-              : null,
+          color: selected ? theme.colorScheme.primary.withAlpha(15) : null,
         ),
         child: Row(
           children: [
@@ -277,8 +285,7 @@ class _ExtraItem extends StatelessWidget {
                 nameAr,
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight:
-                      selected ? FontWeight.bold : FontWeight.normal,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
                 ),
               ),
             ),
@@ -292,9 +299,8 @@ class _ExtraItem extends StatelessWidget {
                   style: TextStyle(
                     fontSize: _hasRange ? 12 : 13,
                     fontWeight: FontWeight.bold,
-                    color: selected
-                        ? theme.colorScheme.primary
-                        : Colors.grey[600],
+                    color:
+                        selected ? theme.colorScheme.primary : Colors.grey[600],
                   ),
                 ),
                 if (_hasRange)

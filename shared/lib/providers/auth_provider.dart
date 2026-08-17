@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:quickserve_shared/models/user_model.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
+import '../models/user_role.dart';
 
 /// Local-first auth provider.
 /// Authenticates users against the local SQLite database — no server needed.
@@ -51,8 +52,8 @@ class AuthProvider extends ChangeNotifier {
         return false;
       }
 
-      final role = (userRow['role'] as String? ?? '').toUpperCase();
-      final isAdmin = role == 'ADMIN' || role == 'MANAGER';
+      final role = UserRole.normalize(userRow['role'] as String?);
+      final isAdmin = UserRole.isAdmin(role);
 
       // If an admin login was requested but the PIN belongs to a cashier,
       // try to find an admin user with the same PIN.

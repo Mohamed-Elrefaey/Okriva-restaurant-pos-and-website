@@ -16,6 +16,9 @@ class Product {
   final Category? category;
   final bool isActive;
   final bool isAvailable;
+  /// Visibility on the customer website, independent of [isActive] (POS
+  /// visibility) and [isAvailable] (stock).
+  final bool showOnWeb;
   final double price;
   final List<ProductSize> sizes;
   final List<GlobalExtra> extras;
@@ -36,6 +39,7 @@ class Product {
     this.category,
     this.isActive = true,
     this.isAvailable = true,
+    this.showOnWeb = true,
     this.price = 0,
     this.sizes = const [],
     this.extras = const [],
@@ -67,6 +71,7 @@ class Product {
     category: json['category'] != null ? Category.fromJson(json['category']) : null,
     isActive: json['isActive'] ?? true,
     isAvailable: json['isAvailable'] ?? true,
+    showOnWeb: json['showOnWeb'] ?? json['show_on_web'] ?? true,
     price: (json['price'] as num?)?.toDouble() ?? 0.0,
     sizes: (json['sizes'] as List?)?.map((s) => ProductSize.fromJson(s)).toList() ?? [],
     extras: (json['extras'] as List?)?.map((e) => GlobalExtra.fromJson(e)).toList() ?? [],
@@ -87,6 +92,7 @@ class Product {
     'categoryId': categoryId,
     'isActive': isActive,
     'isAvailable': isAvailable,
+    'showOnWeb': showOnWeb,
     'price': price,
     'sizes': sizes.map((s) => s.toJson()).toList(),
     'extras': extras.map((e) => e.toJson()).toList(),

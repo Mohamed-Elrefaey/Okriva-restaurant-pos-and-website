@@ -1,17 +1,17 @@
 ; ═══════════════════════════════════════════════════════
-; QuickServe POS — Windows Installer Script
+; RestoPOS — Windows Installer Script
 ; ═══════════════════════════════════════════════════════
 
-#define MyAppName "QuickServe POS"
-#define MyAppNameAr "كويك سيرف"
-#define MyAppVersion "1.0.0"
+#define MyAppName "RestoPOS"
+#define MyAppNameAr "RestoPOS"
+#define MyAppVersion "1.0.30"
 #define MyAppPublisher "Cortex Studio"
 #define MyAppURL "https://cortexstudio.com"
 #define MyAppExeName "restaurant_system.exe"
 
 ; Path to the Flutter release build
 #define BuildDir "D:\projectss\QuickServe\pos resturant - only\restaurant_system\build\windows\x64\runner\Release"
-#define IconFile "D:\projectss\QuickServe\pos resturant - only\restaurant_system\windows\runner\resources\app_icon.ico"
+#define IconFile "D:\projectss\QuickServe\pos resturant - only\QuickServe installer\installer_icon.ico"
 
 [Setup]
 ; App identity
@@ -29,7 +29,7 @@ DefaultGroupName={#MyAppName}
 
 ; Output installer file
 OutputDir=D:\projectss\QuickServe\pos resturant - only\QuickServe installer\output
-OutputBaseFilename=POS_Setup
+OutputBaseFilename=RestoPOS_Setup_1.0.30
 
 ; Appearance
 SetupIconFile={#IconFile}
@@ -95,6 +95,7 @@ Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; \
 
 ; Launch app after install
 Filename: "{app}\{#MyAppExeName}"; \
+  Parameters: "--fresh-login"; \
   Description: "تشغيل {#MyAppName}"; \
   Flags: nowait postinstall skipifsilent
 

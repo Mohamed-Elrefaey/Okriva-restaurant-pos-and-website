@@ -6,6 +6,7 @@ import 'package:quickserve_shared/utils/app_theme.dart';
 import '../../services/local_database.dart';
 import '../../services/restaurant_api_service.dart';
 import '../../providers/users_provider.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class UsersScreen extends StatefulWidget {
   const UsersScreen({super.key});
@@ -48,7 +49,9 @@ class _UsersScreenState extends State<UsersScreen> {
           _branches = branchData.map((e) => BranchInfo.fromJson(e)).toList();
         });
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Users', '_loadData failed', e);
+    }
   }
 
   @override

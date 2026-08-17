@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:quickserve_shared/models/web_order_model.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
 import '../services/customer_api_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 enum OrderType { delivery, pickup }
 
@@ -72,7 +73,7 @@ class CheckoutProvider extends ChangeNotifier {
   Future<void> loadAvailableAreas({bool forceRefresh = false}) async {
     if (_isLoadingAreas) return;
     if (!forceRefresh && _availableAreas.isNotEmpty) {
-      debugPrint('CheckoutProvider: using cached areas (${_availableAreas.length})');
+      Log.d('Checkout', 'CheckoutProvider: using cached areas (${_availableAreas.length})');
       return;
     }
     _isLoadingAreas = true;
@@ -80,10 +81,10 @@ class CheckoutProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _availableAreas = await _api.getAllAreas();
-      debugPrint('CheckoutProvider: loaded ${_availableAreas.length} areas');
+      Log.d('Checkout', 'CheckoutProvider: loaded ${_availableAreas.length} areas');
     } catch (e) {
       _error = e.toString();
-      debugPrint('CheckoutProvider: load areas error: $e');
+      Log.e('Checkout', 'CheckoutProvider: load areas error: $e');
     }
     _isLoadingAreas = false;
     notifyListeners();
@@ -99,7 +100,7 @@ class CheckoutProvider extends ChangeNotifier {
       _acceptingBranches = await _api.getAcceptingBranches();
     } catch (e) {
       _error = e.toString();
-      debugPrint('CheckoutProvider: load branches error: $e');
+      Log.e('Checkout', 'CheckoutProvider: load branches error: $e');
     }
     _isLoadingBranches = false;
     notifyListeners();
@@ -220,7 +221,7 @@ class CheckoutProvider extends ChangeNotifier {
         data['deliveryFee'] = 0;
       }
 
-      debugPrint('📦 Placing web order: ${data.toString()}');
+      Log.d('Checkout', '📦 Placing web order: ${data.toString()}');
 
       _placedOrder = await _api.createWebOrder(data);
       _cart.setWebOrderId(_placedOrder!.id);
@@ -233,7 +234,7 @@ class CheckoutProvider extends ChangeNotifier {
         }
       }
       _error = message;
-      debugPrint('❌ Place order error: $message');
+      Log.e('Checkout', '❌ Place order error: $message');
     }
 
     _isPlacingOrder = false;

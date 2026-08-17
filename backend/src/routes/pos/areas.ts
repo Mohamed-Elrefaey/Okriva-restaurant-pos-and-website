@@ -22,18 +22,21 @@ router.post('/bulk', async (req: any, res) => {
       const nameAr = typeof it.nameAr === 'string' ? it.nameAr : (it.name   ?? '');
       if (!name && !nameAr) continue;
       const deliveryFee = Number(it.deliveryFee ?? it.delivery_fee ?? 0) || 0;
+      const minOrder = Number(it.minOrder ?? it.min_order ?? 0) || 0;
+      const estimatedTime = Number(it.estimatedTime ?? it.estimated_time ?? 30) || 30;
+      const isActive = it.isActive ?? it.is_active ?? true;
       if (id) {
         await prisma.area.upsert({
           where:  { id },
-          create: { id, name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
-          update: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
+          create: { id, name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee, minOrder, estimatedTime, isActive },
+          update: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee, minOrder, estimatedTime, isActive },
         });
       } else {
         // No ID — upsert by (name, branchId) to prevent duplicates
         await prisma.area.upsert({
           where:  { name_branchId: { name: name || nameAr, branchId } },
-          create: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
-          update: { nameAr: nameAr || name, deliveryFee },
+          create: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee, minOrder, estimatedTime, isActive },
+          update: { nameAr: nameAr || name, deliveryFee, minOrder, estimatedTime, isActive },
         });
       }
       upserted++;

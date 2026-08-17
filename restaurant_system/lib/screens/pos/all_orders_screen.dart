@@ -12,6 +12,7 @@ import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/shift_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/widgets/pos/edit_order_dialog.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class AllOrdersScreen extends StatefulWidget {
   const AllOrdersScreen({super.key});
@@ -107,7 +108,7 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
         shiftId: shiftRange.shiftId,
       );
     } catch (e) {
-      debugPrint('⚠️ AllOrders: shift range query error: $e');
+      Log.e('AllOrders', '⚠️ AllOrders: shift range query error: $e');
       rawOrders = [];
     }
 
@@ -128,7 +129,7 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
           ..['items'] = itemsByOrderId[orderId] ?? [];
         parsed.add(Order.fromJson(enriched));
       } catch (e) {
-        debugPrint('⚠️ AllOrders: parse error for ${o['id']}: $e');
+        Log.e('AllOrders', '⚠️ AllOrders: parse error for ${o['id']}: $e');
       }
     }
     parsed.sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -146,7 +147,7 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
         _isLoading = false;
       });
     }
-    debugPrint('📋 AllOrders: loaded ${parsed.length} orders for shift [$startStr–$endStr]');
+    Log.d('AllOrders', '📋 AllOrders: loaded ${parsed.length} orders for shift [$startStr–$endStr]');
   }
 
   String _formatShiftTime(DateTime dt) {
@@ -176,12 +177,11 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
     if (_searchQuery.isNotEmpty) {
       final query = _searchQuery.toLowerCase();
       filtered = filtered.where((o) {
-        final serialMatch = RegExp(r'#(\d+)').firstMatch(o.orderNumber);
+        final displayNumber = o.displayOrderNumber;
+        final serialMatch = RegExp(r'[#*]?(\d+)').firstMatch(displayNumber);
         final serialNum = serialMatch?.group(1) ?? '';
-        final datePart = o.orderNumber.contains('-') ? o.orderNumber.split('-').last : '';
-        return o.orderNumber.toLowerCase().contains(query) ||
+        return displayNumber.toLowerCase().contains(query) ||
           serialNum.contains(query) ||
-          datePart.contains(query) ||
           (o.customerName?.toLowerCase().contains(query) ?? false) ||
           o.customerPhone.contains(query);
       }).toList();
@@ -246,7 +246,7 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
         child: AlertDialog(
           title: const Text('إلغاء الطلب'),
           content: Text(
-            'هل أنت متأكد من إلغاء الطلب رقم #${order.orderNumber.split('-').last}؟\n'
+            'هل أنت متأكد من إلغاء الطلب رقم ${order.displayOrderNumber}؟\n'
             'لا يمكن التراجع عن هذا الإجراء.',
           ),
           actions: [
@@ -491,7 +491,7 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
                       // for unique display. The position index is always unique here.
                       rows: List.generate(
                         orders.length,
-                        (i) => _buildDataRow(orders[i], orders.length - i),
+                        (i) => _buildDataRow(orders[i]),
                       ),
                     ),
                   ),
@@ -505,7 +505,7 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
     );
   }
 
-  DataRow _buildDataRow(Order order, int displayNum) {
+  DataRow _buildDataRow(Order order) {
     final type  = order.type.toUpperCase();
     final cairo = _toCairoTime(order.createdAt);
     final hh    = cairo.hour.toString().padLeft(2, '0');
@@ -540,7 +540,7 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
           child: SizedBox(
             width: 55,
             child: Text(
-              '#$displayNum',
+              order.displayOrderNumber,
               textAlign: TextAlign.center,
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
             ),

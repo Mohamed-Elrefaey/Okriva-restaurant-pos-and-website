@@ -9,6 +9,7 @@ import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/shift_receipt_builder.dart';
 import 'package:restaurant_system/services/shift_service.dart';
 import 'package:restaurant_system/services/socket_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class ShiftButton extends StatefulWidget {
   const ShiftButton({super.key});
@@ -20,6 +21,7 @@ class ShiftButton extends StatefulWidget {
 class _ShiftButtonState extends State<ShiftButton> {
   Map<String, dynamic>? _activeShift;
   bool _loading = true;
+  bool _loadInProgress = false;
   Timer? _ticker;
   Duration _elapsed = Duration.zero;
 
@@ -31,7 +33,11 @@ class _ShiftButtonState extends State<ShiftButton> {
     super.initState();
     ShiftService().addListener(_onShiftServiceChanged);
     final id = _branchId;
-    if (id.isNotEmpty) _loadActiveShift();
+    if (id.isNotEmpty) {
+      _loadActiveShift();
+    } else {
+      _loading = false;
+    }
   }
 
   @override
@@ -66,44 +72,66 @@ class _ShiftButtonState extends State<ShiftButton> {
 
   String get _branchId {
     try {
-      return Provider.of<BranchProvider>(context, listen: false).currentBranchId ?? '';
+      return Provider.of<BranchProvider>(
+            context,
+            listen: false,
+          ).currentBranchId ??
+          '';
     } catch (e) {
-      debugPrint('ShiftButton._branchId: ERROR → $e');
+      Log.e('ShiftButton', 'ShiftButton._branchId: ERROR → $e');
       return '';
     }
   }
 
   Future<void> _loadActiveShift() async {
-    if (!mounted) return;
+    if (!mounted || _loadInProgress) return;
     final branchId = _branchId;
     if (branchId.isEmpty) {
-      if (mounted) setState(() { _activeShift = null; _loading = false; });
+      if (mounted)
+        setState(() {
+          _activeShift = null;
+          _loading = false;
+        });
       return;
     }
+    _loadInProgress = true;
     try {
-      setState(() => _loading = true);
+      // Keep the current local value visible during a background re-read.
+      // The spinner is only appropriate before the first branch lookup.
+      if (_lastLoadedBranchId != branchId) {
+        setState(() => _loading = true);
+      }
       final shift = await ShiftService.getActiveShift(branchId);
       if (!mounted) return;
       final elapsed = shift != null
           ? DateTime.now().difference(
-              DateTime.fromMillisecondsSinceEpoch(shift['started_at'] as int))
+              DateTime.fromMillisecondsSinceEpoch(shift['started_at'] as int),
+            )
           : Duration.zero;
       _lastLoadedBranchId = branchId;
       setState(() {
         _activeShift = shift;
-        _elapsed     = elapsed;
-        _loading     = false;
+        _elapsed = elapsed;
+        _loading = false;
       });
       if (shift != null) _startTicker(shift);
     } catch (e) {
-      debugPrint('ShiftButton._loadActiveShift error: $e');
-      if (mounted) setState(() { _activeShift = null; _loading = false; });
+      Log.e('ShiftButton', 'ShiftButton._loadActiveShift error: $e');
+      if (mounted)
+        setState(() {
+          _activeShift = null;
+          _loading = false;
+        });
+    } finally {
+      _loadInProgress = false;
     }
   }
 
   void _startTicker(Map<String, dynamic> shift) {
     _ticker?.cancel();
-    final startedAt = DateTime.fromMillisecondsSinceEpoch(shift['started_at'] as int);
+    final startedAt = DateTime.fromMillisecondsSinceEpoch(
+      shift['started_at'] as int,
+    );
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _elapsed = DateTime.now().difference(startedAt));
@@ -111,9 +139,9 @@ class _ShiftButtonState extends State<ShiftButton> {
   }
 
   String _formatElapsed(Duration d) {
-    final h  = d.inHours.toString().padLeft(2, '0');
-    final m  = (d.inMinutes % 60).toString().padLeft(2, '0');
-    final s  = (d.inSeconds % 60).toString().padLeft(2, '0');
+    final h = d.inHours.toString().padLeft(2, '0');
+    final m = (d.inMinutes % 60).toString().padLeft(2, '0');
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
     return '$h:$m:$s';
   }
 
@@ -149,11 +177,11 @@ class _ShiftButtonState extends State<ShiftButton> {
     );
     if (confirmed != true || !mounted) return;
 
-    final cu       = LocalAuthService.currentUser;
-    final shift    = await ShiftService.startShift(
-      cashierId:   cu?.id ?? '',
+    final cu = LocalAuthService.currentUser;
+    final shift = await ShiftService.startShift(
+      cashierId: cu?.id ?? '',
       cashierName: cu?.name ?? '',
-      branchId:    _branchId,
+      branchId: _branchId,
     );
     if (!mounted) return;
     setState(() => _activeShift = shift);
@@ -190,7 +218,7 @@ class _ShiftButtonState extends State<ShiftButton> {
     if (confirmed != true || !mounted) return;
 
     final endedShift = await ShiftService.endShift(
-      id:     _activeShift!['id'] as String,
+      id: _activeShift!['id'] as String,
       reason: 'manual_end',
     );
     _ticker?.cancel();
@@ -199,7 +227,7 @@ class _ShiftButtonState extends State<ShiftButton> {
     SocketService.emit('shift:end', {});
     setState(() {
       _activeShift = null;
-      _elapsed     = Duration.zero;
+      _elapsed = Duration.zero;
     });
 
     final report = await ShiftService.getShiftReport(endedShift);
@@ -210,7 +238,7 @@ class _ShiftButtonState extends State<ShiftButton> {
       builder: (_) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title:   const Text('طباعة التقرير'),
+          title: const Text('طباعة التقرير'),
           content: const Text('هل تريد طباعة تقرير الشيفت؟'),
           actionsAlignment: MainAxisAlignment.spaceBetween,
           actions: [
@@ -219,8 +247,8 @@ class _ShiftButtonState extends State<ShiftButton> {
               child: const Text('تخطي'),
             ),
             ElevatedButton.icon(
-              icon:      const Icon(Icons.print),
-              label:     const Text('طباعة'),
+              icon: const Icon(Icons.print),
+              label: const Text('طباعة'),
               onPressed: () => Navigator.pop(context, true),
             ),
           ],
@@ -233,7 +261,7 @@ class _ShiftButtonState extends State<ShiftButton> {
         final printService = Provider.of<PrintService>(context, listen: false);
         await _printShiftReport(printService, report, endedShift);
       } catch (e) {
-        debugPrint('⚠️ shift print error: $e');
+        Log.e('ShiftButton', '⚠️ shift print error: $e');
       }
     }
 
@@ -244,7 +272,7 @@ class _ShiftButtonState extends State<ShiftButton> {
         builder: (_) => Directionality(
           textDirection: TextDirection.rtl,
           child: AlertDialog(
-            title:   const Text('طباعة المنتجات المباعة'),
+            title: const Text('طباعة المنتجات المباعة'),
             content: const Text('هل تريد طباعة تقرير المنتجات المباعة للمطبخ؟'),
             actionsAlignment: MainAxisAlignment.spaceBetween,
             actions: [
@@ -253,8 +281,8 @@ class _ShiftButtonState extends State<ShiftButton> {
                 child: const Text('تخطي'),
               ),
               ElevatedButton.icon(
-                icon:      const Icon(Icons.print),
-                label:     const Text('طباعة'),
+                icon: const Icon(Icons.print),
+                label: const Text('طباعة'),
                 onPressed: () => Navigator.pop(context, true),
               ),
             ],
@@ -264,24 +292,30 @@ class _ShiftButtonState extends State<ShiftButton> {
 
       if (printProducts == true && mounted) {
         try {
-          final printService = Provider.of<PrintService>(context, listen: false);
+          final printService = Provider.of<PrintService>(
+            context,
+            listen: false,
+          );
           final products = report.topProducts
-              .map((p) => (
-                    name: (p['product_name'] as String?) ?? '',
-                    qty:  (p['qty'] as num?)?.toInt() ?? 0,
-                    extras: const <String>[],
-                  ))
+              .map(
+                (p) => (
+                  name: (p['product_name'] as String?) ?? '',
+                  qty: (p['qty'] as num?)?.toInt() ?? 0,
+                  category: (p['category_name'] as String?) ?? '',
+                  extras: const <String>[],
+                ),
+              )
               .where((p) => p.name.isNotEmpty)
               .toList();
           if (products.isNotEmpty) {
             await ShiftReceiptBuilder.printProductSalesReport(
               printService: printService,
-              shiftName:    endedShift['shift_name'] as String? ?? 'تقرير الشيفت',
-              products:     products,
+              shiftName: endedShift['shift_name'] as String? ?? 'تقرير الشيفت',
+              products: products,
             );
           }
         } catch (e) {
-          debugPrint('⚠️ product sales print error: $e');
+          Log.e('ShiftButton', '⚠️ product sales print error: $e');
         }
       }
     }
@@ -300,7 +334,7 @@ class _ShiftButtonState extends State<ShiftButton> {
     double totalRevenue = 0, paidRevenue = 0, deliveryFeeTotal = 0;
 
     for (final o in orders) {
-      final t   = (o['type']   as String? ?? '').toUpperCase();
+      final t = (o['type'] as String? ?? '').toUpperCase();
       final src = (o['source'] as String? ?? 'POS').toUpperCase();
 
       if (src == 'WEB') {
@@ -308,7 +342,9 @@ class _ShiftButtonState extends State<ShiftButton> {
         if (t == 'DELIVERY') {
           webDelivery++;
           deliveryFeeTotal += (o['delivery_fee'] as num?)?.toDouble() ?? 0;
-        } else if (t.contains('PICKUP')) { webPickup++; }
+        } else if (t.contains('PICKUP')) {
+          webPickup++;
+        }
       } else {
         cashierTotal++;
         if (t == 'DELIVERY') {
@@ -335,35 +371,37 @@ class _ShiftButtonState extends State<ShiftButton> {
 
     final totalDelivery = cashierDelivery + webDelivery;
 
-    final startedAt = DateTime.fromMillisecondsSinceEpoch(shiftMap['started_at'] as int);
+    final startedAt = DateTime.fromMillisecondsSinceEpoch(
+      shiftMap['started_at'] as int,
+    );
     final endedAtMs = shiftMap['ended_at'] as int?;
-    final endedAt   = endedAtMs != null
+    final endedAt = endedAtMs != null
         ? DateTime.fromMillisecondsSinceEpoch(endedAtMs)
         : null;
 
     await ShiftReceiptBuilder.printShiftReport(
-      printService:        printService,
-      shiftName:           shiftMap['shift_name'] as String? ?? 'تقرير الشيفت',
-      startedAt:           startedAt,
-      endedAt:             endedAt,
-      totalOrders:         report.orderCount,
-      cashierTotal:        cashierTotal,
-      cashierPickup:       cashierPickup,
+      printService: printService,
+      shiftName: shiftMap['shift_name'] as String? ?? 'تقرير الشيفت',
+      startedAt: startedAt,
+      endedAt: endedAt,
+      totalOrders: report.orderCount,
+      cashierTotal: cashierTotal,
+      cashierPickup: cashierPickup,
       cashierPickupUnpaid: cashierPickupUnpaid,
-      cashierHall:         cashierHall,
-      cashierDelivery:     cashierDelivery,
-      webTotal:            webTotal,
-      webPickup:           webPickup,
-      webDelivery:         webDelivery,
-        orderLines:          const [],
-      totalRevenue:        totalRevenue,
-      paidRevenue:         paidRevenue,
-      unpaidRevenue:       totalRevenue - paidRevenue,
-      hasDelivery:         totalDelivery > 0,
-      deliveryOrderCount:  totalDelivery,
-      deliveryFeeTotal:    deliveryFeeTotal,
-      totalExpenses:       report.totalExpenses,
-      netProfit:           paidRevenue - deliveryFeeTotal - report.totalExpenses,
+      cashierHall: cashierHall,
+      cashierDelivery: cashierDelivery,
+      webTotal: webTotal,
+      webPickup: webPickup,
+      webDelivery: webDelivery,
+      orderLines: const [],
+      totalRevenue: totalRevenue,
+      paidRevenue: paidRevenue,
+      unpaidRevenue: totalRevenue - paidRevenue,
+      hasDelivery: totalDelivery > 0,
+      deliveryOrderCount: totalDelivery,
+      deliveryFeeTotal: deliveryFeeTotal,
+      totalExpenses: report.totalExpenses,
+      netProfit: paidRevenue - deliveryFeeTotal - report.totalExpenses,
     );
   }
 
@@ -394,7 +432,11 @@ class _ShiftButtonState extends State<ShiftButton> {
           size: 20,
         ),
         label: Text(
-          isActive ? (_activeShift?['shift_name'] != null ? '${_activeShift!['shift_name']} — ${_formatElapsed(_elapsed)}' : _formatElapsed(_elapsed)) : 'شيفت',
+          isActive
+              ? (_activeShift?['shift_name'] != null
+                    ? '${_activeShift!['shift_name']} — ${_formatElapsed(_elapsed)}'
+                    : _formatElapsed(_elapsed))
+              : 'شيفت',
           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
         ),
       ),

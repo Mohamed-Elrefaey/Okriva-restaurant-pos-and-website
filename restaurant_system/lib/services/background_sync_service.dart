@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'local_database.dart';
 import 'restaurant_api_service.dart';
 import '../services/connectivity_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class BackgroundSyncService {
   final RestaurantApiService _api;
@@ -16,14 +17,14 @@ class BackgroundSyncService {
     if (_running) return;
     _running = true;
     _timer = Timer.periodic(interval, (_) => processQueue());
-    debugPrint('[BackgroundSync] started (interval=${interval.inSeconds}s)');
+    Log.d('BackgroundSync', 'started (interval=${interval.inSeconds}s)');
   }
 
   void stop() {
     _timer?.cancel();
     _timer = null;
     _running = false;
-    debugPrint('[BackgroundSync] stopped');
+    Log.d('BackgroundSync', 'stopped');
   }
 
   Future<void> processQueue() async {
@@ -32,13 +33,13 @@ class BackgroundSyncService {
       if (!online) return;
       final pending = await LocalDatabase.getPendingSync();
       if (pending.isEmpty) return;
-      debugPrint('[BackgroundSync] processing ${pending.length} pending item(s)');
+      Log.d('BackgroundSync', 'processing ${pending.length} pending item(s)');
       for (final row in pending) {
         await _processRow(row);
       }
       await LocalDatabase.clearSynced();
     } catch (e) {
-      debugPrint('[BackgroundSync] processQueue error: $e');
+      Log.e('BackgroundSync', 'processQueue error: $e');
     }
   }
 
@@ -66,9 +67,38 @@ class BackgroundSyncService {
         case 'shifts:UPDATE':
           ok = await _syncShiftUpdate(data);
           break;
+
+        // Catalog deletes queued by LocalDatabase.delete*WithServer when the
+        // server call failed. These used to fall into `default` and get marked
+        // synced without ever being sent, so an offline delete vanished for good.
+        case 'products:DELETE':
+          ok = await _syncDelete(data, _api.deleteProduct);
+          break;
+        case 'categories:DELETE':
+          ok = await _syncDelete(data, _api.deleteCategory);
+          break;
+        case 'customers:DELETE':
+          ok = await _syncDelete(data, _api.deleteCustomer);
+          break;
+        case 'drivers:DELETE':
+          ok = await _syncDelete(data, _api.deleteDriver);
+          break;
+        case 'areas:DELETE':
+          ok = await _syncDelete(data, _api.deleteArea);
+          break;
+        case 'global_extras:DELETE':
+          ok = await _syncDelete(data, (extraId) async {
+            await _api.deleteGlobalExtra(extraId); // returns void
+            return true;
+          });
+          break;
+
         default:
-          debugPrint('[BackgroundSync] unhandled $entity:$action, marking synced');
-          ok = true;
+          // Never mark an unknown row synced — that silently discards it.
+          // Retrying keeps it visible until it either succeeds or exhausts
+          // its attempts, which at least leaves a trace in the log.
+          Log.w('BackgroundSync', 'unhandled $entity:$action — will retry');
+          ok = false;
       }
       if (ok) {
         await LocalDatabase.markSynced(id);
@@ -76,7 +106,7 @@ class BackgroundSyncService {
         await _incrementRetry(row);
       }
     } catch (e) {
-      debugPrint('[BackgroundSync] _processRow error: $e');
+      Log.e('BackgroundSync', '_processRow error: $e');
       await _incrementRetry(row);
     }
   }
@@ -103,6 +133,20 @@ class BackgroundSyncService {
     return _api.createShift(data);
   }
 
+  /// Shared shape for the queued catalog deletes: every one of them carries
+  /// just `{'id': ...}` and calls a `Future<bool> Function(String)` on the API.
+  Future<bool> _syncDelete(
+    Map<String, dynamic> data,
+    Future<bool> Function(String id) call,
+  ) async {
+    final id = data['id'] as String?;
+    if (id == null || id.isEmpty) {
+      Log.d('BackgroundSync', 'delete row has no id, dropping');
+      return true; // unrecoverable — retrying can never fix a missing id
+    }
+    return call(id);
+  }
+
   Future<bool> _syncShiftUpdate(Map<String, dynamic> data) async {
     final shiftId = data['id'] as String?;
     if (shiftId == null) return false;
@@ -113,7 +157,13 @@ class BackgroundSyncService {
     final id = row['id'] as int;
     final retryCount = (row['retry_count'] as int?) ?? 0;
     if (retryCount >= 5) {
-      debugPrint('[BackgroundSync] max retries reached for queue id=$id, skipping');
+      // Giving up drops the change for good, so say so loudly rather than
+      // logging it like routine progress — the queue can't grow unbounded,
+      // but the operator needs to know something never reached the server.
+      Log.w('BackgroundSync', 'GIVING UP after $retryCount retries — '
+        'queue id=$id (${row['entity']}:${row['sync_action']}) '
+        'was never sent to the server and is being discarded',
+      );
       await LocalDatabase.markSynced(id);
     } else {
       await LocalDatabase.updateRetry(id, retryCount + 1);

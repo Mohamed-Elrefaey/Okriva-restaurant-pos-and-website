@@ -42,7 +42,7 @@ router.get('/areas', async (_req, res) => {
     const branchId = await defaultBranchId();
     if (!branchId) return res.json([]);
     const areas = await prisma.area.findMany({
-      where: { branchId },
+      where: { branchId, isActive: true },
       orderBy: { name: 'asc' },
     });
     return res.json(areas);

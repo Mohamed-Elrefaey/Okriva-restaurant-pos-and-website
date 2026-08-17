@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:restaurant_system/services/socket_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class ConnectionProvider extends ChangeNotifier {
   bool _isConnected = false;
@@ -11,7 +12,7 @@ class ConnectionProvider extends ChangeNotifier {
       if (_isConnected != connected) {
         _isConnected = connected;
         notifyListeners();
-        debugPrint(
+        Log.d('Connection', 
           '🔌 Connection status changed to: ${connected ? "متصل" : "غير متصل"}',
         );
       }
@@ -31,7 +32,7 @@ class ConnectionProvider extends ChangeNotifier {
     // If socket thinks it's disconnected but we have saved credentials,
     // force a reconnection attempt.
     if (!connected) {
-      debugPrint('🔌 ConnectionProvider: socket disconnected, attempting reconnect...');
+      Log.d('Connection', '🔌 ConnectionProvider: socket disconnected, attempting reconnect...');
       SocketService.reconnect();
     }
   }

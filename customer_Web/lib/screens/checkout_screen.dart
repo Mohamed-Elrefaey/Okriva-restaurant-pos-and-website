@@ -284,8 +284,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       child: Icon(
                         Icons.shopping_cart_outlined,
                         size: 64,
-                        color:
-                            CustomerColors.onSurfaceVariant.withAlpha(100),
+                        color: CustomerColors.onSurfaceVariant.withAlpha(100),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -300,7 +299,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     ),
                     const SizedBox(height: 16),
                     OutlinedButton(
-                    onPressed: () => context.go('/'),
+                      onPressed: () => context.go('/'),
                       child: const Text('تصفح القائمة'),
                     ),
                   ],
@@ -390,8 +389,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             children: [
               _priceLine('الإجمالي الفرعي', cart.subtotal),
               if (checkout.isDelivery && checkout.selectedArea != null)
-                _priceLine(
-                    'رسوم التوصيل', checkout.selectedArea!.deliveryFee),
+                _priceLine('رسوم التوصيل', checkout.selectedArea!.deliveryFee),
               if (!checkout.isDelivery)
                 _priceLine('رسوم التوصيل', 0, note: 'مجاناً'),
               Padding(
@@ -525,10 +523,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       BuildContext context, CheckoutProvider checkout) {
     return Container(
       decoration: BoxDecoration(
-        color: CustomerColors.surfaceContainer,
-        borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
+        gradient: const LinearGradient(
+          colors: [
+            CustomerColors.surfaceContainerHigh,
+            CustomerColors.surfaceContainer,
+          ],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        borderRadius: BorderRadius.circular(CustomerSpacing.radiusLg),
         border: Border.all(
-          color: CustomerColors.outline.withAlpha(30),
+          color: CustomerColors.primary.withAlpha(70),
         ),
       ),
       child: Padding(
@@ -621,10 +626,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget _buildDeliverySection(CheckoutProvider checkout) {
     return Container(
       decoration: BoxDecoration(
-        color: CustomerColors.surfaceContainer,
-        borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
+        gradient: const LinearGradient(
+          colors: [
+            CustomerColors.surfaceContainerHigh,
+            CustomerColors.surfaceContainer,
+          ],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        borderRadius: BorderRadius.circular(CustomerSpacing.radiusLg),
         border: Border.all(
-          color: CustomerColors.outline.withAlpha(30),
+          color: CustomerColors.primary.withAlpha(70),
         ),
       ),
       child: Padding(
@@ -649,12 +661,42 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ],
             ),
             const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: CustomerColors.primary.withAlpha(18),
+                borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.calculate_outlined,
+                    size: 17,
+                    color: CustomerColors.tertiary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'اختر منطقة التوصيل أولاً لحساب الرسوم بدقة',
+                      style: GoogleFonts.getFont(
+                        CustomerFonts.bodyFont,
+                        fontSize: CustomerFonts.bodySm,
+                        fontWeight: FontWeight.w600,
+                        color: CustomerColors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
             if (checkout.isLoadingAreas)
               const Center(
                 child: Padding(
                   padding: EdgeInsets.all(16),
-                  child: CircularProgressIndicator(
-                      color: CustomerColors.primary),
+                  child:
+                      CircularProgressIndicator(color: CustomerColors.primary),
                 ),
               )
             else if (checkout.availableAreas.isEmpty)
@@ -715,8 +757,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
             const SizedBox(height: 10),
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
               decoration: BoxDecoration(
                 color: CustomerColors.primary.withAlpha(15),
                 borderRadius: BorderRadius.circular(8),
@@ -936,8 +977,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-
-
   Widget _buildNotesField() {
     return Container(
       decoration: BoxDecoration(
@@ -996,7 +1035,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       controller: controller,
       maxLines: maxLines,
       keyboardType: keyboardType,
-      textInputAction: maxLines > 1 ? TextInputAction.newline : TextInputAction.next,
+      textInputAction:
+          maxLines > 1 ? TextInputAction.newline : TextInputAction.next,
       style: GoogleFonts.getFont(
         CustomerFonts.bodyFont,
         fontSize: CustomerFonts.bodyMd,
@@ -1011,8 +1051,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           color: CustomerColors.onSurfaceVariant.withAlpha(140),
         ),
         prefixIcon: icon != null
-            ? Icon(icon,
-                size: 18, color: CustomerColors.onSurfaceVariant)
+            ? Icon(icon, size: 18, color: CustomerColors.onSurfaceVariant)
             : null,
         filled: true,
         fillColor: CustomerColors.surfaceContainerHigh,
@@ -1031,11 +1070,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
-            borderSide: const BorderSide(color: CustomerColors.error),
+          borderSide: const BorderSide(color: CustomerColors.error),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
-            borderSide: const BorderSide(color: CustomerColors.error, width: 1.5),
+          borderSide: const BorderSide(color: CustomerColors.error, width: 1.5),
         ),
         isDense: true,
         contentPadding:

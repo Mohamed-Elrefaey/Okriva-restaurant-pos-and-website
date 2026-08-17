@@ -1,0 +1,2 @@
+dxdiag
+"C:\Program Files\RestoPOS\restaurant_system.exe" --disable-gpu

@@ -7,7 +7,10 @@ import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
+import 'package:restaurant_system/services/connectivity_service.dart';
+import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class AreasScreen extends StatefulWidget {
   const AreasScreen({super.key});
@@ -60,15 +63,60 @@ class _AreasScreenState extends State<AreasScreen> {
     super.dispose();
   }
 
+  Area _areaFromRow(Map<String, dynamic> row) => Area.fromJson({
+        'id': row['id'],
+        'name': row['name'],
+        'nameAr': row['name_ar'],
+        'deliveryFee': row['delivery_fee'],
+        'minOrder': row['min_order'],
+        'estimatedTime': row['estimated_time'],
+        'isActive': row['is_active'] == 1,
+      });
+
+  Future<void> _loadAreasFromLocalCache() async {
+    final rid = await LocalDatabase.resolveRestaurantId();
+    if (rid == null) return;
+    final rows = await OfflineDatabaseService.getAllAreas(rid);
+    if (!mounted) return;
+    setState(() {
+      _areas = rows.map(_areaFromRow).toList();
+      _applyFilter();
+      _isLoading = false;
+      _error = null;
+    });
+  }
+
   Future<void> _loadAreas(String? branchId) async {
     if (!mounted) return;
+    // Capture the provider before any async gap so BuildContext isn't used
+    // across an await.
+    final api = context.read<RestaurantApiService>();
     setState(() {
       _isLoading = true;
       _error = null;
     });
+
+    // getAreas() swallows its own errors and returns [] on any failure
+    // (timeout, no connection, HTTP error) rather than throwing — so a
+    // try/catch here would never see the failure. Check connectivity
+    // explicitly instead, and go straight to the local cache when offline.
+    final online = await ConnectivityService.isOnline();
+    if (!online) {
+      try {
+        await _loadAreasFromLocalCache();
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+            _error = 'فشل تحميل المناطق: $e';
+          });
+        }
+      }
+      return;
+    }
+
     try {
-      final areas = await context
-          .read<RestaurantApiService>()
+      final areas = await api
           .getAreas()
           .timeout(const Duration(seconds: 5));
       if (!mounted) return;
@@ -77,19 +125,17 @@ class _AreasScreenState extends State<AreasScreen> {
         _applyFilter();
         _isLoading = false;
       });
-    } on TimeoutException catch (_) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _error = 'تعذر الاتصال بالخادم، يرجى المحاولة مرة أخرى';
-        });
-      }
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _error = 'فشل تحميل المناطق: $e';
-        });
+      Log.e('Areas', 'AreasScreen: server load failed ($e) — using local cache');
+      try {
+        await _loadAreasFromLocalCache();
+      } catch (e2) {
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+            _error = 'فشل تحميل المناطق: $e2';
+          });
+        }
       }
     }
   }
@@ -293,25 +339,34 @@ class _AreasScreenState extends State<AreasScreen> {
   }
 
   void _toggleActive(Area area) async {
+    final api = context.read<RestaurantApiService>();
+    final branchId = context.read<BranchProvider>().currentBranchId;
+    final data = {
+      'id':           area.id,
+      'name':         area.name,
+      'nameAr':       area.nameAr,
+      'deliveryFee':  area.deliveryFee,
+      'isActive':     !area.isActive,
+    };
     try {
-      final api = context.read<RestaurantApiService>();
-      final branchId = context.read<BranchProvider>().currentBranchId;
-      await api.updateArea(area.id, {
-        'id':           area.id,
-        'name':         area.name,
-        'nameAr':       area.nameAr,
-        'deliveryFee':  area.deliveryFee,
-        'isActive':     !area.isActive,
-      });
+      await api.updateArea(area.id, data);
       if (!mounted) return;
       await _loadAreas(branchId);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text('خطأ: $e'),
-              backgroundColor: AppTheme.errorColor),
-        );
+      Log.e('Areas', 'AreasScreen: toggleActive server call failed ($e) — saving locally');
+      try {
+        final rid = await LocalDatabase.resolveRestaurantId() ?? '';
+        await OfflineDatabaseService.upsertArea({'id': area.id, ...data}, rid);
+        if (!mounted) return;
+        await _loadAreasFromLocalCache();
+      } catch (e2) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+                content: Text('خطأ: $e2'),
+                backgroundColor: AppTheme.errorColor),
+          );
+        }
       }
     }
   }
@@ -390,9 +445,12 @@ class _AreasScreenState extends State<AreasScreen> {
                   'estimatedTime': area?.estimatedTime ?? 30,
                   'isActive':      area?.isActive ?? true,
                 };
+                // Capture context-derived objects up front so they aren't
+                // read across an await gap.
+                final api = context.read<RestaurantApiService>();
+                final branchProvider = context.read<BranchProvider>();
+                final messenger = ScaffoldMessenger.of(context);
                 try {
-                  final api = context.read<RestaurantApiService>();
-                  final branchProvider = context.read<BranchProvider>();
                   if (area != null) {
                     await api.updateArea(area.id, data);
                   } else {
@@ -402,10 +460,26 @@ class _AreasScreenState extends State<AreasScreen> {
                   await _loadAreas(branchProvider.currentBranchId);
                   if (ctx.mounted) Navigator.pop(ctx);
                 } catch (e) {
-                  if (ctx.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text('خطأ: $e'),
-                        backgroundColor: AppTheme.errorColor));
+                  // Server unreachable — save locally so the admin isn't
+                  // blocked; it'll sync up next time the server is back.
+                  Log.e('Areas', 'AreasScreen: save server call failed ($e) — saving locally');
+                  try {
+                    final rid = await LocalDatabase.resolveRestaurantId() ?? '';
+                    final id = area?.id ?? 'local-${DateTime.now().microsecondsSinceEpoch}';
+                    await OfflineDatabaseService.upsertArea({'id': id, ...data}, rid);
+                    if (!mounted) return;
+                    await _loadAreasFromLocalCache();
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (mounted) {
+                      messenger.showSnackBar(const SnackBar(
+                          content: Text('تم الحفظ محلياً — سيتم المزامنة مع الخادم عند توفر الاتصال')));
+                    }
+                  } catch (e2) {
+                    if (ctx.mounted) {
+                      messenger.showSnackBar(SnackBar(
+                          content: Text('خطأ: $e2'),
+                          backgroundColor: AppTheme.errorColor));
+                    }
                   }
                 }
               },
@@ -443,10 +517,19 @@ class _AreasScreenState extends State<AreasScreen> {
       if (!mounted) return;
       await _loadAreas(branchProvider.currentBranchId);
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشل حذف المنطقة: $e'), backgroundColor: AppTheme.errorColor),
-        );
+      Log.e('Areas', 'AreasScreen: delete server call failed ($e) — deleting locally only');
+      try {
+        // Soft-delete locally (not hardDeleteArea) so the row still exists
+        // to sync/resolve against once the server is reachable again.
+        await OfflineDatabaseService.deleteArea(areaId);
+        if (!mounted) return;
+        await _loadAreasFromLocalCache();
+      } catch (e2) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('فشل حذف المنطقة: $e2'), backgroundColor: AppTheme.errorColor),
+          );
+        }
       }
     }
   }

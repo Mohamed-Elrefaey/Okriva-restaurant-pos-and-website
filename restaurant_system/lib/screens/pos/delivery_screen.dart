@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:restaurant_system/services/local_auth_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class DeliveryScreen extends StatefulWidget {
   const DeliveryScreen({super.key});
@@ -81,7 +82,7 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
-      debugPrint('DeliveryScreen load error: $e');
+      Log.e('Delivery', 'DeliveryScreen load error: $e');
     }
   }
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../utils/log.dart';
 
 class WebOrderItem {
   final String productId;
@@ -237,7 +238,9 @@ class WebOrder {
               .map((i) => WebOrderItem.fromJson(i as Map<String, dynamic>))
               .toList();
         }
-      } catch (_) {}
+      } catch (e) {
+        Log.w('WebOrderModel', '_extractCustomerPhone failed', e);
+      }
     }
     return WebOrder(
       id: json['id'] ?? '',

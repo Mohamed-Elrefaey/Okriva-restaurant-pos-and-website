@@ -1,4 +1,5 @@
 import 'package:excel/excel.dart' hide Border;
+import 'package:quickserve_shared/utils/log.dart';
 
 /// Shared utilities for Excel import across all admin screens.
 ///
@@ -50,7 +51,9 @@ double? excelCellDouble(List<Data?> row, int? colIdx) {
   try {
     if (v is DoubleCellValue) return v.value;
     if (v is IntCellValue)    return v.value.toDouble();
-  } catch (_) {}
+  } catch (e) {
+    Log.w('ExcelImportHelper', 'excelCellStr failed', e);
+  }
   return double.tryParse(_safeText(cell).trim());
 }
 
@@ -69,7 +72,9 @@ bool? excelCellBool(List<Data?> row, int? colIdx) {
   try {
     if (v is BoolCellValue) return v.value;
     if (v is IntCellValue)  return v.value == 1;
-  } catch (_) {}
+  } catch (e) {
+    Log.w('ExcelImportHelper', 'excelCellStr failed', e);
+  }
   final s = _safeText(cell).toLowerCase().trim();
   if (s == 'true' || s == '1' || s == 'yes' || s == 'نعم') return true;
   if (s == 'false' || s == '0' || s == 'no'  || s == 'لا')  return false;
@@ -96,19 +101,25 @@ String _safeText(Data? cell) {
       try {
         final spanText = (v.value as dynamic).text;
         if (spanText is String && spanText.isNotEmpty) return spanText.trim();
-      } catch (_) {}
+      } catch (e) {
+        Log.w('ExcelImportHelper', '_safeText failed', e);
+      }
       // Second fallback: iterate children if TextSpan has them
       try {
         final children = (v.value as dynamic).children as List?;
         if (children != null) {
           final buf = StringBuffer();
           for (final child in children) {
-            try { buf.write((child as dynamic).text ?? ''); } catch (_) {}
+            try { buf.write((child as dynamic).text ?? ''); } catch (e) {
+      Log.w('ExcelImportHelper', '_safeText failed', e);
+    }
           }
           final s = buf.toString().trim();
           if (s.isNotEmpty) return s;
         }
-      } catch (_) {}
+      } catch (e) {
+        Log.w('ExcelImportHelper', '_safeText failed', e);
+      }
       // Last resort: CellValue.toString()
       return v.toString().trim();
     }

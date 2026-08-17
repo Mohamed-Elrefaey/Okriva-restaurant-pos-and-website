@@ -2,11 +2,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/log.dart';
 
 class SettingsProvider extends ChangeNotifier {
   double _taxPercentage = 0.0;
   String _currencySymbol = 'ج.م';
-  String _restaurantName = 'QuickServe';
+  String _restaurantName = 'RestoPOS';
   String? _logoUrl; // base64 data URI or external URL
   String? _nameAr;
   String? _nameEn;
@@ -28,7 +29,9 @@ class SettingsProvider extends ChangeNotifier {
     try {
       final decoded = jsonDecode(_phoneNumbers!);
       if (decoded is List) return decoded.cast<String>();
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Settings', 'block failed', e);
+    }
     return [];
   }
 
@@ -57,7 +60,7 @@ class SettingsProvider extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _taxPercentage = prefs.getDouble('tax_percentage') ?? 0.0;
     _currencySymbol = prefs.getString('currency_symbol') ?? 'ج.م';
-    _restaurantName = prefs.getString('restaurant_name') ?? 'QuickServe';
+    _restaurantName = prefs.getString('restaurant_name') ?? 'RestoPOS';
     _logoUrl = prefs.getString('logo_url');
     _nameAr = prefs.getString('restaurant_name_ar');
     _nameEn = prefs.getString('restaurant_name_en');

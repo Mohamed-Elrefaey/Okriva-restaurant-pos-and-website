@@ -322,13 +322,27 @@ router.post('/areas', async (req: Request, res) => {
   try {
     const branchId = await resolveBranchIdFromHeader(req);
     if (!branchId) return res.status(400).json({ error: 'No active branch' });
-    const { name, nameAr, deliveryFee } = req.body;
+    const { name, nameAr, deliveryFee, minOrder, estimatedTime, isActive } = req.body;
     if (!name) return res.status(400).json({ error: 'name is required' });
     // Upsert by (name, branchId) to prevent duplicates
     const area = await prisma.area.upsert({
       where: { name_branchId: { name, branchId } },
-      create: { name, nameAr: nameAr || name, deliveryFee: Number(deliveryFee ?? 0), branchId },
-      update: { nameAr: nameAr || name, deliveryFee: Number(deliveryFee ?? 0) },
+      create: {
+        name,
+        nameAr: nameAr || name,
+        deliveryFee: Number(deliveryFee ?? 0),
+        minOrder: Number(minOrder ?? 0),
+        estimatedTime: Number(estimatedTime ?? 30),
+        isActive: isActive ?? true,
+        branchId,
+      },
+      update: {
+        nameAr: nameAr || name,
+        deliveryFee: Number(deliveryFee ?? 0),
+        minOrder: Number(minOrder ?? 0),
+        estimatedTime: Number(estimatedTime ?? 30),
+        isActive: isActive ?? true,
+      },
     });
     return res.status(201).json(area);
   } catch (err: any) {
@@ -338,10 +352,17 @@ router.post('/areas', async (req: Request, res) => {
 
 router.put('/areas/:id', async (req: Request, res) => {
   try {
-    const { name, nameAr, deliveryFee } = req.body;
+    const { name, nameAr, deliveryFee, minOrder, estimatedTime, isActive } = req.body;
     const area = await prisma.area.update({
       where: { id: req.params.id },
-      data: { name, nameAr, deliveryFee: deliveryFee ? Number(deliveryFee) : undefined },
+      data: {
+        name: name ?? undefined,
+        nameAr: nameAr ?? undefined,
+        deliveryFee: deliveryFee !== undefined ? Number(deliveryFee) : undefined,
+        minOrder: minOrder !== undefined ? Number(minOrder) : undefined,
+        estimatedTime: estimatedTime !== undefined ? Number(estimatedTime) : undefined,
+        isActive: typeof isActive === 'boolean' ? isActive : undefined,
+      },
     });
     return res.json(area);
   } catch (err: any) {

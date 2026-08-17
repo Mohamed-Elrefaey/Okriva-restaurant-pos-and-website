@@ -3,6 +3,7 @@ import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:uuid/uuid.dart';
 
 import 'local_database.dart';
+import 'package:quickserve_shared/utils/log.dart';
 /// Single service for all local CRUD operations.
 ///
 /// All reads/writes go to the local SQLite database only.
@@ -39,7 +40,7 @@ class LocalDataService {
         : _uuid.v4();
     await OfflineDatabaseService.upsertCategory({...data, 'id': id}, key);
     _syncCatalog();
-    debugPrint('LocalDataService: saved category $id (key=$key)');
+    Log.d('LocalData', 'LocalDataService: saved category $id (key=$key)');
     return id;
   }
 
@@ -63,7 +64,7 @@ class LocalDataService {
         : _uuid.v4();
     await OfflineDatabaseService.upsertProduct({...data, 'id': id}, key);
     _syncCatalog();
-    debugPrint('LocalDataService: saved product $id (key=$key)');
+    Log.d('LocalData', 'LocalDataService: saved product $id (key=$key)');
     return id;
   }
 
@@ -84,7 +85,7 @@ class LocalDataService {
         : _uuid.v4();
     await OfflineDatabaseService.upsertGlobalExtra({...data, 'id': id}, rid);
     _syncCatalog();
-    debugPrint('LocalDataService: saved extra $id');
+    Log.d('LocalData', 'LocalDataService: saved extra $id');
     return id;
   }
 
@@ -115,7 +116,9 @@ class LocalDataService {
         final id = r['id'] as String?;
         if (id != null && id.isNotEmpty) ids.add(id);
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('LocalData', 'deleteExtra failed', e);
+    }
     // current_session.branch_id — set during login, always the server UUID
     try {
       final session = await db.query('current_session',
@@ -124,7 +127,9 @@ class LocalDataService {
         final id = session.first['branch_id'] as String?;
         if (id != null && id.isNotEmpty) ids.add(id);
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('LocalData', 'deleteExtra failed', e);
+    }
     // local_users.branch_id as additional fallback
     try {
       final users = await db.query('local_users',
@@ -133,7 +138,9 @@ class LocalDataService {
         final id = r['branch_id'] as String?;
         if (id != null && id.isNotEmpty) ids.add(id);
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('LocalData', 'deleteExtra failed', e);
+    }
     return ids;
   }
 
@@ -156,7 +163,7 @@ class LocalDataService {
         : _uuid.v4();
     await OfflineDatabaseService.upsertArea({...data, 'id': id}, rid);
     _syncCatalog();
-    debugPrint('LocalDataService: saved area $id');
+    Log.d('LocalData', 'LocalDataService: saved area $id');
     return id;
   }
 
@@ -199,7 +206,7 @@ class LocalDataService {
         ? data['id'] as String
         : _uuid.v4();
     await OfflineDatabaseService.saveCustomer({...data, 'id': id}, rid);
-    debugPrint('LocalDataService: saved customer $id');
+    Log.d('LocalData', 'LocalDataService: saved customer $id');
     return id;
   }
 
@@ -240,7 +247,7 @@ class LocalDataService {
 
     await OfflineDatabaseService.saveDriver({...data, 'id': id}, rid);
     _syncCatalog();
-    debugPrint('LocalDataService: saved driver $id (phone=$phone)');
+    Log.d('LocalData', 'LocalDataService: saved driver $id (phone=$phone)');
     return id;
   }
 
@@ -255,7 +262,9 @@ class LocalDataService {
           whereArgs: [restaurantId, phone],
           limit: 1);
       if (rows.isNotEmpty) return rows.first['id'] as String?;
-    } catch (_) {}
+    } catch (e) {
+      Log.w('LocalData', '_findDriverByPhone failed', e);
+    }
     return null;
   }
 
@@ -276,7 +285,7 @@ class LocalDataService {
         : _uuid.v4();
     await OfflineDatabaseService.upsertUser({...data, 'id': id}, rid);
     _syncCatalog();
-    debugPrint('LocalDataService: saved user $id');
+    Log.d('LocalData', 'LocalDataService: saved user $id');
     return id;
   }
 

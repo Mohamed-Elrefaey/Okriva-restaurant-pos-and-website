@@ -268,11 +268,13 @@ router.get('/areas/all', async (_req, res) => {
       include: { branch: { select: { id: true, name: true, nameAr: true, isActive: true, acceptingWebOrders: true } } },
       orderBy: { name: 'asc' },
     });
-    res.json(areas.filter((a) => a.branch.isActive).map((a) => ({
+    res.json(areas.filter((a) => a.branch.isActive && a.isActive).map((a) => ({
       id:           a.id,
       name:         a.name,
       nameAr:       a.nameAr,
       deliveryFee:  a.deliveryFee,
+      minOrder:     a.minOrder,
+      estimatedTime:a.estimatedTime,
       branchId:     a.branchId,
       branchName:   a.branch.nameAr || a.branch.name,
       isMainBranch: true,

@@ -1,17 +1,19 @@
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/print_service.dart';
+import 'package:restaurant_system/services/receipt_fonts.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class ReportReceiptBuilder {
   static pw.Font? _regular;
   static pw.Font? _bold;
 
   static Future<pw.ThemeData> _theme() async {
-    _regular ??= await PdfGoogleFonts.cairoRegular();
-    _bold    ??= await PdfGoogleFonts.cairoBold();
+    _regular ??= await ReceiptFonts.regular();
+    _bold    ??= await ReceiptFonts.bold();
     return pw.ThemeData.withFont(base: _regular!, bold: _bold!);
   }
 
@@ -80,25 +82,30 @@ class ReportReceiptBuilder {
     bool includeExpenses = true,
   }) async {
     final doc = pw.Document(theme: await _theme());
-    doc.addPage(pw.Page(
-      pageFormat: const PdfPageFormat(72.1 * PdfPageFormat.mm, double.infinity),
+    // MultiPage with a finite page height — a single double.infinity Page gets
+    // rasterised into one oversized bitmap that the Windows thermal driver
+    // clips to a single physical page, silently dropping everything below the
+    // fold (e.g. a long products-sold list). MultiPage paginates so nothing
+    // is lost.
+    doc.addPage(pw.MultiPage(
+      pageFormat: const PdfPageFormat(72.1 * PdfPageFormat.mm, 200 * PdfPageFormat.mm),
       margin: const pw.EdgeInsets.only(left: 2, right: 2, bottom: 6),
       textDirection: pw.TextDirection.rtl,
-      build: (_) => pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(startDate, endDate),
-          if (includeOrders)   _buildOrdersSummary(summary, ordersByType, ordersByStatus),
-          if (includeProducts) _buildProductsSold(products),
-          if (includeRevenue)  _buildRevenueSummary(summary),
-          if (includeExpenses) _buildExpensesSection(expenses, totalExpenses),
-          if (includeRevenue && includeExpenses)
-            _buildNetProfitSection(summary, totalExpenses, netProfit),
-          _buildFooter(),
-        ],
-      ),
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      build: (_) => [
+        _buildHeader(startDate, endDate),
+        if (includeOrders)   _buildOrdersSummary(summary, ordersByType, ordersByStatus),
+        if (includeProducts) _buildProductsSold(products),
+        if (includeRevenue)  _buildRevenueSummary(summary),
+        if (includeExpenses) _buildExpensesSection(expenses, totalExpenses),
+        if (includeRevenue && includeExpenses)
+          _buildNetProfitSection(summary, totalExpenses, netProfit),
+        _buildFooter(),
+      ],
     ));
-    return doc.save();
+    final bytes = await doc.save();
+    Log.d('ReportReceiptBuild', '🖨️ Sales report PDF: ${bytes.length} bytes (MultiPage, paginated)');
+    return bytes;
   }
 
   // ── Section: Header ──────────────────────────────────────────────

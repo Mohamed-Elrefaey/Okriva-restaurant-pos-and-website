@@ -12,6 +12,8 @@ class ProductSize {
   final double? cost;
   final int? prepTime;
   final bool isAvailable;
+  /// Visibility on the customer website, independent of [isAvailable].
+  final bool showOnWeb;
 
   ProductSize({
     required String id,
@@ -24,6 +26,7 @@ class ProductSize {
     double? cost,
     int? prepTime,
     bool isAvailable = true,
+    bool showOnWeb = true,
   })  : id = id,
         productId = productId,
         name = name,
@@ -33,7 +36,8 @@ class ProductSize {
         sku = sku,
         cost = cost,
         prepTime = prepTime,
-        isAvailable = isAvailable;
+        isAvailable = isAvailable,
+        showOnWeb = showOnWeb;
 
   bool get hasPriceRange => maxPrice > price;
 
@@ -53,6 +57,7 @@ class ProductSize {
         cost: json['cost'] != null ? (json['cost'] as num).toDouble() : null,
         prepTime: json['prepTime'] as int?,
         isAvailable: json['isAvailable'] ?? true,
+        showOnWeb: json['showOnWeb'] ?? json['show_on_web'] ?? true,
       );
 
   Map<String, dynamic> toJson() => {
@@ -66,6 +71,7 @@ class ProductSize {
         'cost': cost,
         'prepTime': prepTime,
         'isAvailable': isAvailable,
+        'showOnWeb': showOnWeb,
       };
 
   ProductSize copyWith({
@@ -79,6 +85,7 @@ class ProductSize {
     double? cost,
     int? prepTime,
     bool? isAvailable,
+    bool? showOnWeb,
   }) =>
       ProductSize(
         id: id ?? this.id,
@@ -91,5 +98,6 @@ class ProductSize {
         cost: cost ?? this.cost,
         prepTime: prepTime ?? this.prepTime,
         isAvailable: isAvailable ?? this.isAvailable,
+        showOnWeb: showOnWeb ?? this.showOnWeb,
       );
 }

@@ -128,6 +128,9 @@ model Area {
   nameAr      String
   branchId    String
   deliveryFee Float  @default(0)
+  minOrder    Float  @default(0)
+  estimatedTime Int  @default(30)
+  isActive    Boolean @default(true)
 
   branch    Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
   addresses CustomerAddress[]

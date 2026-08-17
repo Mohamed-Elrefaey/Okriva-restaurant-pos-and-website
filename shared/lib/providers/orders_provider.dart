@@ -3,6 +3,7 @@ import 'package:quickserve_shared/models/order_model.dart';
 import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
+import '../utils/log.dart';
 
 class OrdersProvider extends ChangeNotifier {
   final ApiService _apiService;
@@ -21,14 +22,16 @@ class OrdersProvider extends ChangeNotifier {
   int get webPendingCount => _webOrders.where((o) => o.status == 'NEW').length;
 
   List<Order> get todayOrders => _orders.where((o) {
-    // Use TimeHelper.now() so manual-mode / offset adjustments are respected.
-    final now = TimeHelper.now();
-    return o.createdAt.year == now.year &&
-        o.createdAt.month == now.month &&
-        o.createdAt.day == now.day;
-  }).toList();
+        // Use TimeHelper.now() so manual-mode / offset adjustments are respected.
+        final now = TimeHelper.now();
+        return o.createdAt.year == now.year &&
+            o.createdAt.month == now.month &&
+            o.createdAt.day == now.day;
+      }).toList();
 
-  double get todayRevenue => todayOrders.fold(0, (sum, o) => sum + o.total);
+  double get todayRevenue => todayOrders
+      .where((o) => o.contributesToRevenue)
+      .fold(0, (sum, o) => sum + o.total);
 
   Future<void> loadOrders({String? restaurantId, String? status}) async {
     _isLoading = true;
@@ -72,7 +75,8 @@ class OrdersProvider extends ChangeNotifier {
     // from the server's daily serial counter) are NOT collapsed together.
     // True duplicates of the same order always have the same creation date.
     final Map<String, Map<String, dynamic>> seen = {};
-    for (final row in ordersData) {
+    for (var rowIndex = 0; rowIndex < ordersData.length; rowIndex++) {
+      final row = ordersData[rowIndex];
       final num = (row['order_number'] as String?)?.trim() ?? '';
       if (num.isEmpty) {
         // No order number → always keep as individual row keyed by id.
@@ -82,20 +86,36 @@ class OrdersProvider extends ChangeNotifier {
       // Use the ISO date prefix (YYYY-MM-DD) so orders from different days
       // are never merged, even when they share the same order number.
       final createdAt = row['created_at'] as String? ?? '';
-      final datePart  = createdAt.length >= 10 ? createdAt.substring(0, 10) : createdAt;
+      final datePart =
+          createdAt.length >= 10 ? createdAt.substring(0, 10) : createdAt;
       final key = 'num_${num}_$datePart';
       if (!seen.containsKey(key)) {
         seen[key] = row;
       } else {
         final existingTs = seen[key]!['last_modified'] as int? ?? 0;
-        final newTs      = row['last_modified'] as int? ?? 0;
+        final newTs = row['last_modified'] as int? ?? 0;
         if (newTs > existingTs) seen[key] = row;
+      }
+      // Large local histories used to monopolize the UI isolate while the
+      // user was navigating between cashier/admin. Yield periodically so
+      // Windows can continue painting and receiving clicks.
+      if (rowIndex > 0 && rowIndex % 250 == 0) {
+        await Future<void>.delayed(Duration.zero);
       }
     }
 
     final parsed = <Order>[];
+    var parsedIndex = 0;
     for (final row in seen.values) {
-      try { parsed.add(Order.fromJson(row)); } catch (_) {}
+      try {
+        parsed.add(Order.fromJson(row));
+      } catch (e) {
+        Log.w('Orders', 'loadLocalOrders failed', e);
+      }
+      parsedIndex++;
+      if (parsedIndex % 250 == 0) {
+        await Future<void>.delayed(Duration.zero);
+      }
     }
     parsed.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     _orders = parsed;
@@ -120,10 +140,12 @@ class OrdersProvider extends ChangeNotifier {
     }
   }
 
-  Future<Order?> createOrder(Map<String, dynamic> data, {bool isOfflinePending = false}) async {
+  Future<Order?> createOrder(Map<String, dynamic> data,
+      {bool isOfflinePending = false}) async {
     try {
       // Save to local database first (always)
-      final localId = data['id'] ?? DateTime.now().millisecondsSinceEpoch.toString();
+      final localId =
+          data['id'] ?? DateTime.now().millisecondsSinceEpoch.toString();
       data['id'] = localId;
       data['isSynced'] = false;
       if (isOfflinePending) {
@@ -196,7 +218,9 @@ class OrdersProvider extends ChangeNotifier {
         if (webIndex != -1) _webOrders[webIndex] = updated;
         notifyListeners();
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Orders', 'updateOrderStatus failed', e);
+    }
     return true;
   }
 
@@ -211,7 +235,9 @@ class OrdersProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Orders', 'acceptOrder failed', e);
+    }
     return true;
   }
 
@@ -226,20 +252,22 @@ class OrdersProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Orders', 'rejectOrder failed', e);
+    }
     return true;
   }
 
   Future<Order?> updateOrder(String orderId, Map<String, dynamic> data) async {
     // Derive totals from items if provided
-    final items       = data['items'] as List?;
+    final items = data['items'] as List?;
     final deliveryFee = (data['deliveryFee'] as num?)?.toDouble() ?? 0;
-    final discount    = (data['discount']    as num?)?.toDouble() ?? 0;
-    final tax         = (data['tax']         as num?)?.toDouble() ?? 0;
-    double subtotal   = 0;
+    final discount = (data['discount'] as num?)?.toDouble() ?? 0;
+    final tax = (data['tax'] as num?)?.toDouble() ?? 0;
+    double subtotal = 0;
     if (items != null) {
-      subtotal = items.fold(0.0,
-          (s, e) => s + (e['unitPrice'] as num) * (e['quantity'] as int));
+      subtotal = items.fold(
+          0.0, (s, e) => s + (e['unitPrice'] as num) * (e['quantity'] as int));
     }
     final total = subtotal + deliveryFee + tax - discount;
 
@@ -251,39 +279,43 @@ class OrdersProvider extends ChangeNotifier {
         if (items != null) 'total': total,
       });
     } catch (e) {
-      debugPrint('⚠️ updateOrder local write: $e');
+      Log.w('Orders', '⚠️ updateOrder local write: $e');
     }
 
     // 2 — Build an updated Order from in-memory state + applied changes
-    final index    = _orders.indexWhere((o) => o.id == orderId);
+    final index = _orders.indexWhere((o) => o.id == orderId);
     final webIndex = _webOrders.indexWhere((o) => o.id == orderId);
     Order? localResult;
     if (index != -1) {
       try {
         final json = Map<String, dynamic>.from(_orders[index].toJson());
-        if (data.containsKey('type'))            json['type']            = data['type'];
-        if (data.containsKey('status'))          json['status']          = data['status'];
-        if (data.containsKey('isPaid'))          json['isPaid']          = data['isPaid'];
-        if (data.containsKey('paymentMethod'))   json['paymentMethod']   = data['paymentMethod'];
-        if (data.containsKey('customerName'))    json['customerName']    = data['customerName'];
-        if (data.containsKey('customerPhone'))   json['customerPhone']   = data['customerPhone'];
-        if (data.containsKey('deliveryAddress')) json['deliveryAddress'] = data['deliveryAddress'];
-        if (data.containsKey('areaId'))          json['areaId']          = data['areaId'];
+        if (data.containsKey('type')) json['type'] = data['type'];
+        if (data.containsKey('status')) json['status'] = data['status'];
+        if (data.containsKey('isPaid')) json['isPaid'] = data['isPaid'];
+        if (data.containsKey('paymentMethod'))
+          json['paymentMethod'] = data['paymentMethod'];
+        if (data.containsKey('customerName'))
+          json['customerName'] = data['customerName'];
+        if (data.containsKey('customerPhone'))
+          json['customerPhone'] = data['customerPhone'];
+        if (data.containsKey('deliveryAddress'))
+          json['deliveryAddress'] = data['deliveryAddress'];
+        if (data.containsKey('areaId')) json['areaId'] = data['areaId'];
         json['deliveryFee'] = deliveryFee;
-        json['discount']    = discount;
-        json['tax']         = tax;
-        if (data.containsKey('notes'))           json['notes']           = data['notes'];
+        json['discount'] = discount;
+        json['tax'] = tax;
+        if (data.containsKey('notes')) json['notes'] = data['notes'];
         if (items != null) {
-          json['items']    = items;
+          json['items'] = items;
           json['subtotal'] = subtotal;
-          json['total']    = total;
+          json['total'] = total;
         }
         localResult = Order.fromJson(json);
         _orders[index] = localResult;
         if (webIndex != -1) _webOrders[webIndex] = localResult;
         notifyListeners();
       } catch (e) {
-        debugPrint('⚠️ updateOrder reconstruct: $e');
+        Log.w('Orders', '⚠️ updateOrder reconstruct: $e');
       }
     }
 
@@ -291,12 +323,14 @@ class OrdersProvider extends ChangeNotifier {
     try {
       final apiResult = await _apiService.updateOrder(orderId, data);
       if (apiResult != null) {
-        if (index    != -1) _orders[index]       = apiResult;
+        if (index != -1) _orders[index] = apiResult;
         if (webIndex != -1) _webOrders[webIndex] = apiResult;
         notifyListeners();
         return apiResult;
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Orders', 'updateOrder failed', e);
+    }
 
     return localResult;
   }
@@ -306,7 +340,9 @@ class OrdersProvider extends ChangeNotifier {
     // the server (local UUID won't exist on server until synced).
     try {
       await OfflineDatabaseService.deleteOrder(orderId);
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Orders', 'deleteOrder failed', e);
+    }
     _orders.removeWhere((o) => o.id == orderId);
     _webOrders.removeWhere((o) => o.id == orderId);
     notifyListeners();
@@ -315,7 +351,9 @@ class OrdersProvider extends ChangeNotifier {
     // POS-created orders are found even when Flutter holds the local UUID.
     try {
       await _apiService.deleteOrder(orderId);
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Orders', 'deleteOrder failed', e);
+    }
 
     return true;
   }
@@ -332,7 +370,9 @@ class OrdersProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Orders', 'payWebOrder failed', e);
+    }
     return true;
   }
 

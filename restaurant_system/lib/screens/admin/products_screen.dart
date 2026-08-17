@@ -6,11 +6,12 @@ import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
-import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
+import 'package:quickserve_shared/widgets/branch_aware_state.dart';
 import '../../services/restaurant_api_service.dart';
 import 'product_form_screen.dart';
 import 'widgets/category_products_section.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -18,50 +19,23 @@ class ProductsScreen extends StatefulWidget {
   State<ProductsScreen> createState() => _ProductsScreenState();
 }
 
-class _ProductsScreenState extends State<ProductsScreen> {
+class _ProductsScreenState extends State<ProductsScreen>
+    with BranchAwareState<ProductsScreen> {
   final _searchController = TextEditingController();
   String _searchFilter = '';
   String? _categoryFilter;
   bool _showInactive = false;
   final Map<String, bool> _expandedCategories = {};
-  BranchProvider? _branchProvider;
-  String? _lastBranchId;
 
   @override
-  void initState() {
-    super.initState();
-  }
+  bool get reloadOnFirstAttach => true;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final bp = Provider.of<BranchProvider>(context, listen: false);
-    if (_branchProvider != bp) {
-      _branchProvider?.removeListener(_onBranchChanged);
-      _branchProvider = bp;
-      _branchProvider!.addListener(_onBranchChanged);
-      final initialBranchId = bp.currentBranchId;
-      _lastBranchId = initialBranchId;
-      if (initialBranchId != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            context.read<ProductsProvider>().loadData();
-          }
-        });
-      }
-    }
-  }
-
-  void _onBranchChanged() {
-    final id = _branchProvider?.currentBranchId;
-    if (id == null || id == _lastBranchId) return;
-    _lastBranchId = id;
-    if (mounted) context.read<ProductsProvider>().loadData();
-  }
+  void onBranchChanged(String branchId) =>
+      context.read<ProductsProvider>().loadData();
 
   @override
   void dispose() {
-    _branchProvider?.removeListener(_onBranchChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -230,7 +204,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     IconButton(
                       icon: const Icon(Icons.download, size: 20),
                       onPressed: _downloadTemplate,
-                      tooltip: 'تحميل قالب Excel',
+                      tooltip: 'تصدير المنتجات (Excel)',
                     ),
                     IconButton(
                       icon: const Icon(Icons.upload_file, size: 20),
@@ -293,7 +267,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
               IconButton(
                 icon: const Icon(Icons.download),
                 onPressed: _downloadTemplate,
-                tooltip: 'تحميل قالب Excel',
+                tooltip: 'تصدير المنتجات (Excel)',
               ),
               IconButton(
                 icon: const Icon(Icons.upload_file),
@@ -565,7 +539,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
             final v = hrow[i]?.value; if (v == null) continue;
             String k; try { k = ((v as dynamic).text as String? ?? '').trim(); } catch (_) { k = v.toString().trim(); }
             if (k.isNotEmpty) headers[k.toLowerCase()] = i;
-          } catch (_) {}
+          } catch (e) {
+            Log.w('Products', '_uploadExcelFile failed', e);
+          }
         }
 
         final nameArCol   = headers['namear'];
@@ -591,7 +567,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
           try {
             if (v is DoubleCellValue) return v.value;
             if (v is IntCellValue)    return v.value.toDouble();
-          } catch (_) {}
+          } catch (e) {
+            Log.w('Products', 'rd failed', e);
+          }
           return double.tryParse(v.toString()) ?? 0.0;
         }
 
@@ -641,7 +619,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
               final av = row.length > activeCol ? row[activeCol]?.value : null;
               if (av != null) {
                 try { if (av is BoolCellValue) isActive = av.value; }
-                catch (_) {}
+                catch (e) {
+      Log.w('Products', 'rd failed', e);
+    }
                 final as_ = av.toString().toLowerCase().trim();
                 if (as_ == 'false' || as_ == '0' || as_ == 'no' || as_ == 'لا') isActive = false;
               }
@@ -697,8 +677,19 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
   }
 
+  /// Exports the actual products currently loaded (not a fixed sample) into
+  /// the same importable Excel layout, so the file can be edited and
+  /// re-uploaded. Falls back to a sample template only when there are no
+  /// products yet.
   Future<void> _downloadTemplate() async {
     try {
+      final provider = context.read<ProductsProvider>();
+      final products = provider.products;
+      // category id → Arabic name, so the export shows readable names.
+      final catNameById = {
+        for (final c in provider.categories) c.id: c.nameAr,
+      };
+
       final wb = Excel.createExcel();
       final sheet = wb['Sheet1'];
       // Fixed column names — import reads these exact headers (case-insensitive)
@@ -716,31 +707,53 @@ class _ProductsScreenState extends State<ProductsScreen> {
         TextCellValue('isActive'),
         TextCellValue('description'),
       ]);
-      // Example: product with single price (no sizes)
-      sheet.appendRow([
-        TextCellValue('برجر كلاسيك'), TextCellValue('Classic Burger'),
-        TextCellValue('برجر'), DoubleCellValue(75.0),
-        TextCellValue(''), DoubleCellValue(0), TextCellValue(''), DoubleCellValue(0),
-        TextCellValue(''), DoubleCellValue(0),
-        TextCellValue('true'), TextCellValue(''),
-      ]);
-      // Example: product with 3 sizes
-      sheet.appendRow([
-        TextCellValue('بيتزا مرغريتا'), TextCellValue('Margherita Pizza'),
-        TextCellValue('بيتزا'), DoubleCellValue(0),
-        TextCellValue('صغير'), DoubleCellValue(65.0),
-        TextCellValue('وسط'),  DoubleCellValue(85.0),
-        TextCellValue('كبير'), DoubleCellValue(100.0),
-        TextCellValue('true'), TextCellValue('بيتزا بالجبنة الطازجة'),
-      ]);
+
+      if (products.isEmpty) {
+        // No real data yet — write sample rows as a starting template.
+        sheet.appendRow([
+          TextCellValue('برجر كلاسيك'), TextCellValue('Classic Burger'),
+          TextCellValue('برجر'), DoubleCellValue(75.0),
+          TextCellValue(''), DoubleCellValue(0), TextCellValue(''), DoubleCellValue(0),
+          TextCellValue(''), DoubleCellValue(0),
+          TextCellValue('true'), TextCellValue(''),
+        ]);
+        sheet.appendRow([
+          TextCellValue('بيتزا مرغريتا'), TextCellValue('Margherita Pizza'),
+          TextCellValue('بيتزا'), DoubleCellValue(0),
+          TextCellValue('صغير'), DoubleCellValue(65.0),
+          TextCellValue('وسط'),  DoubleCellValue(85.0),
+          TextCellValue('كبير'), DoubleCellValue(100.0),
+          TextCellValue('true'), TextCellValue('بيتزا بالجبنة الطازجة'),
+        ]);
+      } else {
+        for (final p in products) {
+          final sizes = p.sizes;
+          // Only products without sizes carry a single base price.
+          final basePrice = sizes.isEmpty ? p.price : 0.0;
+          String sName(int i) => i < sizes.length ? sizes[i].nameAr : '';
+          double sPrice(int i) => i < sizes.length ? sizes[i].price : 0.0;
+          sheet.appendRow([
+            TextCellValue(p.nameAr),
+            TextCellValue(p.name),
+            TextCellValue(catNameById[p.categoryId] ?? ''),
+            DoubleCellValue(basePrice),
+            TextCellValue(sName(0)), DoubleCellValue(sPrice(0)),
+            TextCellValue(sName(1)), DoubleCellValue(sPrice(1)),
+            TextCellValue(sName(2)), DoubleCellValue(sPrice(2)),
+            TextCellValue(p.isActive ? 'true' : 'false'),
+            TextCellValue(p.description ?? ''),
+          ]);
+        }
+      }
+
       final encoded = wb.encode();
       if (encoded == null) throw Exception('فشل إنشاء الملف');
       final dir = _getDownloadsDir();
-      final file = File('${dir.path}/products_template.xlsx');
+      final file = File('${dir.path}/products_export.xlsx');
       await file.writeAsBytes(encoded);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم حفظ القالب: ${file.path}')),
+          SnackBar(content: Text('تم تصدير ${products.length} منتج: ${file.path}')),
         );
       }
     } catch (e) {

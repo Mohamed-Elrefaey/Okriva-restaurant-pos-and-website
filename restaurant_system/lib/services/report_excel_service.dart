@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'package:path_provider/path_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'local_database.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class ReportExcelService {
   static final _dateFmt = DateFormat('dd/MM/yyyy');
@@ -93,6 +94,7 @@ class ReportExcelService {
       INNER JOIN "order" o ON oi.order_id = o.id
       WHERE o.restaurant_id = ?
         AND (o.deleted IS NULL OR o.deleted = 0)
+        AND UPPER(COALESCE(o.status, '')) NOT IN ('CANCELLED', 'REJECTED')
         AND o.created_at >= ?
         AND o.created_at < ?
       GROUP BY oi.product_name, oi.size_name
@@ -112,13 +114,18 @@ class ReportExcelService {
   ) {
     final sheet = excel['ملخص'];
 
+    final revenueOrders = orders.where((o) {
+      final status = (o['status'] as String? ?? '').trim().toUpperCase();
+      return status != 'CANCELLED' && status != 'REJECTED';
+    }).toList();
     final totalOrders = orders.length;
-    final totalRevenue = orders.fold<double>(
+    final totalRevenue = revenueOrders.fold<double>(
         0, (s, o) => s + ((o['total'] as num?) ?? 0).toDouble());
-    final totalDelivery = orders.fold<double>(
+    final totalDelivery = revenueOrders.fold<double>(
         0, (s, o) => s + ((o['delivery_fee'] as num?) ?? 0).toDouble());
-    final avgOrder = totalOrders > 0 ? totalRevenue / totalOrders : 0.0;
-    final paidCount = orders.where((o) => o['is_paid'] == 1).length;
+    final avgOrder =
+        revenueOrders.isNotEmpty ? totalRevenue / revenueOrders.length : 0.0;
+    final paidCount = revenueOrders.where((o) => o['is_paid'] == 1).length;
     final deliveryCount = orders.where((o) => o['type'] == 'DELIVERY').length;
     final dineInCount = orders.where((o) => o['type'] == 'DINE_IN').length;
     final pickupCount = orders.where((o) =>
@@ -341,7 +348,9 @@ class ReportExcelService {
         );
 
         DateTime? dt;
-        try { dt = DateTime.parse(o['created_at'] as String? ?? '').toLocal(); } catch (_) {}
+        try { dt = DateTime.parse(o['created_at'] as String? ?? '').toLocal(); } catch (e) {
+      Log.w('ReportExcel', '_buildRevenueDetailSheet failed', e);
+    }
 
         _cell(sheet, i + 1, 0, o['order_number']?.toString() ?? '', cs);
         _cell(sheet, i + 1, 1, _typeLabel(o['type'] as String? ?? ''), cs);
@@ -595,7 +604,9 @@ class ReportExcelService {
 
   static Future<String> _saveFile(List<int> bytes, String filename) async {
     Directory? dir;
-    try { dir = await getDownloadsDirectory(); } catch (_) {}
+    try { dir = await getDownloadsDirectory(); } catch (e) {
+      Log.w('ReportExcel', '_saveFile failed', e);
+    }
     dir ??= await getApplicationDocumentsDirectory();
     final file = File('${dir.path}\\$filename');
     await file.writeAsBytes(bytes);

@@ -52,6 +52,7 @@ class OrderItem {
   final double unitPrice;
   final double totalPrice;
   final String? notes;
+  final double? weightGrams;
   final List<OrderItemExtra> extras;
 
   OrderItem({
@@ -66,6 +67,7 @@ class OrderItem {
     required this.unitPrice,
     required this.totalPrice,
     this.notes,
+    this.weightGrams,
     this.extras = const [],
   });
 
@@ -82,6 +84,8 @@ class OrderItem {
       unitPrice: (json['unitPrice'] ?? json['unit_price'] ?? 0).toDouble(),
       totalPrice: (json['totalPrice'] ?? json['total_price'] ?? 0).toDouble(),
       notes: json['notes'],
+      weightGrams:
+          ((json['weightGrams'] ?? json['weight_grams']) as num?)?.toDouble(),
       extras: (json['extras'] as List?)
               ?.map((e) => OrderItemExtra.fromJson(e as Map<String, dynamic>))
               .toList() ??
@@ -101,6 +105,7 @@ class OrderItem {
         'unitPrice': unitPrice,
         'totalPrice': totalPrice,
         'notes': notes,
+        if (weightGrams != null) 'weightGrams': weightGrams,
         'extras': extras.map((e) => e.toJson()).toList(),
       };
 }
@@ -152,6 +157,20 @@ class Order {
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? completedAt;
+
+  /// The canonical number shown across screens, search and receipts.
+  String get displayOrderNumber {
+    final localNumber = simpleOrderNumber.trim();
+    if (localNumber.isNotEmpty) return localNumber;
+    return orderNumber.trim();
+  }
+
+  bool get isCancelledOrRejected {
+    final normalizedStatus = status.trim().toUpperCase();
+    return normalizedStatus == 'CANCELLED' || normalizedStatus == 'REJECTED';
+  }
+
+  bool get contributesToRevenue => !isCancelledOrRejected;
 
   Order({
     required this.id,

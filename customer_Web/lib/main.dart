@@ -55,7 +55,7 @@ class QuickServeApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'QuickServe',
+      title: 'RestoPOS',
       debugShowCheckedModeBanner: false,
       theme: CustomerTheme.getDarkTheme(),
       darkTheme: CustomerTheme.getDarkTheme(),

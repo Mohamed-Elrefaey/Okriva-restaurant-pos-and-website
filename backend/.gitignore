@@ -7,3 +7,11 @@ prisma/data/dev.db
 prisma/data/dev.db.bak
 uploads/*
 !uploads/products/.gitkeep
+
+# Scratch test fixtures — never commit (they can seed admin users)
+_s1_*.js
+_s1_*.log
+_authtest_*
+_wvtest_*
+temp.txt
+prisma/*.db-journal

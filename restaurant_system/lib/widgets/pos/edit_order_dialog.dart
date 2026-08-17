@@ -189,7 +189,7 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
               children: [
                 Expanded(
                   child: Text(
-                    'تعديل الطلب #${widget.order.orderNumber}',
+                    'تعديل الطلب ${widget.order.displayOrderNumber}',
                     style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                 ),

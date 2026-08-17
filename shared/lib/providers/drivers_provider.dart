@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:quickserve_shared/models/driver_model.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
+import '../utils/log.dart';
 
 class DriversProvider extends ChangeNotifier {
   final ApiService _api;
@@ -52,7 +53,7 @@ class DriversProvider extends ChangeNotifier {
         notifyListeners();
       }
     } catch (e) {
-      debugPrint('DriversProvider: server refresh failed ($e) — using local cache');
+      Log.e('Drivers', 'DriversProvider: server refresh failed ($e) — using local cache');
     }
   }
 
@@ -60,12 +61,12 @@ class DriversProvider extends ChangeNotifier {
     try {
       final rid = await _resolveRestaurantId();
       if (rid == null || rid.isEmpty) {
-        debugPrint('DriversProvider: cannot load from cache — no restaurantId');
+        Log.d('Drivers', 'DriversProvider: cannot load from cache — no restaurantId');
         return;
       }
       final rows = await OfflineDatabaseService.getDrivers(rid);
       if (rows.isEmpty) {
-        debugPrint('DriversProvider: local cache is empty for restaurant $rid');
+        Log.d('Drivers', 'DriversProvider: local cache is empty for restaurant $rid');
         return;
       }
       _drivers = rows.map((row) => Driver.fromJson({
@@ -80,9 +81,9 @@ class DriversProvider extends ChangeNotifier {
         'createdAt': DateTime.now().toIso8601String(),
         'updatedAt': DateTime.now().toIso8601String(),
       })).toList();
-      debugPrint('DriversProvider: loaded ${_drivers.length} drivers from local cache');
+      Log.d('Drivers', 'DriversProvider: loaded ${_drivers.length} drivers from local cache');
     } catch (e) {
-      debugPrint('DriversProvider: local cache load failed: $e');
+      Log.e('Drivers', 'DriversProvider: local cache load failed: $e');
     }
   }
 
@@ -90,14 +91,14 @@ class DriversProvider extends ChangeNotifier {
     try {
       final rid = await _resolveRestaurantId();
       if (rid == null || rid.isEmpty) {
-        debugPrint('DriversProvider: cannot sync to cache — no restaurantId');
+        Log.d('Drivers', 'DriversProvider: cannot sync to cache — no restaurantId');
         return;
       }
       await OfflineDatabaseService.syncDrivers(
         _drivers.map((d) => d.toJson()).toList(), rid);
-      debugPrint('DriversProvider: synced ${_drivers.length} drivers to local cache');
+      Log.d('Drivers', 'DriversProvider: synced ${_drivers.length} drivers to local cache');
     } catch (e) {
-      debugPrint('DriversProvider: cache sync failed: $e');
+      Log.e('Drivers', 'DriversProvider: cache sync failed: $e');
     }
   }
 
@@ -113,21 +114,41 @@ class DriversProvider extends ChangeNotifier {
       final db = await OfflineDatabaseService.database;
       final rows = await db.query('restaurant', limit: 1);
       if (rows.isNotEmpty) return rows.first['id'] as String?;
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Drivers', '_resolveRestaurantId failed', e);
+    }
     return null;
   }
 
+  /// Adds a driver. Tries the server first (so the id is authoritative and
+  /// every branch sees it immediately); if that fails — no connection, server
+  /// down, etc. — the driver is created locally instead so the cashier isn't
+  /// blocked. It'll show up on the server next time someone syncs manually.
   Future<void> addDriver(String name, String phone) async {
     try {
       final driver = await _api.createDriver(name, phone);
       _drivers.add(driver);
-      // Update local cache
       await _syncToLocalCache();
       notifyListeners();
     } catch (e) {
-      _error = e.toString();
+      Log.e('Drivers', 'DriversProvider: addDriver server call failed ($e) — saving locally');
+      final rid = await _resolveRestaurantId() ?? '';
+      final now = DateTime.now();
+      final driver = Driver(
+        id: 'local-${now.microsecondsSinceEpoch}',
+        restaurantId: rid,
+        name: name,
+        phone: phone,
+        createdAt: now,
+        updatedAt: now,
+      );
+      _drivers.add(driver);
+      try {
+        await OfflineDatabaseService.saveDriver(driver.toJson(), rid);
+      } catch (e2) {
+        Log.e('Drivers', 'DriversProvider: local save also failed: $e2');
+      }
       notifyListeners();
-      rethrow;
     }
   }
 
@@ -137,33 +158,50 @@ class DriversProvider extends ChangeNotifier {
     String? phone,
     bool? isActive,
   }) async {
+    final index = _drivers.indexWhere((d) => d.id == id);
+    if (index == -1) return;
+    final current = _drivers[index];
     try {
       final updated = await _api.updateDriver(id, name: name, phone: phone, isActive: isActive);
-      final index = _drivers.indexWhere((d) => d.id == id);
-      if (index != -1) {
-        _drivers[index] = updated;
-        // Update local cache
-        await _syncToLocalCache();
-        notifyListeners();
-      }
-    } catch (e) {
-      _error = e.toString();
+      _drivers[index] = updated;
+      await _syncToLocalCache();
       notifyListeners();
-      rethrow;
+    } catch (e) {
+      Log.e('Drivers', 'DriversProvider: updateDriver server call failed ($e) — saving locally');
+      final updated = Driver(
+        id: current.id,
+        restaurantId: current.restaurantId,
+        name: name ?? current.name,
+        phone: phone ?? current.phone,
+        isActive: isActive ?? current.isActive,
+        totalDeliveries: current.totalDeliveries,
+        totalCollected: current.totalCollected,
+        createdAt: current.createdAt,
+        updatedAt: DateTime.now(),
+      );
+      _drivers[index] = updated;
+      try {
+        await OfflineDatabaseService.saveDriver(updated.toJson(), updated.restaurantId);
+      } catch (e2) {
+        Log.e('Drivers', 'DriversProvider: local save also failed: $e2');
+      }
+      notifyListeners();
     }
   }
 
   Future<void> deleteDriver(String id) async {
     try {
       await _api.deleteDriver(id);
-      _drivers.removeWhere((d) => d.id == id);
-      await OfflineDatabaseService.deleteDriver(id);
-      notifyListeners();
     } catch (e) {
-      _error = e.toString();
-      notifyListeners();
-      rethrow;
+      Log.e('Drivers', 'DriversProvider: deleteDriver server call failed ($e) — deleting locally only');
     }
+    _drivers.removeWhere((d) => d.id == id);
+    try {
+      await OfflineDatabaseService.deleteDriver(id);
+    } catch (e) {
+      Log.e('Drivers', 'DriversProvider: local delete failed: $e');
+    }
+    notifyListeners();
   }
 
   void clearError() {

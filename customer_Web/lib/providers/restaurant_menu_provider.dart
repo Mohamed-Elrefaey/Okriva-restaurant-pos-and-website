@@ -28,6 +28,7 @@ class RestaurantMenuProvider extends ChangeNotifier {
   int _liveStatusRetries = 0;
   static const int _maxRetries = 3;
   Timer? _periodicRefreshTimer;
+  Timer? _menuRefreshDebounce;
 
   RestaurantMenuProvider(this._api);
 
@@ -44,7 +45,11 @@ class RestaurantMenuProvider extends ChangeNotifier {
   List<DisplayProduct> get products => _menu?.products ?? [];
   List<Map<String, dynamic>> get categories => _menu?.categories ?? [];
   bool get isMultiBranchMode => (_restaurant?.branches.length ?? 0) > 1;
-  bool get canOrder => _acceptingWebOrders && _isPosConnected && _hasActiveCashier && _hasActiveShift;
+  bool get canOrder =>
+      _acceptingWebOrders &&
+      _isPosConnected &&
+      _hasActiveCashier &&
+      _hasActiveShift;
 
   Future<void> loadRestaurantMenu() async {
     if (_restaurant != null && !_isLoading) return;
@@ -55,7 +60,8 @@ class RestaurantMenuProvider extends ChangeNotifier {
     // Start socket in background immediately — never waits for HTTP.
     _connectSocket();
 
-    dev.log('🍔 loadRestaurantMenu: fetching /customer/restaurant + /customer/unified-menu',
+    dev.log(
+        '🍔 loadRestaurantMenu: fetching /customer/restaurant + /customer/unified-menu',
         name: 'RestaurantMenu');
     try {
       final results = await Future.wait([
@@ -63,7 +69,8 @@ class RestaurantMenuProvider extends ChangeNotifier {
         _api.getUnifiedMenu(),
       ]).timeout(
         const Duration(seconds: 12),
-        onTimeout: () => throw Exception('تعذّر الاتصال بالسيرفر — تحقق من الشبكة'),
+        onTimeout: () =>
+            throw Exception('تعذّر الاتصال بالسيرفر — تحقق من الشبكة'),
       );
       _restaurant = results[0] as RestaurantDetail;
       _menu = results[1] as MenuData;
@@ -91,7 +98,8 @@ class RestaurantMenuProvider extends ChangeNotifier {
       _startPeriodicRefresh();
     } catch (e, st) {
       _error = e.toString();
-      dev.log('❌ load failed: $e', name: 'RestaurantMenu', error: e, stackTrace: st);
+      dev.log('❌ load failed: $e',
+          name: 'RestaurantMenu', error: e, stackTrace: st);
     }
     _isLoading = false;
     notifyListeners();
@@ -119,14 +127,10 @@ class RestaurantMenuProvider extends ChangeNotifier {
       for (int i = 0; i < (_restaurant?.branches.length ?? 0); i++) {
         final branch = _restaurant!.branches[i];
         final r = results[i];
-        _branchAccepting[branch.id] =
-            r['acceptingWebOrders'] as bool? ?? false;
-        _branchPosConnected[branch.id] =
-            r['isPosConnected'] as bool? ?? false;
-        _branchHasCashier[branch.id] =
-            r['hasActiveCashier'] as bool? ?? false;
-        _branchHasShift[branch.id] =
-            r['hasActiveShift'] as bool? ?? false;
+        _branchAccepting[branch.id] = r['acceptingWebOrders'] as bool? ?? false;
+        _branchPosConnected[branch.id] = r['isPosConnected'] as bool? ?? false;
+        _branchHasCashier[branch.id] = r['hasActiveCashier'] as bool? ?? false;
+        _branchHasShift[branch.id] = r['hasActiveShift'] as bool? ?? false;
       }
       _acceptingWebOrders = _branchAccepting.values.any((v) => v);
       _isPosConnected = _branchPosConnected.values.any((v) => v);
@@ -156,6 +160,7 @@ class RestaurantMenuProvider extends ChangeNotifier {
     _socket = null;
     _statusFallbackTimer?.cancel();
     _periodicRefreshTimer?.cancel();
+    _menuRefreshDebounce?.cancel();
     _restaurant = null;
     _menu = null;
     _error = null;
@@ -179,8 +184,7 @@ class RestaurantMenuProvider extends ChangeNotifier {
   void _startPeriodicRefresh() {
     _periodicRefreshTimer?.cancel();
     _periodicRefreshTimer = Timer.periodic(const Duration(seconds: 120), (_) {
-      dev.log('⏰ Periodic status refresh',
-          name: 'RestaurantMenu');
+      dev.log('⏰ Periodic status refresh', name: 'RestaurantMenu');
       _fetchLiveStatus();
     });
   }
@@ -215,11 +219,13 @@ class RestaurantMenuProvider extends ChangeNotifier {
     });
 
     _socket!.onConnectError((_) {
-      dev.log('Socket connect error, scheduling HTTP fallback', name: 'RestaurantMenu');
+      dev.log('Socket connect error, scheduling HTTP fallback',
+          name: 'RestaurantMenu');
       _statusFallbackTimer?.cancel();
       _statusFallbackTimer = Timer(const Duration(seconds: 10), () {
         if (_branchId != null) {
-          dev.log('HTTP fallback: fetching live status', name: 'RestaurantMenu');
+          dev.log('HTTP fallback: fetching live status',
+              name: 'RestaurantMenu');
           _fetchLiveStatus();
         }
       });
@@ -231,8 +237,10 @@ class RestaurantMenuProvider extends ChangeNotifier {
         final payload = Map<String, dynamic>.from(data);
         final bid = payload['branchId'] as String?;
         if (bid != null) {
-          _branchPosConnected[bid] = payload['isPosConnected'] as bool? ?? false;
-          _branchHasCashier[bid] = payload['hasActiveCashier'] as bool? ?? false;
+          _branchPosConnected[bid] =
+              payload['isPosConnected'] as bool? ?? false;
+          _branchHasCashier[bid] =
+              payload['hasActiveCashier'] as bool? ?? false;
           _branchHasShift[bid] = payload['hasActiveShift'] as bool? ?? false;
         }
         _isPosConnected = _branchPosConnected.values.any((v) => v);
@@ -254,8 +262,7 @@ class RestaurantMenuProvider extends ChangeNotifier {
               payload['isPosConnected'] as bool? ?? false;
           _branchHasCashier[bid] =
               payload['hasActiveCashier'] as bool? ?? false;
-          _branchHasShift[bid] =
-              payload['hasActiveShift'] as bool? ?? false;
+          _branchHasShift[bid] = payload['hasActiveShift'] as bool? ?? false;
         }
         _acceptingWebOrders = _branchAccepting.values.any((v) => v);
         _isPosConnected = _branchPosConnected.values.any((v) => v);
@@ -278,6 +285,32 @@ class RestaurantMenuProvider extends ChangeNotifier {
         notifyListeners();
       }
     });
+
+    // Apply catalog/visibility changes while the page is open. A short
+    // debounce collapses bulk updates into a single HTTP menu refresh.
+    _socket!.on('menu:updated', (data) {
+      String? eventBranchId;
+      if (data is Map) {
+        eventBranchId = Map<String, dynamic>.from(data)['branchId'] as String?;
+      }
+      final knownBranches =
+          (_restaurant?.branches ?? []).map((b) => b.id).toSet();
+      if (eventBranchId != null &&
+          knownBranches.isNotEmpty &&
+          !knownBranches.contains(eventBranchId)) {
+        return;
+      }
+      _menuRefreshDebounce?.cancel();
+      _menuRefreshDebounce = Timer(const Duration(milliseconds: 350), () async {
+        try {
+          _menu = await _api.getUnifiedMenu();
+          notifyListeners();
+          dev.log('Menu refreshed from menu:updated', name: 'RestaurantMenu');
+        } catch (e) {
+          dev.log('Menu real-time refresh failed: $e', name: 'RestaurantMenu');
+        }
+      });
+    });
   }
 
   @override
@@ -286,6 +319,7 @@ class RestaurantMenuProvider extends ChangeNotifier {
     _socket = null;
     _statusFallbackTimer?.cancel();
     _periodicRefreshTimer?.cancel();
+    _menuRefreshDebounce?.cancel();
     _branchAccepting.clear();
     _branchPosConnected.clear();
     _branchHasCashier.clear();

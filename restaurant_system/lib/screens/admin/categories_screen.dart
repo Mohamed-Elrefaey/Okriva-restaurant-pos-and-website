@@ -6,10 +6,11 @@ import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/products_provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
-import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
+import 'package:quickserve_shared/widgets/branch_aware_state.dart';
 import '../../services/restaurant_api_service.dart';
 import 'widgets/categories_table.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class CategoriesScreen extends StatefulWidget {
   const CategoriesScreen({super.key});
@@ -17,50 +18,23 @@ class CategoriesScreen extends StatefulWidget {
   State<CategoriesScreen> createState() => _CategoriesScreenState();
 }
 
-class _CategoriesScreenState extends State<CategoriesScreen> {
+class _CategoriesScreenState extends State<CategoriesScreen>
+    with BranchAwareState<CategoriesScreen> {
   final _searchController = TextEditingController();
   String _searchFilter = '';
   int _sortColumn = 0;
   bool _sortAscending = true;
   bool _showInactive = false;
-  BranchProvider? _branchProvider;
-  String? _lastBranchId;
 
   @override
-  void initState() {
-    super.initState();
-  }
+  bool get reloadOnFirstAttach => true;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final bp = Provider.of<BranchProvider>(context, listen: false);
-    if (_branchProvider != bp) {
-      _branchProvider?.removeListener(_onBranchChanged);
-      _branchProvider = bp;
-      _branchProvider!.addListener(_onBranchChanged);
-      final initialBranchId = bp.currentBranchId;
-      _lastBranchId = initialBranchId;
-      if (initialBranchId != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            context.read<ProductsProvider>().loadData();
-          }
-        });
-      }
-    }
-  }
-
-  void _onBranchChanged() {
-    final id = _branchProvider?.currentBranchId;
-    if (id == null || id == _lastBranchId) return;
-    _lastBranchId = id;
-    if (mounted) context.read<ProductsProvider>().loadData();
-  }
+  void onBranchChanged(String branchId) =>
+      context.read<ProductsProvider>().loadData();
 
   @override
   void dispose() {
-    _branchProvider?.removeListener(_onBranchChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -121,7 +95,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشل حفظ الترتيب: $e'), backgroundColor: AppTheme.errorColor),
+          SnackBar(
+            content: Text('فشل حفظ الترتيب: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
         );
       }
       await provider.loadData();
@@ -138,7 +115,9 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BranchAwareScaffold(bodyBuilder: (branchId) => _buildContent(branchId));
+    return BranchAwareScaffold(
+      bodyBuilder: (branchId) => _buildContent(branchId),
+    );
   }
 
   Widget _buildContent(String branchId) {
@@ -152,7 +131,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         // Dragging reassigns displayOrder 0..N-1 to exactly the categories shown,
         // so it's only safe when the visible list is the full, unfiltered set in
         // its natural order (column 0 is the default/unclickable order sort).
-        final canReorder = _searchFilter.isEmpty &&
+        final canReorder =
+            _searchFilter.isEmpty &&
             (_sortColumn == 0 || _sortColumn == 4) &&
             _sortAscending;
 
@@ -168,7 +148,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             if (cats.isNotEmpty)
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 color: AppTheme.primaryColor.withAlpha(10),
                 child: Text(
                   canReorder
@@ -221,8 +204,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                             }
                           });
                         },
-                        onEdit: (cat) =>
-                            _showCategoryDialog(context, category: cat, branchId: branchId),
+                        onEdit: (cat) => _showCategoryDialog(
+                          context,
+                          category: cat,
+                          branchId: branchId,
+                        ),
                         onDelete: (cat) =>
                             _confirmDelete(context, cat, provider, branchId),
                       ),
@@ -272,7 +258,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                     IconButton(
                       icon: const Icon(Icons.download, size: 20),
                       onPressed: _downloadTemplate,
-                      tooltip: 'تحميل قالب Excel',
+                      tooltip: 'تصدير التصنيفات (Excel)',
                     ),
                     IconButton(
                       icon: const Icon(Icons.upload_file, size: 20),
@@ -281,7 +267,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                     ),
                     FloatingActionButton.small(
                       heroTag: 'add_category',
-                      onPressed: () => _showCategoryDialog(context, branchId: branchId),
+                      onPressed: () =>
+                          _showCategoryDialog(context, branchId: branchId),
                       child: const Icon(Icons.add),
                     ),
                   ],
@@ -330,7 +317,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
               IconButton(
                 icon: const Icon(Icons.download),
                 onPressed: _downloadTemplate,
-                tooltip: 'تحميل قالب Excel',
+                tooltip: 'تصدير التصنيفات (Excel)',
               ),
               IconButton(
                 icon: const Icon(Icons.upload_file),
@@ -340,7 +327,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
               const Spacer(),
               FloatingActionButton.small(
                 heroTag: 'add_category',
-                onPressed: () => _showCategoryDialog(context, branchId: branchId),
+                onPressed: () =>
+                    _showCategoryDialog(context, branchId: branchId),
                 child: const Icon(Icons.add),
               ),
             ],
@@ -384,7 +372,13 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       if (result == null) return;
       final bytes = result.files.first.bytes;
       if (bytes == null) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('فشل قراءة الملف'), backgroundColor: AppTheme.errorColor));
+        if (mounted)
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('فشل قراءة الملف'),
+              backgroundColor: AppTheme.errorColor,
+            ),
+          );
         return;
       }
 
@@ -393,50 +387,84 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       final errors = <String>[];
       try {
         Excel wb;
-        try { wb = Excel.decodeBytes(bytes); }
-        catch (e) { throw Exception('تعذّر فتح الملف — تأكد أنه ملف Excel صحيح (.xlsx)'); }
+        try {
+          wb = Excel.decodeBytes(bytes);
+        } catch (e) {
+          throw Exception('تعذّر فتح الملف — تأكد أنه ملف Excel صحيح (.xlsx)');
+        }
 
         Sheet? sheet;
         for (final k in wb.tables.keys) {
-          final s = wb.tables[k]; if (s != null && s.rows.isNotEmpty) { sheet = s; break; }
+          final s = wb.tables[k];
+          if (s != null && s.rows.isNotEmpty) {
+            sheet = s;
+            break;
+          }
         }
-        if (sheet == null || sheet.rows.length < 2) throw Exception('الملف فارغ أو لا يحتوي على بيانات');
+        if (sheet == null || sheet.rows.length < 2)
+          throw Exception('الملف فارغ أو لا يحتوي على بيانات');
 
         // Build header map using direct text extraction (no CellValue type dispatch)
         final headers = <String, int>{};
         final hrow = sheet.rows[0];
         for (int i = 0; i < hrow.length; i++) {
           try {
-            final v = hrow[i]?.value; if (v == null) continue;
-            String k; try { k = ((v as dynamic).text as String? ?? '').trim(); } catch (_) { k = v.toString().trim(); }
+            final v = hrow[i]?.value;
+            if (v == null) continue;
+            String k;
+            try {
+              k = ((v as dynamic).text as String? ?? '').trim();
+            } catch (_) {
+              k = v.toString().trim();
+            }
             if (k.isNotEmpty) headers[k.toLowerCase()] = i;
-          } catch (_) {}
+          } catch (e) {
+            Log.w('Categories', '_uploadExcelFile failed', e);
+          }
         }
 
         final nameArCol = headers['namear'];
         final nameEnCol = headers['name'];
         if (nameArCol == null && nameEnCol == null) {
-          throw Exception('عمود الاسم غير موجود\nالموجود: ${headers.keys.join(", ")}\nالمطلوب: nameAr أو name');
+          throw Exception(
+            'عمود الاسم غير موجود\nالموجود: ${headers.keys.join(", ")}\nالمطلوب: nameAr أو name',
+          );
         }
 
         for (int i = 1; i < sheet.rows.length; i++) {
           try {
-            final row = sheet.rows[i]; if (row.isEmpty) { skipped++; continue; }
+            final row = sheet.rows[i];
+            if (row.isEmpty) {
+              skipped++;
+              continue;
+            }
             String rt(int? idx) {
               if (idx == null || idx >= row.length) return '';
-              final v = row[idx]?.value; if (v == null) return '';
-              try { return ((v as dynamic).text as String? ?? '').trim(); } catch (_) { return v.toString().trim(); }
+              final v = row[idx]?.value;
+              if (v == null) return '';
+              try {
+                return ((v as dynamic).text as String? ?? '').trim();
+              } catch (_) {
+                return v.toString().trim();
+              }
             }
-            final nameAr = rt(nameArCol); final nameEn = rt(nameEnCol);
+
+            final nameAr = rt(nameArCol);
+            final nameEn = rt(nameEnCol);
             final display = nameAr.isNotEmpty ? nameAr : nameEn;
-            if (display.isEmpty) { skipped++; continue; }
+            if (display.isEmpty) {
+              skipped++;
+              continue;
+            }
 
             await api.createCategory({
               'nameAr': nameAr.isNotEmpty ? nameAr : display,
-              'name':   nameEn.isNotEmpty ? nameEn : display,
+              'name': nameEn.isNotEmpty ? nameEn : display,
             });
             saved++;
-          } catch (_) { skipped++; }
+          } catch (_) {
+            skipped++;
+          }
         }
       } catch (e) {
         errors.add('$e');
@@ -450,31 +478,49 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         builder: (ctx) => AlertDialog(
           title: Text('تم إضافة $saved أقسام'),
           content: errors.isEmpty
-              ? Text('تمت إضافة $saved أقسام بنجاح.'
-                  '${skipped > 0 ? "\n(تم تخطي $skipped سطر فارغ)" : ""}')
+              ? Text(
+                  'تمت إضافة $saved أقسام بنجاح.'
+                  '${skipped > 0 ? "\n(تم تخطي $skipped سطر فارغ)" : ""}',
+                )
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (saved > 0) Text('تم إضافة $saved أقسام.'),
                     const SizedBox(height: 8),
-                    ...errors.map((e) => Text('• $e', style: const TextStyle(fontSize: 13))),
+                    ...errors.map(
+                      (e) => Text('• $e', style: const TextStyle(fontSize: 13)),
+                    ),
                   ],
                 ),
-          actions: [ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('حسناً'),
+            ),
+          ],
         ),
       );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ في رفع الملف: $e'), backgroundColor: AppTheme.errorColor),
+          SnackBar(
+            content: Text('خطأ في رفع الملف: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
         );
       }
     }
   }
 
+  /// Exports the actual categories currently loaded (not a fixed sample)
+  /// into the same importable Excel layout. Falls back to a sample template
+  /// only when there are no categories yet.
   Future<void> _downloadTemplate() async {
     try {
+      final categories = context.read<ProductsProvider>().categories.toList()
+        ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+
       final wb = Excel.createExcel();
       final sheet = wb['Sheet1'];
       // Fixed column names — import reads these exact headers (case-insensitive)
@@ -483,23 +529,52 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         TextCellValue('name'),
         TextCellValue('orderIndex'),
       ]);
-      sheet.appendRow([TextCellValue('مشروبات'),      TextCellValue('Drinks'),      IntCellValue(1)]);
-      sheet.appendRow([TextCellValue('وجبات رئيسية'), TextCellValue('Main Dishes'), IntCellValue(2)]);
-      sheet.appendRow([TextCellValue('مقبلات'),        TextCellValue('Appetizers'),  IntCellValue(3)]);
+
+      if (categories.isEmpty) {
+        sheet.appendRow([
+          TextCellValue('مشروبات'),
+          TextCellValue('Drinks'),
+          IntCellValue(1),
+        ]);
+        sheet.appendRow([
+          TextCellValue('وجبات رئيسية'),
+          TextCellValue('Main Dishes'),
+          IntCellValue(2),
+        ]);
+        sheet.appendRow([
+          TextCellValue('مقبلات'),
+          TextCellValue('Appetizers'),
+          IntCellValue(3),
+        ]);
+      } else {
+        for (final c in categories) {
+          sheet.appendRow([
+            TextCellValue(c.nameAr),
+            TextCellValue(c.name),
+            IntCellValue(c.orderIndex),
+          ]);
+        }
+      }
+
       final encoded = wb.encode();
       if (encoded == null) throw Exception('فشل إنشاء الملف');
       final dir = _getDownloadsDir();
-      final file = File('${dir.path}/categories_template.xlsx');
+      final file = File('${dir.path}/categories_export.xlsx');
       await file.writeAsBytes(encoded);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم حفظ القالب: ${file.path}')),
+          SnackBar(
+            content: Text('تم تصدير ${categories.length} تصنيف: ${file.path}'),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: $e'), backgroundColor: AppTheme.errorColor),
+          SnackBar(
+            content: Text('خطأ: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
         );
       }
     }
@@ -514,7 +589,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     return Directory('$home/Downloads');
   }
 
-  void _showCategoryDialog(BuildContext context, {Category? category, required String branchId}) {
+  void _showCategoryDialog(
+    BuildContext context, {
+    Category? category,
+    required String branchId,
+  }) {
     final nameController = TextEditingController(text: category?.name ?? '');
     final nameArController = TextEditingController(
       text: category?.nameAr ?? '',
@@ -522,10 +601,14 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     final detailsController = TextEditingController(
       text: category?.details ?? '',
     );
+    final imageController = TextEditingController(
+      text: category?.imageUrl ?? '',
+    );
     final orderController = TextEditingController(
       text: category?.orderIndex.toString() ?? '',
     );
     bool isActive = category?.isActive ?? true;
+    bool isUploadingImage = false;
     final formKey = GlobalKey<FormState>();
 
     showDialog(
@@ -537,54 +620,121 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             key: formKey,
             child: SizedBox(
               width: 400,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'الاسم (إنجليزي)',
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'الاسم (إنجليزي)',
+                      ),
+                      validator: (v) =>
+                          v == null || v.trim().isEmpty ? 'مطلوب' : null,
                     ),
-                    validator: (v) =>
-                        v == null || v.trim().isEmpty ? 'مطلوب' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: nameArController,
-                    decoration: const InputDecoration(
-                      labelText: 'الاسم (عربي)',
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: nameArController,
+                      decoration: const InputDecoration(
+                        labelText: 'الاسم (عربي)',
+                      ),
+                      validator: (v) =>
+                          v == null || v.trim().isEmpty ? 'مطلوب' : null,
                     ),
-                    validator: (v) =>
-                        v == null || v.trim().isEmpty ? 'مطلوب' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: detailsController,
-                    decoration: const InputDecoration(
-                      labelText: 'تفاصيل عن القسم',
-                      hintText: 'مثال: جميع الأطباق تقدم ساخنة، يضاف 10 جنيه رسوم تغليف',
-                      helperText: 'هذه التفاصيل ستظهر للعميل عند اختيار هذا القسم',
-                      border: OutlineInputBorder(),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: detailsController,
+                      decoration: const InputDecoration(
+                        labelText: 'تفاصيل عن القسم',
+                        hintText:
+                            'مثال: جميع الأطباق تقدم ساخنة، يضاف 10 جنيه رسوم تغليف',
+                        helperText:
+                            'هذه التفاصيل ستظهر للعميل عند اختيار هذا القسم',
+                        border: OutlineInputBorder(),
+                      ),
+                      maxLines: 3,
+                      maxLength: 500,
                     ),
-                    maxLines: 3,
-                    maxLength: 500,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: orderController,
-                    decoration: const InputDecoration(labelText: 'ترتيب العرض'),
-                    keyboardType: TextInputType.number,
-                  ),
-                  const SizedBox(height: 12),
-                  CheckboxListTile(
-                    title: const Text('نشط'),
-                    value: isActive,
-                    onChanged: (v) =>
-                        setDialogState(() => isActive = v ?? true),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    dense: true,
-                  ),
-                ],
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: imageController,
+                      readOnly: true,
+                      decoration: InputDecoration(
+                        labelText: 'صورة التصنيف',
+                        hintText: 'تُستخدم تلقائياً للمنتجات بدون صورة',
+                        suffixIcon: isUploadingImage
+                            ? const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              )
+                            : IconButton(
+                                tooltip: 'اختيار ورفع صورة',
+                                icon: const Icon(Icons.upload_file),
+                                onPressed: () async {
+                                  final picked = await FilePicker.pickFiles(
+                                    type: FileType.image,
+                                    withData: true,
+                                  );
+                                  if (picked == null || picked.files.isEmpty)
+                                    return;
+                                  final file = picked.files.first;
+                                  final bytes =
+                                      file.bytes ??
+                                      (file.path != null
+                                          ? await File(file.path!).readAsBytes()
+                                          : null);
+                                  if (bytes == null) return;
+                                  setDialogState(() => isUploadingImage = true);
+                                  try {
+                                    final url = await context
+                                        .read<RestaurantApiService>()
+                                        .uploadCatalogImage(bytes, file.name);
+                                    setDialogState(() {
+                                      imageController.text = url;
+                                      isUploadingImage = false;
+                                    });
+                                  } catch (e) {
+                                    setDialogState(
+                                      () => isUploadingImage = false,
+                                    );
+                                    if (ctx.mounted) {
+                                      ScaffoldMessenger.of(ctx).showSnackBar(
+                                        SnackBar(
+                                          content: Text('فشل رفع الصورة: $e'),
+                                          backgroundColor: AppTheme.errorColor,
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: orderController,
+                      decoration: const InputDecoration(
+                        labelText: 'ترتيب العرض',
+                      ),
+                      keyboardType: TextInputType.number,
+                    ),
+                    const SizedBox(height: 12),
+                    CheckboxListTile(
+                      title: const Text('نشط'),
+                      value: isActive,
+                      onChanged: (v) =>
+                          setDialogState(() => isActive = v ?? true),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      dense: true,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -600,6 +750,9 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   if (category != null) 'id': category.id,
                   'name': nameController.text.trim(),
                   'nameAr': nameArController.text.trim(),
+                  'imageUrl': imageController.text.trim().isEmpty
+                      ? null
+                      : imageController.text.trim(),
                   'orderIndex': int.tryParse(orderController.text) ?? 0,
                   'isActive': isActive,
                 };
@@ -617,7 +770,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 } catch (e) {
                   if (ctx.mounted) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
-                      SnackBar(content: Text('فشل الحفظ: $e'), backgroundColor: AppTheme.errorColor),
+                      SnackBar(
+                        content: Text('فشل الحفظ: $e'),
+                        backgroundColor: AppTheme.errorColor,
+                      ),
                     );
                   }
                 }
@@ -636,7 +792,9 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     ProductsProvider provider,
     String branchId,
   ) {
-    final productCount = provider.products.where((p) => p.categoryId == category.id).length;
+    final productCount = provider.products
+        .where((p) => p.categoryId == category.id)
+        .length;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -665,12 +823,19 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.warning_amber, color: AppTheme.errorColor, size: 18),
+                      Icon(
+                        Icons.warning_amber,
+                        color: AppTheme.errorColor,
+                        size: 18,
+                      ),
                       const SizedBox(width: 6),
                       const Expanded(
                         child: Text(
                           'هذا الإجراء لا يمكن التراجع عنه',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ],
@@ -684,7 +849,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                     const SizedBox(height: 4),
                     Text(
                       'سجلات الطلبات الحالية لن تتأثر.',
-                      style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
+                      ),
                     ),
                   ] else
                     const Text(
@@ -708,10 +876,14 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   ? 'حذف التصنيف و$productCount منتج'
                   : 'حذف التصنيف',
             ),
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.errorColor,
+            ),
             onPressed: () async {
               try {
-                await context.read<RestaurantApiService>().deleteCategory(category.id);
+                await context.read<RestaurantApiService>().deleteCategory(
+                  category.id,
+                );
                 if (ctx.mounted) {
                   provider.loadData();
                   Navigator.pop(ctx);
@@ -719,7 +891,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
               } catch (e) {
                 if (ctx.mounted) {
                   ScaffoldMessenger.of(ctx).showSnackBar(
-                    SnackBar(content: Text('فشل الحذف: $e'), backgroundColor: AppTheme.errorColor),
+                    SnackBar(
+                      content: Text('فشل الحذف: $e'),
+                      backgroundColor: AppTheme.errorColor,
+                    ),
                   );
                 }
               }

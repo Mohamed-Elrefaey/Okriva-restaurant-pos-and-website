@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:quickserve_shared/utils/constants.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 /// Safely invokes a callback inside a microtask, catching any errors
 /// to prevent unhandled exceptions from crashing the app.
@@ -10,7 +11,7 @@ void _safeInvoke(void Function() fn, {String label = ''}) {
     try {
       fn();
     } catch (e, stack) {
-      debugPrint('❌ SocketService: callback error ($label): $e\n$stack');
+      Log.e('Socket', '❌ SocketService: callback error ($label): $e\n$stack');
     }
   });
 }
@@ -21,18 +22,24 @@ class SocketService {
   static String? _currentToken;
   static String? _currentRestaurantId;
   static String? _currentType;
-  static final StreamController<bool> _connectionController = StreamController<bool>.broadcast();
+  static final StreamController<bool> _connectionController =
+      StreamController<bool>.broadcast();
   static Stream<bool> get connectionStatus => _connectionController.stream;
   static final List<Function(Map<String, dynamic>)> _newOrderCallbacks = [];
   static final List<Function(Map<String, dynamic>)> _orderStatusCallbacks = [];
-  static final List<Function(Map<String, dynamic>)> _webOrdersStatusCallbacks = [];
+  static final List<Function(Map<String, dynamic>)> _webOrdersStatusCallbacks =
+      [];
   static final List<Function(Map<String, dynamic>)> _cancelledCallbacks = [];
   static final List<Function(Map<String, dynamic>)> _forceLogoutCallbacks = [];
-  static final List<Function(Map<String, dynamic>)> _orderAcceptedCallbacks = [];
-  static final List<Function(Map<String, dynamic>)> _orderRejectedCallbacks = [];
-  static final List<Function(Map<String, dynamic>)> _orderCancelledByCustomerCallbacks = [];
+  static final List<Function(Map<String, dynamic>)> _orderAcceptedCallbacks =
+      [];
+  static final List<Function(Map<String, dynamic>)> _orderRejectedCallbacks =
+      [];
+  static final List<Function(Map<String, dynamic>)>
+  _orderCancelledByCustomerCallbacks = [];
   static final List<Function(Map<String, dynamic>)> _orderExpiredCallbacks = [];
-  static final List<Function(Map<String, dynamic>)> _orderStatusBroadcastCallbacks = [];
+  static final List<Function(Map<String, dynamic>)>
+  _orderStatusBroadcastCallbacks = [];
   static final List<Function(Map<String, dynamic>)> _areasUpdatedCallbacks = [];
   static final List<Function(Map<String, dynamic>)> _systemResetCallbacks = [];
   static final List<VoidCallback> _connectCallbacks = [];
@@ -44,10 +51,31 @@ class SocketService {
   static bool get isConnected => _isConnected;
   static String? get currentToken => _currentToken;
   static String? get currentRestaurantId => _currentRestaurantId;
+  static String? get currentType => _currentType;
 
-  static void connect(String restaurantId, String token, {String type = 'pos'}) {
+  static void connect(
+    String restaurantId,
+    String token, {
+    String type = 'pos',
+  }) {
+    // Admin and cashier use the same branch room.  Recreating the socket when
+    // the user merely changes screens drops all listeners for a short period
+    // (and can make a web order disappear while it is arriving).  Keep the
+    // existing connection for the same branch and only update its local role.
+    if (_socket != null && _currentRestaurantId == restaurantId) {
+      _currentToken = token;
+      _currentType = type;
+      if (!_isConnected) {
+        Log.d('Socket', '🔄 Reusing existing socket and reconnecting...');
+        _socket?.connect();
+      } else {
+        Log.d('Socket', '🔗 Reusing existing socket for $restaurantId');
+      }
+      return;
+    }
+
     if (_socket != null && _isConnected) {
-      debugPrint('🔌 Socket already connected, disconnecting first...');
+      Log.d('Socket', '🔌 Socket already connected, disconnecting first...');
       disconnect();
     }
 
@@ -56,82 +84,98 @@ class SocketService {
     _currentType = type;
 
     final url = ApiConstants.socketUrl;
-    debugPrint('🔌 Connecting socket to: $url');
-    debugPrint('   restaurantId: $restaurantId, type: $type');
-    debugPrint('   reconnection: true, attempts: 10, delay: 2s');
+    Log.d('Socket', '🔌 Connecting socket to: $url');
+    Log.d('Socket', '   restaurantId: $restaurantId, type: $type');
+    Log.d('Socket', '   reconnection: true, attempts: 5, delay: 5s');
 
     _socket = io.io(url, <String, dynamic>{
       'transports': ['websocket'],
       'autoConnect': false,
       'reconnection': true,
-      'reconnectionAttempts': 10,
-      'reconnectionDelay': 2000,
+      // Bounded retries: after 5 failed attempts the socket stops its own
+      // background reconnect loop (see onReconnectFailed → _stopRetrying).
+      // The connectivity watcher in main.dart re-establishes the connection
+      // when an HTTP health check confirms the server is reachable again, so
+      // we never need the socket to retry forever in the background.
+      'reconnectionAttempts': 5,
+      'reconnectionDelay': 5000,
       'reconnectionDelayMax': 30000,
       'timeout': 20000,
-      'query': {
-        'restaurantId': restaurantId,
-        'type': type,
-        'token': token,
-      },
+      'query': {'restaurantId': restaurantId, 'type': type, 'token': token},
       'extraHeaders': {'Authorization': 'Bearer $token'},
     });
 
     _socket?.onConnect((_) {
       _isConnected = true;
       _connectionController.add(true);
-      debugPrint('✅ Socket connected successfully!');
-      debugPrint('   Socket ID: ${_socket?.id}');
-      debugPrint('   Connected to room: ${type}_$restaurantId');
+      Log.d('Socket', '✅ Socket connected successfully!');
+      Log.d('Socket', '   Socket ID: ${_socket?.id}');
+      Log.d('Socket', '   Connected to room: ${type}_$restaurantId');
       _registerServerListeners();
-      for (var cb in _permanentConnectCallbacks) { _safeInvoke(cb, label: 'onConnectPermanent'); }
-      for (var cb in _connectCallbacks) { _safeInvoke(cb, label: 'onConnect'); }
+      for (var cb in _permanentConnectCallbacks) {
+        _safeInvoke(cb, label: 'onConnectPermanent');
+      }
+      for (var cb in _connectCallbacks) {
+        _safeInvoke(cb, label: 'onConnect');
+      }
     });
 
     _socket?.onDisconnect((_) {
       _isConnected = false;
       _connectionController.add(false);
-      debugPrint('❌ Socket disconnected');
-      for (var cb in _disconnectCallbacks) { _safeInvoke(cb, label: 'onDisconnect'); }
+      Log.e('Socket', '❌ Socket disconnected');
+      for (var cb in _disconnectCallbacks) {
+        _safeInvoke(cb, label: 'onDisconnect');
+      }
     });
 
     _socket?.onConnectError((error) {
       _isConnected = false;
       _connectionController.add(false);
-      debugPrint('❌ Socket connection error: $error');
+      Log.e('Socket', '❌ Socket connection error: $error');
     });
 
     _socket?.onReconnect((attempt) {
       _isConnected = true;
       _connectionController.add(true);
-      debugPrint('✅ Socket reconnected (attempt $attempt)');
+      Log.d('Socket', '✅ Socket reconnected (attempt $attempt)');
       // Fire connect callbacks to re-register state (some socket.io-client
       // versions do NOT fire 'connect' on reconnect, only 'reconnect').
-      for (var cb in _permanentConnectCallbacks) { _safeInvoke(cb, label: 'onConnectPermanent'); }
-      for (var cb in _connectCallbacks) { _safeInvoke(cb, label: 'onConnect'); }
+      for (var cb in _permanentConnectCallbacks) {
+        _safeInvoke(cb, label: 'onConnectPermanent');
+      }
+      for (var cb in _connectCallbacks) {
+        _safeInvoke(cb, label: 'onConnect');
+      }
     });
 
     _socket?.onReconnectAttempt((_) {
       _isConnected = false;
       _connectionController.add(false);
-      debugPrint('🔄 Socket reconnecting...');
+      Log.d('Socket', '🔄 Socket reconnecting...');
     });
 
     _socket?.onReconnectError((error) {
       _isConnected = false;
       _connectionController.add(false);
-      debugPrint('❌ Socket reconnect error: $error');
+      Log.e('Socket', '❌ Socket reconnect error: $error');
     });
 
     _socket?.onReconnectFailed((_) {
       _isConnected = false;
       _connectionController.add(false);
-      debugPrint('❌ Socket reconnect failed - all attempts exhausted');
+      Log.e('Socket', '❌ Socket reconnect failed - all attempts exhausted');
+      // Stop the socket's internal retry loop so it stops burning timers/CPU
+      // in the background while offline. Credentials are preserved so the
+      // connectivity watcher can re-establish the connection once the server
+      // is reachable again.
+      _stopRetrying();
     });
 
     _socket?.onError((error) {
       _isConnected = false;
       _connectionController.add(false);
-      debugPrint('❌ Socket error: $error');
+      Log.e('Socket', '❌ Socket error: $error');
     });
 
     _socket?.connect();
@@ -141,7 +185,7 @@ class SocketService {
     // Always off() first to prevent duplicate listeners on reconnect
     _socket?.off('web_order:new');
     _socket?.on('web_order:new', (data) {
-      debugPrint('📦 Socket event: web_order:new received');
+      Log.d('Socket', '📦 Socket event: web_order:new received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _newOrderCallbacks) {
@@ -153,10 +197,12 @@ class SocketService {
 
     _socket?.off('order:push');
     _socket?.on('order:push', (data) {
-      debugPrint('📦 Socket event: order:push received');
+      Log.d('Socket', '📦 Socket event: order:push received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
-        if (map['type'] == 'NEW_ORDER' && map['order'] is Map && map['order']['source'] == 'WEB') {
+        if (map['type'] == 'NEW_ORDER' &&
+            map['order'] is Map &&
+            map['order']['source'] == 'WEB') {
           for (var callback in _newOrderCallbacks) {
             final cb = callback;
             _safeInvoke(() => cb(map), label: 'order:push');
@@ -167,7 +213,7 @@ class SocketService {
 
     _socket?.off('order:status_updated');
     _socket?.on('order:status_updated', (data) {
-      debugPrint('📦 Socket event: order:status_updated received');
+      Log.d('Socket', '📦 Socket event: order:status_updated received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderStatusCallbacks) {
@@ -179,7 +225,7 @@ class SocketService {
 
     _socket?.off('web_order:accepted');
     _socket?.on('web_order:accepted', (data) {
-      debugPrint('📦 Socket event: web_order:accepted received');
+      Log.d('Socket', '📦 Socket event: web_order:accepted received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderStatusCallbacks) {
@@ -191,7 +237,7 @@ class SocketService {
 
     _socket?.off('web_order:rejected');
     _socket?.on('web_order:rejected', (data) {
-      debugPrint('📦 Socket event: web_order:rejected received');
+      Log.d('Socket', '📦 Socket event: web_order:rejected received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderStatusCallbacks) {
@@ -203,7 +249,7 @@ class SocketService {
 
     _socket?.off('web_orders_status_changed');
     _socket?.on('web_orders_status_changed', (data) {
-      debugPrint('📦 Socket event: web_orders_status_changed received');
+      Log.d('Socket', '📦 Socket event: web_orders_status_changed received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _webOrdersStatusCallbacks) {
@@ -215,7 +261,7 @@ class SocketService {
 
     _socket?.off('order:cancelled');
     _socket?.on('order:cancelled', (data) {
-      debugPrint('🚫 Socket event: order:cancelled received');
+      Log.d('Socket', '🚫 Socket event: order:cancelled received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _cancelledCallbacks) {
@@ -227,7 +273,7 @@ class SocketService {
 
     _socket?.off('order:accepted');
     _socket?.on('order:accepted', (data) {
-      debugPrint('✅ Socket: order:accepted received');
+      Log.d('Socket', '✅ Socket: order:accepted received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderAcceptedCallbacks) {
@@ -238,7 +284,7 @@ class SocketService {
 
     _socket?.off('order:rejected');
     _socket?.on('order:rejected', (data) {
-      debugPrint('❌ Socket: order:rejected received');
+      Log.e('Socket', '❌ Socket: order:rejected received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderRejectedCallbacks) {
@@ -249,18 +295,21 @@ class SocketService {
 
     _socket?.off('order:cancelled_by_customer');
     _socket?.on('order:cancelled_by_customer', (data) {
-      debugPrint('🚫 Socket: order:cancelled_by_customer received');
+      Log.d('Socket', '🚫 Socket: order:cancelled_by_customer received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderCancelledByCustomerCallbacks) {
-          _safeInvoke(() => callback(map), label: 'order:cancelled_by_customer');
+          _safeInvoke(
+            () => callback(map),
+            label: 'order:cancelled_by_customer',
+          );
         }
       }
     });
 
     _socket?.off('order:expired');
     _socket?.on('order:expired', (data) {
-      debugPrint('⏰ Socket: order:expired received');
+      Log.d('Socket', '⏰ Socket: order:expired received');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _orderExpiredCallbacks) {
@@ -271,8 +320,10 @@ class SocketService {
 
     _socket?.off('order:status:broadcast');
     _socket?.on('order:status:broadcast', (data) {
-      debugPrint('📡 Socket: order:status:broadcast received');
-      final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+      Log.d('Socket', '📡 Socket: order:status:broadcast received');
+      final map = data is Map
+          ? Map<String, dynamic>.from(data)
+          : <String, dynamic>{};
       for (var callback in _orderStatusBroadcastCallbacks) {
         _safeInvoke(() => callback(map), label: 'order:status:broadcast');
       }
@@ -280,8 +331,10 @@ class SocketService {
 
     _socket?.off('areas:updated');
     _socket?.on('areas:updated', (data) {
-      debugPrint('📡 Socket: areas:updated received');
-      final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+      Log.d('Socket', '📡 Socket: areas:updated received');
+      final map = data is Map
+          ? Map<String, dynamic>.from(data)
+          : <String, dynamic>{};
       for (var callback in _areasUpdatedCallbacks) {
         _safeInvoke(() => callback(map), label: 'areas:updated');
       }
@@ -289,8 +342,10 @@ class SocketService {
 
     _socket?.off('system:reset');
     _socket?.on('system:reset', (data) {
-      debugPrint('🔄 Socket event: system:reset received');
-      final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+      Log.d('Socket', '🔄 Socket event: system:reset received');
+      final map = data is Map
+          ? Map<String, dynamic>.from(data)
+          : <String, dynamic>{};
       for (var callback in _systemResetCallbacks) {
         _safeInvoke(() => callback(map), label: 'system:reset');
       }
@@ -298,7 +353,7 @@ class SocketService {
 
     _socket?.off('force_logout');
     _socket?.on('force_logout', (data) {
-      debugPrint('🔴 Force logout received: ${data['reason']}');
+      Log.e('Socket', '🔴 Force logout received: ${data['reason']}');
       if (data is Map) {
         final map = Map<String, dynamic>.from(data);
         for (var callback in _forceLogoutCallbacks) {
@@ -348,7 +403,9 @@ class SocketService {
     _orderRejectedCallbacks.add(callback);
   }
 
-  static void onOrderCancelledByCustomer(Function(Map<String, dynamic>) callback) {
+  static void onOrderCancelledByCustomer(
+    Function(Map<String, dynamic>) callback,
+  ) {
     _orderCancelledByCustomerCallbacks.add(callback);
   }
 
@@ -370,7 +427,7 @@ class SocketService {
 
   static void on(String event, Function(dynamic) callback) {
     _socket?.on(event, (data) {
-      debugPrint('📡 Socket event received: $event');
+      Log.d('Socket', '📡 Socket event received: $event');
       callback(data);
     });
   }
@@ -407,16 +464,45 @@ class SocketService {
     _disconnectCallbacks.remove(callback);
   }
 
+  /// Tears down the underlying socket (stopping socket.io's internal
+  /// reconnection timers) WITHOUT clearing the saved credentials or the
+  /// registered callbacks. Used when all reconnection attempts are exhausted
+  /// while offline: it frees resources but lets [reconnect] rebuild the same
+  /// connection later, once the connectivity watcher confirms the server is
+  /// reachable again. Contrast with [disconnect], which is a full teardown
+  /// (used on logout) that also wipes credentials and callbacks.
+  static void _stopRetrying() {
+    if (_socket == null) return;
+    _socket?.dispose();
+    _socket = null;
+    _isConnected = false;
+    _connectionController.add(false);
+    Log.w(
+      'Socket',
+      '🔌 Socket retry stopped (offline). Will reconnect when the '
+          'server is reachable again — credentials preserved.',
+    );
+  }
+
   /// Force a reconnection if the socket is disconnected but credentials exist.
   static void reconnect() {
     if (_socket != null && !_isConnected) {
-      debugPrint('🔌 Force reconnecting socket...');
+      Log.d('Socket', '🔌 Force reconnecting socket...');
       _socket?.connect();
-    } else if (_socket == null && _currentRestaurantId != null && _currentToken != null) {
-      debugPrint('🔌 Socket was null — re-creating connection for $_currentRestaurantId');
-      connect(_currentRestaurantId!, _currentToken!, type: _currentType ?? 'pos');
+    } else if (_socket == null &&
+        _currentRestaurantId != null &&
+        _currentToken != null) {
+      Log.d(
+        'Socket',
+        '🔌 Socket was null — re-creating connection for $_currentRestaurantId',
+      );
+      connect(
+        _currentRestaurantId!,
+        _currentToken!,
+        type: _currentType ?? 'pos',
+      );
     } else {
-      debugPrint('🔌 Cannot reconnect: no saved credentials');
+      Log.d('Socket', '🔌 Cannot reconnect: no saved credentials');
     }
   }
 
@@ -435,10 +521,10 @@ class SocketService {
   static void refreshToken(String newToken) {
     _currentToken = newToken;
     if (_socket?.connected == true) {
-      debugPrint('🔄 Refreshing socket token');
+      Log.d('Socket', '🔄 Refreshing socket token');
       _socket?.emit('refresh_token', {'token': newToken});
     } else {
-      debugPrint('⚠️ Socket not connected — reconnecting with new token');
+      Log.w('Socket', '⚠️ Socket not connected — reconnecting with new token');
       if (_currentRestaurantId != null && _currentType != null) {
         disconnect();
         connect(_currentRestaurantId!, newToken, type: _currentType!);
@@ -470,6 +556,6 @@ class SocketService {
     _connectionController.add(false);
     // NOTE: _permanentConnectCallbacks are intentionally kept so that
     // BranchSyncService survives login/logout cycles.
-    debugPrint('🔌 Socket disconnected and cleaned up');
+    Log.d('Socket', '🔌 Socket disconnected and cleaned up');
   }
 }

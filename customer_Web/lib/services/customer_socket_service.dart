@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:quickserve_shared/utils/constants.dart';
 import 'package:quickserve_shared/models/web_order_model.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class CustomerSocketService {
   static io.Socket? _socket;
@@ -26,12 +27,12 @@ class CustomerSocketService {
       if (_currentOrderId != null &&
           eventId != null &&
           eventId != _currentOrderId) {
-        debugPrint('↩️ Ignoring $label for $eventId (tracking $_currentOrderId)');
+        Log.d('CustomerSocket', '↩️ Ignoring $label for $eventId (tracking $_currentOrderId)');
         return;
       }
       _orderStatusController.add(WebOrder.fromJson(rawMap));
     } catch (e) {
-      debugPrint('❌ Failed to parse $label: $e');
+      Log.e('CustomerSocket', '❌ Failed to parse $label: $e');
     }
   }
 
@@ -64,41 +65,41 @@ class CustomerSocketService {
 
     _socket?.onConnect((_) {
       _isConnected = true;
-      debugPrint('✅ Customer socket connected for order $orderId');
+      Log.d('CustomerSocket', '✅ Customer socket connected for order $orderId');
     });
 
     _socket?.onDisconnect((_) {
       _isConnected = false;
-      debugPrint('❌ Customer socket disconnected');
+      Log.e('CustomerSocket', '❌ Customer socket disconnected');
     });
 
     _socket?.onConnectError((error) {
       _isConnected = false;
-      debugPrint('❌ Customer socket error: $error');
+      Log.e('CustomerSocket', '❌ Customer socket error: $error');
     });
 
     _socket?.on('web_order:status', (data) {
-      debugPrint('📦 Socket: web_order:status received');
+      Log.d('CustomerSocket', '📦 Socket: web_order:status received');
       _handleOrderEvent(data, 'web_order:status');
     });
 
     _socket?.on('web_order:accepted', (data) {
-      debugPrint('✅ Socket: web_order:accepted received');
+      Log.d('CustomerSocket', '✅ Socket: web_order:accepted received');
       _handleOrderEvent(data, 'web_order:accepted');
     });
 
     _socket?.on('web_order:rejected', (data) {
-      debugPrint('❌ Socket: web_order:rejected received');
+      Log.e('CustomerSocket', '❌ Socket: web_order:rejected received');
       _handleOrderEvent(data, 'web_order:rejected');
     });
 
     _socket?.on('web_order:completed', (data) {
-      debugPrint('🏁 Socket: web_order:completed received');
+      Log.d('CustomerSocket', '🏁 Socket: web_order:completed received');
       _handleOrderEvent(data, 'web_order:completed');
     });
 
     _socket?.on('order:cancelled', (data) {
-      debugPrint('🚫 Socket: order:cancelled received');
+      Log.d('CustomerSocket', '🚫 Socket: order:cancelled received');
       _handleOrderEvent(data, 'order:cancelled');
     });
 

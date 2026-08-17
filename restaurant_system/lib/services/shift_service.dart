@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'local_database.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 
 class ShiftRange {
@@ -52,7 +53,7 @@ class ShiftService extends ChangeNotifier {
       );
       _hasActiveShift = rows.isNotEmpty;
     } catch (e) {
-      debugPrint('ShiftService.init error: $e');
+      Log.e('Shift', 'ShiftService.init error: $e');
       _hasActiveShift = false;
     }
   }
@@ -141,7 +142,9 @@ class ShiftService extends ChangeNotifier {
         where: 'branch_id = ? AND ended_at IS NULL',
         whereArgs: [branchId],
       );
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Shift', 'getDisplayShiftRange failed', e);
+    }
 
     final id  = const Uuid().v4();
     final now = DateTime.now();

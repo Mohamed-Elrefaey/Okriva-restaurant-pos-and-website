@@ -147,17 +147,20 @@ router.post('/areas', async (req: AuthRequest, res) => {
       const nameAr = pickString(it.nameAr ?? it.name);
       if (!name && !nameAr) continue;
       const deliveryFee = pickNumber(it.deliveryFee ?? it.delivery_fee);
+      const minOrder = pickNumber(it.minOrder ?? it.min_order);
+      const estimatedTime = pickNumber(it.estimatedTime ?? it.estimated_time) || 30;
+      const isActive = it.isActive ?? it.is_active ?? true;
       if (id) {
         await prisma.area.upsert({
           where:  { id },
-          create: { id, name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
-          update: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
+          create: { id, name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee, minOrder, estimatedTime, isActive },
+          update: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee, minOrder, estimatedTime, isActive },
         });
       } else {
         await prisma.area.upsert({
           where:  { name_branchId: { name: name || nameAr, branchId } },
-          create: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee },
-          update: { nameAr: nameAr || name, deliveryFee },
+          create: { name: name || nameAr, nameAr: nameAr || name, branchId, deliveryFee, minOrder, estimatedTime, isActive },
+          update: { nameAr: nameAr || name, deliveryFee, minOrder, estimatedTime, isActive },
         });
       }
       upserted++;

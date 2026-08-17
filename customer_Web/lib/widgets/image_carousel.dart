@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:quickserve_shared/models/slide_model.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
 import '../services/customer_api_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class ImageCarousel extends StatefulWidget {
   const ImageCarousel({super.key});
@@ -65,7 +66,9 @@ class _ImageCarouselState extends State<ImageCarousel>
       final api = context.read<CustomerApiService>();
       final slides = await api.getSlides();
       if (mounted) setState(() => _slides = slides);
-    } catch (_) {}
+    } catch (e) {
+      Log.w('ImageCarousel', '_loadSlides failed', e);
+    }
   }
 
   @override

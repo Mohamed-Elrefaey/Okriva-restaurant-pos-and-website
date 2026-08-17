@@ -13,7 +13,8 @@ class AuthResponse {
       token: json['token'] ?? '',
       user: User.fromJson(json['user'] ?? {}),
       apiKey: (json['restaurant'] as Map<String, dynamic>?)
-              ?.containsKey('apiKey') == true
+                  ?.containsKey('apiKey') ==
+              true
           ? (json['restaurant'] as Map<String, dynamic>)['apiKey'] as String?
           : null,
     );
@@ -35,7 +36,10 @@ class SyncResult {
     return SyncResult(
       syncedCount: json['syncedCount'] ?? 0,
       failedCount: json['failedCount'] ?? 0,
-      results: (json['results'] as List?)?.map((e) => Map<String, dynamic>.from(e)).toList() ?? [],
+      results: (json['results'] as List?)
+              ?.map((e) => Map<String, dynamic>.from(e))
+              .toList() ??
+          [],
     );
   }
 }
@@ -83,6 +87,9 @@ class RestaurantInfo {
   final bool acceptingWebOrders;
   final String? logoUrl;
   final String? phoneNumbers; // JSON array string e.g. '["010...","011..."]'
+  final bool announcementEnabled;
+  final String? announcementText;
+  final String announcementDirection;
 
   RestaurantInfo({
     required this.id,
@@ -94,6 +101,9 @@ class RestaurantInfo {
     this.acceptingWebOrders = true,
     this.logoUrl,
     this.phoneNumbers,
+    this.announcementEnabled = false,
+    this.announcementText,
+    this.announcementDirection = 'rtl',
   });
 
   factory RestaurantInfo.fromJson(Map<String, dynamic> json) {
@@ -107,11 +117,16 @@ class RestaurantInfo {
       acceptingWebOrders: json['acceptingWebOrders'] ?? true,
       logoUrl: json['logoUrl'],
       phoneNumbers: json['phoneNumbers'],
+      announcementEnabled: json['announcementEnabled'] == true,
+      announcementText: json['announcementText'],
+      announcementDirection:
+          json['announcementDirection'] == 'ltr' ? 'ltr' : 'rtl',
     );
   }
 
-  String get displayName =>
-      nameAr?.isNotEmpty == true ? nameAr! : (nameEn?.isNotEmpty == true ? nameEn! : name);
+  String get displayName => nameAr?.isNotEmpty == true
+      ? nameAr!
+      : (nameEn?.isNotEmpty == true ? nameEn! : name);
 }
 
 abstract class ApiService {
@@ -125,7 +140,14 @@ abstract class ApiService {
   Future<bool> uploadLogo(String base64DataUri);
   Future<bool> uploadLogoUrl(String imageUrl);
   Future<bool> deleteLogo();
-  Future<bool> updateRestaurantNameAndPhones({String? nameAr, String? nameEn, String? phoneNumbers, String? slug});
+  Future<bool> updateRestaurantNameAndPhones(
+      {String? nameAr,
+      String? nameEn,
+      String? phoneNumbers,
+      String? slug,
+      bool? announcementEnabled,
+      String? announcementText,
+      String? announcementDirection});
   Future<Map<String, dynamic>?> getTimeSettings();
   Future<bool> updateTimeSettings(Map<String, dynamic> data);
   void setToken(String token);
@@ -154,20 +176,30 @@ abstract class ApiService {
   Future<List<Customer>> getCustomers({String? search});
   Future<Customer?> getCustomerByPhone(String phone);
   Future<Customer?> getCustomer(String id);
-  Future<Customer> findOrCreateCustomer(String phone, {String? name, Map<String, dynamic>? address});
+  Future<Customer> findOrCreateCustomer(String phone,
+      {String? name, Map<String, dynamic>? address});
   Future<List<Order>> getCustomerOrders(String customerId);
   Future<Customer> updateCustomer(String id, Map<String, dynamic> data);
   Future<Customer> createCustomer(Map<String, dynamic> data);
   Future<bool> deleteCustomer(String id);
 
-  Future<CustomerAddress> createCustomerAddress(String customerId, Map<String, dynamic> data);
-  Future<CustomerAddress> updateCustomerAddress(String addressId, Map<String, dynamic> data);
+  Future<CustomerAddress> createCustomerAddress(
+      String customerId, Map<String, dynamic> data);
+  Future<CustomerAddress> updateCustomerAddress(
+      String addressId, Map<String, dynamic> data);
   Future<bool> deleteCustomerAddress(String addressId);
   Future<CustomerWithAddress?> getCustomerWithAddress(String phone);
 
   Future<Order?> createOrder(Map<String, dynamic> data);
   Future<Order?> updateOrderStatus(String orderId, String status);
-  Future<List<Order>> getOrders({String? status, String? type, String? date, String? startDate, String? endDate, String? source, int limit = 500});
+  Future<List<Order>> getOrders(
+      {String? status,
+      String? type,
+      String? date,
+      String? startDate,
+      String? endDate,
+      String? source,
+      int limit = 500});
   Future<Order?> acceptOrder(String orderId);
   Future<Order?> rejectOrder(String orderId, {String? reason});
   Future<Order?> updateOrder(String orderId, Map<String, dynamic> data);
@@ -176,7 +208,8 @@ abstract class ApiService {
   Future<Order?> markOrderPrinted(String orderId);
 
   Future<CashierSession?> openSession(double openingBalance);
-  Future<CashierSession?> closeSession(String sessionId, double closingBalance, {String? notes});
+  Future<CashierSession?> closeSession(String sessionId, double closingBalance,
+      {String? notes});
   Future<CashierSession?> getCurrentSession();
   Future<List<CashierSession>> getSessionHistory();
 
@@ -188,8 +221,17 @@ abstract class ApiService {
   Future<bool> resetUserPin(String userId, String newPin);
 
   Future<List<GlobalExtra>> getGlobalExtras();
-  Future<GlobalExtra> createGlobalExtra({required String name, required String nameAr, required double price, String? description});
-  Future<GlobalExtra> updateGlobalExtra({required String id, String? name, String? nameAr, double? price, bool? isActive});
+  Future<GlobalExtra> createGlobalExtra(
+      {required String name,
+      required String nameAr,
+      required double price,
+      String? description});
+  Future<GlobalExtra> updateGlobalExtra(
+      {required String id,
+      String? name,
+      String? nameAr,
+      double? price,
+      bool? isActive});
   Future<void> deleteGlobalExtra(String id);
 
   Future<SyncResult> syncOfflineOrders(List<Map<String, dynamic>> orders);
@@ -197,9 +239,11 @@ abstract class ApiService {
   // Driver management
   Future<List<Driver>> getDrivers({bool? isActive});
   Future<Driver> createDriver(String name, String phone);
-  Future<Driver> updateDriver(String id, {String? name, String? phone, bool? isActive});
+  Future<Driver> updateDriver(String id,
+      {String? name, String? phone, bool? isActive});
   Future<bool> deleteDriver(String id);
-  Future<List<DriverDelivery>> getDriverDeliveries(String driverId, {String? from, String? to});
+  Future<List<DriverDelivery>> getDriverDeliveries(String driverId,
+      {String? from, String? to});
 
   // Unpaid orders
   Future<Map<String, List<Order>>> getUnpaidOrders({String? type});
@@ -210,65 +254,86 @@ abstract class ApiService {
 
   Future<Map<String, dynamic>> getDailyReport({String? date});
   Future<Map<String, dynamic>> getMonthlyReport({int? year, int? month});
-  Future<List<Map<String, dynamic>>> getProductReport({String? startDate, String? endDate});
-  Future<List<Map<String, dynamic>>> getEmployeeReport({String? startDate, String? endDate});
+  Future<List<Map<String, dynamic>>> getProductReport(
+      {String? startDate, String? endDate});
+  Future<List<Map<String, dynamic>>> getEmployeeReport(
+      {String? startDate, String? endDate});
 
   // Advanced reports
-  Future<Map<String, dynamic>> getDashboardReport({String? startDate, String? endDate});
-  Future<Map<String, dynamic>> getCustomersReport({String? startDate, String? endDate, int? limit});
-  Future<Map<String, dynamic>> getAreasReport({String? startDate, String? endDate});
-  Future<Map<String, dynamic>> getExportReport(String type, {String? startDate, String? endDate, String? format});
+  Future<Map<String, dynamic>> getDashboardReport(
+      {String? startDate, String? endDate});
+  Future<Map<String, dynamic>> getCustomersReport(
+      {String? startDate, String? endDate, int? limit});
+  Future<Map<String, dynamic>> getAreasReport(
+      {String? startDate, String? endDate});
+  Future<Map<String, dynamic>> getExportReport(String type,
+      {String? startDate, String? endDate, String? format});
 
   // Branch-scoped areas (URL: /api/branches/:branchId/areas)
   Future<List<Area>> getBranchAreas(String branchId);
   Future<Area> createBranchArea(String branchId, Map<String, dynamic> data);
-  Future<Area> updateBranchArea(String branchId, String areaId, Map<String, dynamic> data);
+  Future<Area> updateBranchArea(
+      String branchId, String areaId, Map<String, dynamic> data);
   Future<Map<String, dynamic>> deleteBranchArea(String branchId, String areaId);
-  Future<Area> reactivateBranchArea(String branchId, String areaId);
 
   // Branch-scoped drivers
   Future<List<Driver>> getBranchDrivers(String branchId, {bool? isActive});
   Future<Driver> createBranchDriver(String branchId, String name, String phone);
-  Future<Driver> updateBranchDriver(String branchId, String driverId, {String? name, String? phone, bool? isActive});
-  Future<Map<String, dynamic>> deleteBranchDriver(String branchId, String driverId);
-  Future<Driver> reactivateBranchDriver(String branchId, String driverId);
+  Future<Driver> updateBranchDriver(String branchId, String driverId,
+      {String? name, String? phone, bool? isActive});
+  Future<Map<String, dynamic>> deleteBranchDriver(
+      String branchId, String driverId);
 
   // Branch-scoped categories
   Future<List<Category>> getBranchCategories(String branchId);
-  Future<Category> createBranchCategory(String branchId, Map<String, dynamic> data);
-  Future<Category> updateBranchCategory(String branchId, String categoryId, Map<String, dynamic> data);
-  Future<Map<String, dynamic>> deleteBranchCategory(String branchId, String categoryId);
-  Future<Category> reactivateBranchCategory(String branchId, String categoryId);
+  Future<Category> createBranchCategory(
+      String branchId, Map<String, dynamic> data);
+  Future<Category> updateBranchCategory(
+      String branchId, String categoryId, Map<String, dynamic> data);
+  Future<Map<String, dynamic>> deleteBranchCategory(
+      String branchId, String categoryId);
 
   // Branch-scoped products
   Future<List<Product>> getBranchProducts(String branchId);
   Future<bool> createBranchProduct(String branchId, Map<String, dynamic> data);
-  Future<bool> updateBranchProduct(String branchId, String productId, Map<String, dynamic> data);
-  Future<Map<String, dynamic>> deleteBranchProduct(String branchId, String productId);
-  Future<Product> reactivateBranchProduct(String branchId, String productId);
+  Future<bool> updateBranchProduct(
+      String branchId, String productId, Map<String, dynamic> data);
+  Future<Map<String, dynamic>> deleteBranchProduct(
+      String branchId, String productId);
 
   // Branch-scoped customers
   Future<List<Customer>> getBranchCustomers(String branchId, {String? search});
-  Future<Customer> createBranchCustomer(String branchId, Map<String, dynamic> data);
-  Future<Customer> updateBranchCustomer(String branchId, String customerId, Map<String, dynamic> data);
-  Future<Map<String, dynamic>> deleteBranchCustomer(String branchId, String customerId);
-  Future<List<Order>> getBranchCustomerOrders(String branchId, String customerId);
-  Future<Customer> reactivateBranchCustomer(String branchId, String customerId);
+  Future<Customer> createBranchCustomer(
+      String branchId, Map<String, dynamic> data);
+  Future<Customer> updateBranchCustomer(
+      String branchId, String customerId, Map<String, dynamic> data);
+  Future<Map<String, dynamic>> deleteBranchCustomer(
+      String branchId, String customerId);
+  Future<List<Order>> getBranchCustomerOrders(
+      String branchId, String customerId);
 
   // Branch-scoped extras
   Future<List<GlobalExtra>> getBranchExtras(String branchId);
-  Future<GlobalExtra> createBranchExtra(String branchId, Map<String, dynamic> data);
-  Future<GlobalExtra> updateBranchExtra(String branchId, String extraId, Map<String, dynamic> data);
-  Future<Map<String, dynamic>> deleteBranchExtra(String branchId, String extraId);
-  Future<GlobalExtra> reactivateBranchExtra(String branchId, String extraId);
+  Future<GlobalExtra> createBranchExtra(
+      String branchId, Map<String, dynamic> data);
+  Future<GlobalExtra> updateBranchExtra(
+      String branchId, String extraId, Map<String, dynamic> data);
+  Future<Map<String, dynamic>> deleteBranchExtra(
+      String branchId, String extraId);
 
   // Force delete (permanent — clears FK refs, preserves denormalized order data)
-  Future<Map<String, dynamic>> forceDeleteBranchProduct(String branchId, String productId);
-  Future<Map<String, dynamic>> forceDeleteBranchCategory(String branchId, String categoryId);
-  Future<Map<String, dynamic>> forceDeleteBranchExtra(String branchId, String extraId);
-  Future<Map<String, dynamic>> forceDeleteBranchCustomer(String branchId, String customerId);
-  Future<Map<String, dynamic>> forceDeleteBranchDriver(String branchId, String driverId);
-  Future<Map<String, dynamic>> forceDeleteBranchArea(String branchId, String areaId);
+  Future<Map<String, dynamic>> forceDeleteBranchProduct(
+      String branchId, String productId);
+  Future<Map<String, dynamic>> forceDeleteBranchCategory(
+      String branchId, String categoryId);
+  Future<Map<String, dynamic>> forceDeleteBranchExtra(
+      String branchId, String extraId);
+  Future<Map<String, dynamic>> forceDeleteBranchCustomer(
+      String branchId, String customerId);
+  Future<Map<String, dynamic>> forceDeleteBranchDriver(
+      String branchId, String driverId);
+  Future<Map<String, dynamic>> forceDeleteBranchArea(
+      String branchId, String areaId);
 
   // Offers
   Future<List<Offer>> getOffers();

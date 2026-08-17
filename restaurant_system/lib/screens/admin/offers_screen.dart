@@ -5,6 +5,7 @@ import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'offer_form_screen.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class OffersScreen extends StatefulWidget {
   const OffersScreen({super.key});
@@ -40,7 +41,9 @@ class _OffersScreenState extends State<OffersScreen> {
     try {
       final api = context.read<RestaurantApiService>();
       _offers = await api.getOffers();
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Offers', '_loadOffers failed', e);
+    }
     if (mounted) setState(() => _isLoading = false);
   }
 

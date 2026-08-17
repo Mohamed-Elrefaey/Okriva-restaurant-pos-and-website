@@ -13,6 +13,7 @@ import '../services/local_auth_service.dart';
 import '../services/local_database.dart';
 import '../services/shift_service.dart';
 import '../services/socket_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class PosProvider extends ChangeNotifier {
   final RestaurantApiService _apiService;
@@ -31,6 +32,7 @@ class PosProvider extends ChangeNotifier {
   bool _isAcceptingWebOrders = false;
   bool _isToggling = false;
   bool _isServerReachable = false;
+  bool _isCashierScreenActive = false;
   Timer? _heartbeatTimer;
   // Incremented every time an order is saved to local DB so that
   // UnpaidOrdersScreen can react immediately (offline-first).
@@ -47,16 +49,18 @@ class PosProvider extends ChangeNotifier {
   int get webOrdersBadge => _webOrdersBadge;
   int get unpaidOrdersBadge => _unpaidOrdersBadge;
   bool get isAcceptingWebOrders => _isAcceptingWebOrders;
-  bool get showWebOrdersPanel => _isServerReachable && _isAcceptingWebOrders && _hasActiveShift;
+  bool get showWebOrdersPanel =>
+      _isServerReachable && _isAcceptingWebOrders && _hasActiveShift;
   bool get isToggling => _isToggling;
   bool get isServerReachable => _isServerReachable;
   int get localOrdersVersion => _localOrdersVersion;
   bool get hasActiveShift => _hasActiveShift;
+  bool get isCashierScreenActive => _isCashierScreenActive;
 
   Future<void> checkActiveShift(String branchId) async {
     try {
       if (branchId.isEmpty) {
-        debugPrint('checkActiveShift: branchId empty → no shift');
+        Log.d('Pos', 'checkActiveShift: branchId empty → no shift');
         _hasActiveShift = false;
         ShiftService.updateSyncStatus(false);
         notifyListeners();
@@ -64,12 +68,12 @@ class PosProvider extends ChangeNotifier {
       }
       final shift = await ShiftService.getActiveShift(branchId);
       final active = shift != null;
-      debugPrint('checkActiveShift(branch=$branchId): active=$active');
+      Log.d('Pos', 'checkActiveShift(branch=$branchId): active=$active');
       _hasActiveShift = active;
       ShiftService.updateSyncStatus(active);
       notifyListeners();
     } catch (e) {
-      debugPrint('checkActiveShift error: $e');
+      Log.e('Pos', 'checkActiveShift error: $e');
       // On error, fall back to the ShiftService cached value as best-effort.
       _hasActiveShift = ShiftService.isShiftActiveSync();
       notifyListeners();
@@ -82,12 +86,23 @@ class PosProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The website is allowed to send live orders only while the cashier view is
+  /// actually open.  We intentionally keep the socket connected on admin
+  /// screens, but announce that no cashier is currently available there.
+  void setCashierScreenActive(bool active) {
+    if (_isCashierScreenActive == active) return;
+    _isCashierScreenActive = active;
+    emitPosStatus();
+    notifyListeners();
+  }
+
   /// Called on logout to reset runtime state that must be re-queried on next login.
   /// Does NOT end the shift in the database — only clears the cached in-memory flag.
   /// On next login, checkActiveShift(branchId) will re-query the DB to find the
   /// still-active shift, allowing multiple users to share the same shift session.
   void resetShiftState() {
     _hasActiveShift = false;
+    _isCashierScreenActive = false;
     ShiftService.updateSyncStatus(false);
     _socketConnected = false;
     _isServerReachable = false;
@@ -112,7 +127,8 @@ class PosProvider extends ChangeNotifier {
   }) async {
     _productsProvider = productsProvider;
     _ordersProvider = ordersProvider;
-    if (restaurantId != null && restaurantId.isNotEmpty) _restaurantId = restaurantId;
+    if (restaurantId != null && restaurantId.isNotEmpty)
+      _restaurantId = restaurantId;
     await PosLocalStorage.init();
     await loadData(restaurantId: restaurantId, branchId: branchId);
   }
@@ -131,9 +147,9 @@ class PosProvider extends ChangeNotifier {
             ? branchId
             : restaurantId;
         if (productKey != null && productKey.isNotEmpty) {
-          await _productsProvider!.loadData();
+          await _productsProvider!.loadData(preferLocal: true);
         } else {
-          await _productsProvider!.loadData();
+          await _productsProvider!.loadData(preferLocal: true);
         }
       }
 
@@ -142,17 +158,21 @@ class PosProvider extends ChangeNotifier {
       if (areaKey.isNotEmpty) {
         final localAreas = await OfflineDatabaseService.getAreas(areaKey);
         if (localAreas.isNotEmpty) {
-          _areas = localAreas.map((a) => Area.fromJson({
-            'id': a['id'],
-            'name': a['name'],
-            'nameAr': a['name_ar'],
-            'deliveryFee': a['delivery_fee'],
-            'minOrder': a['min_order'],
-            'estimatedTime': a['estimated_time'],
-            'isActive': a['is_active'] == 1,
-            'createdAt': DateTime.now().toIso8601String(),
-            'updatedAt': DateTime.now().toIso8601String(),
-          })).toList();
+          _areas = localAreas
+              .map(
+                (a) => Area.fromJson({
+                  'id': a['id'],
+                  'name': a['name'],
+                  'nameAr': a['name_ar'],
+                  'deliveryFee': a['delivery_fee'],
+                  'minOrder': a['min_order'],
+                  'estimatedTime': a['estimated_time'],
+                  'isActive': a['is_active'] == 1,
+                  'createdAt': DateTime.now().toIso8601String(),
+                  'updatedAt': DateTime.now().toIso8601String(),
+                }),
+              )
+              .toList();
         } else {
           _areas = await PosLocalStorage.getAreas();
         }
@@ -172,7 +192,9 @@ class PosProvider extends ChangeNotifier {
   Future<void> loadWebOrdersStatus() async {
     // Local-first: read cached value from SQLite before any network call
     try {
-      final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+      final slug = await OfflineDatabaseService.getPreference(
+        'last_restaurant_slug',
+      );
       if (slug != null) {
         final row = await OfflineDatabaseService.getRestaurant(slug);
         if (row != null) {
@@ -180,7 +202,9 @@ class PosProvider extends ChangeNotifier {
           notifyListeners();
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Pos', 'loadWebOrdersStatus failed', e);
+    }
 
     // Background refresh — skip when no token (offline session)
     if (_apiService.token == null) return;
@@ -188,14 +212,22 @@ class PosProvider extends ChangeNotifier {
       final status = await _apiService.getWebOrdersStatus();
       if (status != null) {
         _isAcceptingWebOrders = status.acceptingWebOrders;
-        debugPrint('📡 Web orders status loaded: ${_isAcceptingWebOrders ? "مفعل" : "متوقف"}');
-        final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+        Log.d(
+          'Pos',
+          '📡 Web orders status loaded: ${_isAcceptingWebOrders ? "مفعل" : "متوقف"}',
+        );
+        final slug = await OfflineDatabaseService.getPreference(
+          'last_restaurant_slug',
+        );
         if (slug != null) {
-          await OfflineDatabaseService.updateWebOrdersStatus(slug, _isAcceptingWebOrders);
+          await OfflineDatabaseService.updateWebOrdersStatus(
+            slug,
+            _isAcceptingWebOrders,
+          );
         }
       }
     } catch (e) {
-      debugPrint('Error loading web orders status: $e');
+      Log.e('Pos', 'Error loading web orders status: $e');
     }
     notifyListeners();
   }
@@ -203,11 +235,17 @@ class PosProvider extends ChangeNotifier {
   void updateWebOrdersStatus(bool accepting) {
     _isAcceptingWebOrders = accepting;
     notifyListeners();
-    debugPrint('📡 Web orders status updated: ${accepting ? "مفعل" : "متوقف"}');
+    Log.d(
+      'Pos',
+      '📡 Web orders status updated: ${accepting ? "مفعل" : "متوقف"}',
+    );
     // Persist so the value survives a server restart
-    OfflineDatabaseService.getPreference('last_restaurant_slug').then((slug) {
-      if (slug != null) OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
-    }).catchError((_) {});
+    OfflineDatabaseService.getPreference('last_restaurant_slug')
+        .then((slug) {
+          if (slug != null)
+            OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
+        })
+        .catchError((_) {});
   }
 
   Future<bool> toggleWebOrders(bool newValue) async {
@@ -220,10 +258,16 @@ class PosProvider extends ChangeNotifier {
     // Persist locally immediately so the value survives if the server call fails
     Future<void> persistLocally(bool value) async {
       try {
-        final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
-        if (slug != null) await OfflineDatabaseService.updateWebOrdersStatus(slug, value);
-      } catch (_) {}
+        final slug = await OfflineDatabaseService.getPreference(
+          'last_restaurant_slug',
+        );
+        if (slug != null)
+          await OfflineDatabaseService.updateWebOrdersStatus(slug, value);
+      } catch (e) {
+        Log.w('Pos', 'persistLocally failed', e);
+      }
     }
+
     await persistLocally(newValue);
 
     _isToggling = true;
@@ -235,7 +279,10 @@ class PosProvider extends ChangeNotifier {
       if (result.success) {
         _isAcceptingWebOrders = result.acceptingWebOrders;
         await persistLocally(result.acceptingWebOrders);
-        debugPrint('✅ Web orders toggled to: ${result.acceptingWebOrders ? "مفعل" : "متوقف"}');
+        Log.d(
+          'Pos',
+          '✅ Web orders toggled to: ${result.acceptingWebOrders ? "مفعل" : "متوقف"}',
+        );
         _isToggling = false;
         notifyListeners();
         return true;
@@ -248,7 +295,7 @@ class PosProvider extends ChangeNotifier {
       notifyListeners();
       return false;
     } catch (e) {
-      debugPrint('Toggle web orders error: $e');
+      Log.e('Pos', 'Toggle web orders error: $e');
       // Network error — rollback optimistic update
       _isAcceptingWebOrders = !newValue;
       await persistLocally(!newValue);
@@ -275,29 +322,36 @@ class PosProvider extends ChangeNotifier {
 
   void connectSocket(String label) {
     // Guard: skip if we're already connecting/connected.
-    if (SocketService.currentRestaurantId == label) return;
+    if (SocketService.currentRestaurantId == label &&
+        SocketService.currentType == 'pos') {
+      return;
+    }
 
     final token = _apiService.token ?? '';
     if (token.isEmpty) {
-      debugPrint('⚠️ connectSocket: no JWT token yet — connecting without auth');
+      Log.w(
+        'Pos',
+        '⚠️ connectSocket: no JWT token yet — connecting without auth',
+      );
     }
 
     SocketService.connect(label, token, type: 'pos');
-    SocketService.onConnect(() {
+    void onConnected() {
       _socketConnected = true;
       _isOnline = true;
-      SocketService.emit('register_branch', {
-        'hasActiveCashier': true,
-        'hasActiveShift': _hasActiveShift,
-        'cashierName': LocalAuthService.currentUser?.name ?? '',
-      });
-      _ordersProvider?.loadWebOrders();
-      if (_restaurantId.isNotEmpty) _ordersProvider?.loadLocalOrders(_restaurantId);
+      emitPosStatus();
+      if (_isCashierScreenActive) {
+        _ordersProvider?.loadWebOrders();
+      }
+      if (_restaurantId.isNotEmpty)
+        _ordersProvider?.loadLocalOrders(_restaurantId);
       _startHeartbeat();
       _checkResetVersion();
-      debugPrint('📡 Socket connected & registered');
+      Log.d('Pos', '📡 Socket connected & registered');
       notifyListeners();
-    });
+    }
+
+    SocketService.onConnect(onConnected);
     SocketService.onDisconnect(() {
       _socketConnected = false;
       _isOnline = false;
@@ -316,22 +370,37 @@ class PosProvider extends ChangeNotifier {
       // ended, end it locally too.
       final serverShiftActive = data['hasActiveShift'] == true;
       if (_hasActiveShift && !serverShiftActive) {
-        debugPrint('🔄 Server reports shift ended — syncing local state');
+        Log.d('Pos', '🔄 Server reports shift ended — syncing local state');
         _hasActiveShift = false;
         ShiftService.updateSyncStatus(false);
         notifyListeners();
       }
     });
     SocketService.onAreasUpdated((_) => _handleAreasUpdated());
+
+    // When navigating from an admin-only session the socket already exists,
+    // so onConnect will not fire again. Register the POS state immediately.
+    if (SocketService.isConnected) onConnected();
   }
 
   void _handleOrderStatusUpdate(Map<String, dynamic> data) {
+    if (!_isCashierScreenActive) {
+      Log.d(
+        'Pos',
+        'Ignoring web order status event while cashier screen is closed',
+      );
+      return;
+    }
     _ordersProvider?.loadWebOrders();
     _ordersProvider?.loadOrders();
     notifyListeners();
   }
 
   void _handleWebOrderNew(Map<String, dynamic> data) {
+    if (!_isCashierScreenActive) {
+      Log.d('Pos', 'Ignoring web order event while cashier screen is closed');
+      return;
+    }
     _ordersProvider?.loadWebOrders();
     _ordersProvider?.loadOrders();
     notifyListeners();
@@ -351,7 +420,7 @@ class PosProvider extends ChangeNotifier {
         await PosLocalStorage.saveAreas(_areas);
       }
     } catch (e) {
-      debugPrint('Error refreshing areas: $e');
+      Log.e('Pos', 'Error refreshing areas: $e');
     }
     notifyListeners();
   }
@@ -382,7 +451,7 @@ class PosProvider extends ChangeNotifier {
   /// Emit POS status to server via socket (cashier/shift state).
   void emitPosStatus() {
     SocketService.emit('register_branch', {
-      'hasActiveCashier': true,
+      'hasActiveCashier': _isCashierScreenActive,
       'hasActiveShift': _hasActiveShift,
       'cashierName': LocalAuthService.currentUser?.name ?? '',
     });
@@ -414,15 +483,21 @@ class PosProvider extends ChangeNotifier {
     if (reachable && wasOffline) {
       loadWebOrdersStatus();
       _ordersProvider?.loadWebOrders();
-      if (_restaurantId.isNotEmpty) _ordersProvider?.loadLocalOrders(_restaurantId);
+      if (_restaurantId.isNotEmpty)
+        _ordersProvider?.loadLocalOrders(_restaurantId);
     }
   }
 
   Future<void> _persistWebOrdersStatus(bool accepting) async {
     try {
-      final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
-      if (slug != null) await OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
-    } catch (_) {}
+      final slug = await OfflineDatabaseService.getPreference(
+        'last_restaurant_slug',
+      );
+      if (slug != null)
+        await OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
+    } catch (e) {
+      Log.w('Pos', '_persistWebOrdersStatus failed', e);
+    }
   }
 
   /// Checks if the server has been reset since last check.
@@ -437,16 +512,22 @@ class PosProvider extends ChangeNotifier {
       final serverVersion = (body['version'] as String?) ?? '';
       if (serverVersion.isEmpty) return;
 
-      final cachedVersion = await OfflineDatabaseService.getPreference('reset_version') ?? '';
+      final cachedVersion =
+          await OfflineDatabaseService.getPreference('reset_version') ?? '';
       if (cachedVersion == serverVersion) return; // already up-to-date
 
-      debugPrint('🔄 Reset version mismatch (cached=$cachedVersion, server=$serverVersion) — clearing local cache');
+      Log.d(
+        'Pos',
+        '🔄 Reset version mismatch (cached=$cachedVersion, server=$serverVersion) — clearing local cache',
+      );
       await LocalDatabase.clearAllOperationalData();
-      await OfflineDatabaseService.savePreference('reset_version', serverVersion);
-      debugPrint('✅ Local cache cleared after detecting server reset');
+      await OfflineDatabaseService.savePreference(
+        'reset_version',
+        serverVersion,
+      );
+      Log.d('Pos', '✅ Local cache cleared after detecting server reset');
     } catch (e) {
-      debugPrint('⚠️ Could not check reset version: $e');
+      Log.w('Pos', '⚠️ Could not check reset version: $e');
     }
   }
-
 }

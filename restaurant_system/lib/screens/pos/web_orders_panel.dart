@@ -5,10 +5,12 @@ import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:restaurant_system/providers/branch_provider.dart';
 import 'package:restaurant_system/providers/pos_provider.dart';
+import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/shift_service.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/socket_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class WebOrdersPanel extends StatefulWidget {
   const WebOrdersPanel({super.key});
@@ -20,7 +22,8 @@ class WebOrdersPanel extends StatefulWidget {
 class _WebOrdersPanelState extends State<WebOrdersPanel> {
   List<WebOrder> _webOrders = [];
   final Set<String> _newCustomerOrderIds = {};
-  bool _isLoading = false; // no initial spinner — list shows empty then populates
+  bool _isLoading =
+      false; // no initial spinner — list shows empty then populates
   bool _isMounted = false;
   void Function(Map<String, dynamic>)? _onNewOrderHandler;
   void Function(Map<String, dynamic>)? _onAcceptedHandler;
@@ -47,7 +50,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!_isMounted) return;
       final orderId = data['orderId'] as String?;
       if (orderId == null) return;
-      debugPrint('✅ Order $orderId accepted - removing from panel');
+      Log.d('WebOrdersPanel', '✅ Order $orderId accepted - removing from panel');
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
         _newCustomerOrderIds.remove(orderId);
@@ -59,7 +62,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!_isMounted) return;
       final orderId = data['orderId'] as String?;
       if (orderId == null) return;
-      debugPrint('❌ Order $orderId rejected - removing from panel');
+      Log.e('WebOrdersPanel', '❌ Order $orderId rejected - removing from panel');
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
         _newCustomerOrderIds.remove(orderId);
@@ -71,7 +74,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!_isMounted) return;
       final orderId = data['orderId'] as String?;
       if (orderId == null) return;
-      debugPrint('🚫 Order $orderId cancelled - removing from panel');
+      Log.d('WebOrdersPanel', '🚫 Order $orderId cancelled - removing from panel');
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
       });
@@ -83,7 +86,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!_isMounted) return;
       final orderId = data['orderId'] as String?;
       if (orderId == null) return;
-      debugPrint('⏰ Order $orderId expired - removing from panel');
+      Log.d('WebOrdersPanel', '⏰ Order $orderId expired - removing from panel');
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
       });
@@ -107,7 +110,9 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
             order.customerPhone,
           );
           isNewCustomer = existing == null;
-        } catch (_) {}
+        } catch (e) {
+          Log.w('WebOrdersPanel', '_handleNewWebOrder failed', e);
+        }
       }
 
       if (!_isMounted) return;
@@ -117,7 +122,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         if (isNewCustomer) _newCustomerOrderIds.add(order.id);
       });
     } catch (e) {
-      debugPrint('_handleNewWebOrder: $e');
+      Log.d('WebOrdersPanel', '_handleNewWebOrder: $e');
     }
   }
 
@@ -126,15 +131,16 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
     try {
       final api = context.read<RestaurantApiService>();
       final authProvider = context.read<AuthProvider>();
-      debugPrint('📡 _loadWebOrders: token=${api.token != null ? 'non-null' : 'NULL'}');
+      Log.d('WebOrdersPanel', 
+        '📡 _loadWebOrders: token=${api.token != null ? 'non-null' : 'NULL'}',
+      );
       final orders = await api.getPendingWebOrders();
       if (_isMounted) {
-        debugPrint('📡 _loadWebOrders: got ${orders.length} orders from API');
+        Log.d('WebOrdersPanel', '📡 _loadWebOrders: got ${orders.length} orders from API');
         final pending = orders.where((o) => o.isPending).toList();
-        debugPrint('📡 _loadWebOrders: ${pending.length} pending after filter');
+        Log.d('WebOrdersPanel', '📡 _loadWebOrders: ${pending.length} pending after filter');
         final newIds = <String>{};
-        final restaurantId =
-            authProvider.currentUser?.restaurantId;
+        final restaurantId = authProvider.currentUser?.restaurantId;
         if (restaurantId != null) {
           for (final o in pending) {
             if (o.customerPhone.isNotEmpty) {
@@ -155,10 +161,12 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
             ..addAll(newIds);
           _isLoading = false;
         });
-        debugPrint('📡 _loadWebOrders: setState complete, _webOrders=${_webOrders.length}');
+        Log.d('WebOrdersPanel', 
+          '📡 _loadWebOrders: setState complete, _webOrders=${_webOrders.length}',
+        );
       }
     } catch (e) {
-      debugPrint('❌ _loadWebOrders error: $e');
+      Log.e('WebOrdersPanel', '❌ _loadWebOrders error: $e');
       if (_isMounted) setState(() => _isLoading = false);
     }
   }
@@ -211,15 +219,14 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       // payload (order.restaurantId) — they can differ for multi-branch setups
       // and would cause the order to be saved under the wrong restaurant_id,
       // making it invisible to every screen that queries by the current branchId.
-      final branchId = branchProvider.currentBranchId
-          ?? authProvider.currentUser?.branchId
-          ?? authProvider.currentUser?.restaurantId
-          ?? 'default';
+      final branchId =
+          branchProvider.currentBranchId ??
+          authProvider.currentUser?.branchId ??
+          authProvider.currentUser?.restaurantId ??
+          'default';
 
       String? webNumber;
       try {
-        webNumber = await ShiftService.getNextOrderNumber(branchId, isWeb: true);
-
         // Persist to local DB so the orders list shows the web number.
         // Use the server's Order ID if available (result.orderId), otherwise the
         // web order's own ID.  _mergeOrders will only update status/payment on
@@ -229,17 +236,18 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         // Assign to the active cashier shift so web orders appear in shift
         // reports and All Orders screen (same as POS order flow in cart_panel).
         final activeShift = await ShiftService.getActiveShift(
-            branchId.isNotEmpty ? branchId : 'default');
+          branchId.isNotEmpty ? branchId : 'default',
+        );
         final activeShiftId = activeShift?['id'] as String?;
+        final isPickup = order.orderType.toUpperCase().startsWith('PICKUP');
 
-        await OfflineDatabaseService.saveOrder({
+        final orderToSave = <String, dynamic>{
           'id': localId,
           'branchId': branchId,
           'restaurantId': branchId,
           'orderNumber': order.orderNumber,
-          'simpleOrderNumber': webNumber,
           'type': order.orderType,
-          'status': 'ACCEPTED',
+          'status': isPickup ? 'COMPLETED' : 'ACCEPTED',
           'source': 'WEB',
           'customerName': order.customerName,
           'customerPhone': order.customerPhone,
@@ -249,22 +257,44 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           'subtotal': order.subtotal,
           'total': order.total,
           'notes': order.notes,
-          'isPaid': order.isPaid,
+          'isPaid': isPickup || order.isPaid,
           'isSynced': true,
           'createdAt': order.createdAt.toIso8601String(),
           'shiftId': ?activeShiftId,
           'items': order.items.map((i) => i.toJson()).toList(),
-        });
+        };
+        if (activeShiftId != null) {
+          final saved = await LocalDatabase.saveOrderWithNextShiftNumber(
+            shiftId: activeShiftId,
+            orderData: orderToSave,
+            isWeb: true,
+            enqueueForSync: false,
+          );
+          webNumber = saved.number;
+        } else {
+          webNumber = await ShiftService.getNextOrderNumber(
+            branchId,
+            isWeb: true,
+          );
+          orderToSave['simpleOrderNumber'] = webNumber;
+          await OfflineDatabaseService.saveOrder(orderToSave);
+        }
       } catch (e, stack) {
-        debugPrint('❌ Web order save failed (order will not appear in lists): $e\n$stack');
-        if (_isMounted) _showMessage('تم القبول ولكن فشل حفظ الطلب محلياً', Colors.orange);
+        Log.e('WebOrdersPanel', 
+          '❌ Web order save failed (order will not appear in lists): $e\n$stack',
+        );
+        if (_isMounted)
+          _showMessage('تم القبول ولكن فشل حفظ الطلب محلياً', Colors.orange);
       }
 
       // Print kitchen receipt with the assigned web number
       try {
-        await printService.printKitchenReceiptFromWebOrder(order, simpleOrderNumber: webNumber);
+        await printService.printKitchenReceiptFromWebOrder(
+          order,
+          simpleOrderNumber: webNumber,
+        );
       } catch (e) {
-        debugPrint('⚠️ Kitchen print error: $e');
+        Log.e('WebOrdersPanel', '⚠️ Kitchen print error: $e');
         if (_isMounted) {
           _showMessage(
             'تم القبول ولكن فشلت طباعة المطبخ:\n${e.toString().replaceFirst("Exception: ", "")}',
@@ -272,12 +302,11 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           );
         }
       }
-
     } catch (e) {
       if (e.toString().contains('already_processed')) {
         return;
       }
-      debugPrint('Error accepting order: $e');
+      Log.e('WebOrdersPanel', 'Error accepting order: $e');
       if (_isMounted) {
         _loadWebOrders();
         _showMessage('فشل قبول الطلب', Colors.red);
@@ -310,17 +339,19 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       // Write to local DB so the order appears in All Orders with status=REJECTED.
       // Must not appear in Unpaid Orders (that query already excludes REJECTED).
       // branchId from session — same logic as _acceptOrder.
-      final branchId = branchProvider.currentBranchId
-          ?? authProvider.currentUser?.branchId
-          ?? authProvider.currentUser?.restaurantId
-          ?? 'default';
+      final branchId =
+          branchProvider.currentBranchId ??
+          authProvider.currentUser?.branchId ??
+          authProvider.currentUser?.restaurantId ??
+          'default';
       final localId = result.orderId ?? order.id;
 
       // Assign to the active cashier shift so rejected web orders appear in shift
       // reports and All Orders screen (same flow as _acceptOrder).
       final currentUser = authProvider.currentUser;
       final activeShift = await ShiftService.getActiveShift(
-          branchId.isNotEmpty ? branchId : 'default');
+        branchId.isNotEmpty ? branchId : 'default',
+      );
       final activeShiftId = activeShift?['id'] as String?;
       final nowMs = DateTime.now().millisecondsSinceEpoch;
 
@@ -348,17 +379,19 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           'rejectedById': currentUser?.id,
           'rejectedByName': currentUser?.name,
           'rejectionReason': reason,
-          'rejectedAt': DateTime.fromMillisecondsSinceEpoch(nowMs).toIso8601String(),
+          'rejectedAt': DateTime.fromMillisecondsSinceEpoch(
+            nowMs,
+          ).toIso8601String(),
           'items': order.items.map((i) => i.toJson()).toList(),
         });
       } catch (e, stack) {
-        debugPrint('❌ Rejected order save failed: $e\n$stack');
+        Log.e('WebOrdersPanel', '❌ Rejected order save failed: $e\n$stack');
       }
     } catch (e) {
       if (e.toString().contains('already_processed')) {
         return;
       }
-      debugPrint('Error rejecting order: $e');
+      Log.e('WebOrdersPanel', 'Error rejecting order: $e');
       if (_isMounted) {
         _loadWebOrders();
         _showMessage('فشل رفض الطلب', Colors.red);
@@ -521,7 +554,11 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
               // ── Header: order number + type + total ──
               Row(
                 children: [
-                  const Icon(Icons.shopping_cart, size: 16, color: Colors.orange),
+                  const Icon(
+                    Icons.shopping_cart,
+                    size: 16,
+                    color: Colors.orange,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -533,7 +570,10 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: order.orderType == 'DELIVERY'
                           ? Colors.blue.withAlpha(26)
@@ -564,16 +604,25 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
                     child: Row(
                       children: [
                         Flexible(
-                          child: Text(order.customerName, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                          child: Text(
+                            order.customerName,
+                            style: const TextStyle(fontSize: 13),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                         if (_newCustomerOrderIds.contains(order.id)) ...[
                           const SizedBox(width: 6),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
                             decoration: BoxDecoration(
                               color: Colors.red.withAlpha(26),
                               borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: Colors.red.withAlpha(77)),
+                              border: Border.all(
+                                color: Colors.red.withAlpha(77),
+                              ),
                             ),
                             child: const Text(
                               'عميل جديد',
@@ -592,18 +641,25 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
                     const SizedBox(width: 8),
                     Icon(Icons.phone, size: 14, color: Colors.grey[400]),
                     const SizedBox(width: 4),
-                    Text(order.customerPhone, style: TextStyle(fontSize: 12, color: Colors.grey[700])),
+                    Text(
+                      order.customerPhone,
+                      style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                    ),
                   ],
                 ],
               ),
-              if (order.deliveryAddress != null && order.deliveryAddress!.isNotEmpty) ...[
+              if (order.deliveryAddress != null &&
+                  order.deliveryAddress!.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Row(
                   children: [
                     const Icon(Icons.location_on, size: 14, color: Colors.red),
                     const SizedBox(width: 4),
                     Expanded(
-                      child: Text(order.deliveryAddress!, style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                      child: Text(
+                        order.deliveryAddress!,
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
                     ),
                   ],
                 ),
@@ -615,7 +671,10 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
                     const Icon(Icons.notes, size: 14, color: Colors.orange),
                     const SizedBox(width: 4),
                     Expanded(
-                      child: Text('ملاحظات: ${order.notes!}', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                      child: Text(
+                        'ملاحظات: ${order.notes!}',
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
                     ),
                   ],
                 ),
@@ -633,68 +692,108 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('المنتجات:',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey[700])),
+                      Text(
+                        'المنتجات:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey[700],
+                        ),
+                      ),
                       const SizedBox(height: 4),
-                      ...order.items.map((item) => Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('• ', style: TextStyle(fontSize: 13)),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(child: Text(item.productName, style: const TextStyle(fontSize: 13))),
-                                      Text(
-                                        '${item.totalPrice.toStringAsFixed(0)} ج.م',
-                                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                                      ),
-                                    ],
-                                  ),
-                                  Row(
-                                    children: [
-                                      Text(
-                                        'الكمية: ${item.quantity}',
-                                        style: TextStyle(fontSize: 11, color: Colors.grey[500]),
-                                      ),
-                                      if (item.sizeName != null && item.sizeName!.isNotEmpty) ...[
-                                        const SizedBox(width: 8),
+                      ...order.items.map(
+                        (item) => Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('• ', style: TextStyle(fontSize: 13)),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            item.productName,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                        ),
                                         Text(
-                                          'الحجم: ${item.sizeName}',
-                                          style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                                          '${item.totalPrice.toStringAsFixed(0)} ج.م',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 13,
+                                          ),
                                         ),
                                       ],
-                                    ],
-                                  ),
-                                  if (item.extras.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 2),
-                                      child: Wrap(
-                                        spacing: 4,
-                                        runSpacing: 2,
-                                        children: item.extras.map((e) => Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: Colors.amber.withAlpha(20),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: Text(
-                                            '+ ${e.extraName} ${e.totalPrice.toStringAsFixed(0)} ج.م',
-                                            style: TextStyle(fontSize: 10, color: Colors.brown[600]),
-                                          ),
-                                        )).toList(),
-                                      ),
                                     ),
-                                ],
+                                    Row(
+                                      children: [
+                                        Text(
+                                          'الكمية: ${item.quantity}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.grey[500],
+                                          ),
+                                        ),
+                                        if (item.sizeName != null &&
+                                            item.sizeName!.isNotEmpty) ...[
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            'الحجم: ${item.sizeName}',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: Colors.grey[500],
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    if (item.extras.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Wrap(
+                                          spacing: 4,
+                                          runSpacing: 2,
+                                          children: item.extras
+                                              .map(
+                                                (e) => Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 4,
+                                                        vertical: 1,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.amber
+                                                        .withAlpha(20),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          4,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    '+ ${e.extraName} ${e.totalPrice.toStringAsFixed(0)} ج.م',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      color: Colors.brown[600],
+                                                    ),
+                                                  ),
+                                                ),
+                                              )
+                                              .toList(),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      )),
+                      ),
                     ],
                   ),
                 ),
@@ -713,9 +812,20 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('المجموع الفرعي:', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
-                        Text('${order.subtotal.toStringAsFixed(0)} ج.م',
-                            style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                        Text(
+                          'المجموع الفرعي:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey[600],
+                          ),
+                        ),
+                        Text(
+                          '${order.subtotal.toStringAsFixed(0)} ج.م',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey[600],
+                          ),
+                        ),
                       ],
                     ),
                     if (order.deliveryFee > 0) ...[
@@ -723,9 +833,20 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('رسوم التوصيل:', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
-                          Text('${order.deliveryFee.toStringAsFixed(0)} ج.م',
-                              style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                          Text(
+                            'رسوم التوصيل:',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                          Text(
+                            '${order.deliveryFee.toStringAsFixed(0)} ج.م',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey[600],
+                            ),
+                          ),
                         ],
                       ),
                     ],
@@ -733,10 +854,20 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('الإجمالي:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        const Text(
+                          'الإجمالي:',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
                         Text(
                           '${order.total.toStringAsFixed(0)} ج.م',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.green),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: Colors.green,
+                          ),
                         ),
                       ],
                     ),
@@ -822,12 +953,16 @@ class _RejectReasonDialogState extends State<_RejectReasonDialog> {
             onChanged: (v) => setState(() => _selected = v),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: _predefined.map((reason) => RadioListTile<String>(
-                    value: reason,
-                    title: Text(reason, textAlign: TextAlign.right),
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                  )).toList(),
+              children: _predefined
+                  .map(
+                    (reason) => RadioListTile<String>(
+                      value: reason,
+                      title: Text(reason, textAlign: TextAlign.right),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                    ),
+                  )
+                  .toList(),
             ),
           ),
           if (_selected == 'سبب آخر') ...[

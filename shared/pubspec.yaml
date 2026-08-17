@@ -1,5 +1,5 @@
 name: quickserve_shared
-description: Shared models, providers, services, utils, and widgets for QuickServe apps
+description: Shared models, providers, services, utils, and widgets for RestoPOS apps
 version: 1.0.0
 publish_to: none
 

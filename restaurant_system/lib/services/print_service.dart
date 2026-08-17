@@ -10,9 +10,11 @@ import 'package:quickserve_shared/models/order_model.dart';
 import 'package:quickserve_shared/models/web_order_model.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/providers/time_settings_provider.dart';
-import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/esc_pos_helper.dart';
+import 'package:restaurant_system/services/receipt_fonts.dart';
+import 'package:restaurant_system/services/raster_receipt.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 // ---------------------------------------------------------------------------
 // PrintService
@@ -24,12 +26,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 enum PrinterLiveStatus { offline, present, ready }
 
 class PrintService {
-  final RestaurantApiService _api;
-
   // Simple in-memory printer config cache — invalidated when admin changes settings.
   List<Map<String, dynamic>>? _printerCache;
 
-  PrintService(this._api);
+  // Kept as a construction argument for the existing provider wiring; printer
+  // configuration and printing are intentionally device-local.
+  PrintService(Object? _);
 
   // ── Cache control ──────────────────────────────────────────────────────────
 
@@ -39,25 +41,44 @@ class PrintService {
 
   Future<List<Map<String, dynamic>>> _getPrinters() async {
     if (_printerCache != null) return _printerCache!;
-    try {
-      final fetched = await _api.getPrinters();
-      _printerCache = fetched;
-      // Persist so print works offline after at least one successful fetch
-      final prefs = await SharedPreferences.getInstance();
-      prefs.setString(_kPrintersKey, jsonEncode(fetched));
-      return _printerCache!;
-    } catch (_) {
-      // API unavailable — try SharedPreferences fallback
+
+    Future<List<Map<String, dynamic>>> fromCache() async {
       try {
         final prefs = await SharedPreferences.getInstance();
         final cached = prefs.getString(_kPrintersKey);
         if (cached != null && cached.isNotEmpty) {
           final list = jsonDecode(cached) as List;
-          _printerCache = list.cast<Map<String, dynamic>>();
+          return list.cast<Map<String, dynamic>>();
+        }
+      } catch (e) {
+        Log.w('Print', 'invalidatePrinterCache failed', e);
+      }
+      return [];
+    }
+
+    try {
+      // Printer configuration is device-local. Do not contact the backend
+      // during startup or printing.
+      final fetched = await fromCache();
+      // getPrinters() swallows connection errors internally and returns []
+      // rather than throwing — printing must work fully offline, so an
+      // empty result is never allowed to wipe an already-populated cache;
+      // fall back to the cache instead of trusting the empty response.
+      if (fetched.isEmpty) {
+        final cached = await fromCache();
+        if (cached.isNotEmpty) {
+          _printerCache = cached;
           return _printerCache!;
         }
-      } catch (_) {}
-      return [];
+      }
+      _printerCache = fetched;
+      final prefs = await SharedPreferences.getInstance();
+      prefs.setString(_kPrintersKey, jsonEncode(fetched));
+      return _printerCache!;
+    } catch (_) {
+      final cached = await fromCache();
+      _printerCache = cached;
+      return _printerCache!;
     }
   }
 
@@ -100,7 +121,9 @@ class PrintService {
       final name = (printer['name'] as String? ?? '').trim();
       final target = address.isNotEmpty ? address : name;
 
-      if ((connection == 'USB' || connection == 'WINDOWS' || connection == 'BLUETOOTH') &&
+      if ((connection == 'USB' ||
+              connection == 'WINDOWS' ||
+              connection == 'BLUETOOTH') &&
           target.isNotEmpty) {
         final info = await getPrinterStatus(target);
         return info['online'] == true
@@ -136,6 +159,111 @@ class PrintService {
   /// Dispatch a pre-built PDF to the active INVOICE printer (used by report receipt).
   Future<void> printReportPdf(Uint8List pdfBytes) =>
       _dispatch(pdfBytes, role: 'INVOICE');
+
+  /// Prints a report to the active INVOICE printer as ONE continuous strip.
+  ///
+  /// Instead of handing the PDF to the Windows driver (which pages/clips it and
+  /// silently dropped long shift reports), the PDF is rasterised to a single
+  /// tall 1-bit image and streamed as raw ESC/POS raster — the printer feeds
+  /// paper until the whole report is printed, then cuts. Used only for the
+  /// shift-close report; ordinary receipts still use the PDF path.
+  ///
+  /// A PDF-connection printer (inkjet/laser) can't take raster, so it falls
+  /// back to the normal PDF print for that printer only.
+  Future<void> printReportContinuous(
+    Uint8List pdfBytes, {
+    int dots = RasterReceipt.defaultDots,
+  }) async {
+    try {
+      final printers = await _getPrinters();
+      await _printLog(
+        'printReportContinuous: ${printers.length} printer(s) in cache: '
+        '${printers.map((p) => "${p['name']}/${p['connection']}/active=${p['isActive']}/type=${p['type']}").join(', ')}',
+      );
+      final relevant = printers.where((p) {
+        final type = (p['type'] as String? ?? '').toUpperCase();
+        return p['isActive'] == true && (type == 'INVOICE' || type == 'BOTH');
+      }).toList();
+
+      if (relevant.isEmpty) {
+        Log.w('Print', 
+          '⚠️ printReportContinuous: no active INVOICE printer — skipping',
+        );
+        await _printLog(
+          'printReportContinuous: no active INVOICE/BOTH printer found — nothing to print',
+        );
+        _notify(
+          'لا توجد طابعة فواتير مفعّلة — راجع إعدادات الطابعة',
+          error: true,
+        );
+        return;
+      }
+
+      // Rasterise once, reuse for every thermal printer.
+      Uint8List? rasterBytes;
+
+      for (final printer in relevant) {
+        final connection =
+            (printer['connection'] as String? ??
+                    printer['connectionType'] as String? ??
+                    '')
+                .toUpperCase();
+        final address = (printer['address'] as String? ?? '').trim();
+        final name = (printer['name'] as String? ?? '').trim();
+        final target = address.isNotEmpty ? address : name;
+        if (target.isEmpty) {
+          await _printLog(
+            'printReportContinuous: skipping printer "$name" — no address/name to target',
+          );
+          continue;
+        }
+
+        if (connection == 'PDF') {
+          // Inkjet/laser can't render raster — send the PDF instead.
+          await Printing.directPrintPdf(
+            printer: Printer(url: target),
+            onLayout: (_) async => pdfBytes,
+          );
+          continue;
+        }
+
+        rasterBytes ??= await RasterReceipt.encodePdf(pdfBytes, dots: dots);
+        await _printLog(
+          'printReportContinuous: rasterised ${rasterBytes.length} bytes '
+          'for connection=$connection target="$target" dots=$dots',
+        );
+        // init(2) + feed(3) + cut(3) = 8 bytes with no actual image data —
+        // means Printing.raster() produced zero pages (malformed PDF or
+        // rasterisation unsupported), so the printer would only feed/cut
+        // blank paper.
+        if (rasterBytes.length <= 8) {
+          await _printLog(
+            'printReportContinuous: raster is empty (no image data) — aborting',
+          );
+          _notify(
+            'فشل تجهيز صورة التقرير — لم يتم إرسال شيء للطابعة',
+            error: true,
+          );
+          continue;
+        }
+
+        if (connection == 'TCP') {
+          await _dispatchViaTcp(rasterBytes, address: target);
+        } else {
+          // USB / WINDOWS / BLUETOOTH — raw bytes via the Win32 spooler.
+          await _sendRawFileToWindowsPrinter(rasterBytes, printerName: target);
+        }
+        Log.d('Print', 
+          '🖨️ Continuous report sent → $connection $target '
+          '(${rasterBytes.length} bytes)',
+        );
+      }
+    } catch (e, st) {
+      Log.e('Print', '❌ printReportContinuous error: $e\n$st');
+      await _printLog('printReportContinuous EXCEPTION: $e');
+      _notify('خطأ أثناء طباعة التقرير: $e', error: true);
+    }
+  }
 
   /// Kitchen receipt — no logo, item list only.
   Future<void> printKitchenReceipt(Order order) => _printKitchen(order);
@@ -181,7 +309,7 @@ class PrintService {
       }).toList();
 
       if (invoicePrinters.isEmpty) {
-        debugPrint('⚠️ openCashDrawer: no active invoice printer configured');
+        Log.w('Print', '⚠️ openCashDrawer: no active invoice printer configured');
         return;
       }
 
@@ -197,14 +325,14 @@ class PrintService {
 
         if (connection == 'TCP' && target.isNotEmpty) {
           await _dispatchViaTcp(drawerKick, address: target);
-          debugPrint('✅ Cash drawer kick sent via TCP → $target');
+          Log.d('Print', '✅ Cash drawer kick sent via TCP → $target');
         } else if ((connection == 'USB' || connection == 'WINDOWS') &&
             target.isNotEmpty) {
           await _sendRawToWindowsPrinter(drawerKick, printerName: target);
         }
       }
     } catch (e) {
-      debugPrint('⚠️ openCashDrawer error: $e');
+      Log.e('Print', '⚠️ openCashDrawer error: $e');
     }
   }
 
@@ -259,20 +387,286 @@ public class RawPrint {
         script,
       ]);
       if (result.exitCode == 0) {
-        debugPrint(
+        Log.d('Print', 
           '✅ Cash drawer kick sent via Windows spooler → $printerName',
         );
       } else {
-        debugPrint('⚠️ Cash drawer Windows spooler error: ${result.stderr}');
+        Log.e('Print', '⚠️ Cash drawer Windows spooler error: ${result.stderr}');
       }
     } catch (e) {
-      debugPrint('⚠️ Cash drawer Windows process error: $e');
+      Log.e('Print', '⚠️ Cash drawer Windows process error: $e');
+    }
+  }
+
+  /// Writes a LARGE raw byte payload (e.g. a rasterised report, tens/hundreds
+  /// of KB) to a Windows USB thermal printer via the Win32 spooler.
+  ///
+  /// Unlike [_sendRawToWindowsPrinter], the bytes are written to a temp file
+  /// and read back by PowerShell — embedding a big array directly in the
+  /// command line would blow past the command-length limit.
+  ///
+  /// IMPORTANT: OpenPrinter is called with an explicit PRINTER_DEFAULTS
+  /// requesting PRINTER_ACCESS_USE. Passing a null pDefault (as the previous
+  /// version did) can hand back a handle that's only good for reading/
+  /// enumeration — StartDocPrinter/WritePrinter then silently return FALSE
+  /// (no exception, exit code still 0), which is indistinguishable from
+  /// "nothing to print". Every step's return value is now checked and
+  /// reported so a failure is never silent again.
+  Future<void> _sendRawFileToWindowsPrinter(
+    Uint8List bytes, {
+    required String printerName,
+  }) async {
+    await _printLog(
+      'printReportContinuous: sending ${bytes.length} bytes '
+      'to printer "$printerName"',
+    );
+    File? tmp;
+    try {
+      final dir = await getTemporaryDirectory();
+      tmp = File(
+        '${dir.path}/qs_raw_${DateTime.now().microsecondsSinceEpoch}.bin',
+      );
+      await tmp.writeAsBytes(bytes, flush: true);
+      await _printLog(
+        '  temp file: ${tmp.path} (${await tmp.length()} bytes on disk)',
+      );
+      final safePath = tmp.path;
+
+      // Printer name and file path are declared as PowerShell variables via
+      // single-quoted literal assignments (with any embedded single quotes
+      // doubled, PowerShell's own escape convention) instead of being
+      // interpolated inline inside the script's double-quoted strings. This
+      // makes the script immune to ANY character the printer name or path
+      // might contain — including a stray double-quote, which previously
+      // broke the script's own quoting (`\"` is not a valid PowerShell
+      // escape and produced a parse error: "Unexpected token 'XP-80C\"'").
+      String psSingleQuoted(String s) => "'${s.replaceAll("'", "''")}'";
+      final printerNameVar = psSingleQuoted(printerName);
+      final safePathVar = psSingleQuoted(safePath);
+
+      final script =
+          '''
+\$printerName = $printerNameVar
+\$filePath = $safePathVar
+
+# Guard against redefining the type if a stale instance of it is somehow
+# already loaded in this PowerShell session (each Process.run spawns a fresh
+# powershell.exe, so this is normally a no-op, but it costs nothing and
+# avoids a "type already exists" error if that ever isn't true).
+if (-not ([System.Management.Automation.PSTypeName]'RawPrintFile').Type) {
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public class RawPrintFile {
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)]
+  public struct PrinterDefaults { public IntPtr pDatatype; public IntPtr pDevMode; public int DesiredAccess; }
+  [DllImport("winspool.Drv", CharSet=CharSet.Ansi, SetLastError=true)]
+  public static extern bool OpenPrinter(string n, out IntPtr h, ref PrinterDefaults d);
+  [DllImport("winspool.Drv", SetLastError=true)]
+  public static extern bool ClosePrinter(IntPtr h);
+  [DllImport("winspool.Drv", CharSet=CharSet.Ansi, SetLastError=true)]
+  public static extern int StartDocPrinterA(IntPtr h, int lv, ref DocInfo di);
+  [DllImport("winspool.Drv", SetLastError=true)]
+  public static extern bool EndDocPrinter(IntPtr h);
+  [DllImport("winspool.Drv", SetLastError=true)]
+  public static extern bool StartPagePrinter(IntPtr h);
+  [DllImport("winspool.Drv", SetLastError=true)]
+  public static extern bool EndPagePrinter(IntPtr h);
+  [DllImport("winspool.Drv", SetLastError=true)]
+  public static extern bool WritePrinter(IntPtr h, byte[] b, int n, out int w);
+  // The real Win32 DOC_INFO_1 struct is exactly these three string pointers
+  // — it has NO cbSize field. Adding one (as an earlier version of this code
+  // did) shifts every field's memory offset, so StartDocPrinterA reads
+  // garbage as a string pointer and crashes with AccessViolationException
+  // the moment it tries to dereference it.
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)]
+  public struct DocInfo { public string pDocName; public string pOutputFile; public string pDatatype; }
+}
+"@ -ErrorAction Stop
+}
+
+\$result = [ordered]@{}
+try {
+  \$result["requestedPrinterName"] = \$printerName
+  \$result["installedPrinters"] = @(Get-Printer -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+
+  \$bytes = [System.IO.File]::ReadAllBytes(\$filePath)
+  \$result["bytesRead"] = \$bytes.Length
+  if (\$bytes.Length -eq 0) { throw "temp file is empty - nothing to print" }
+
+  \$PRINTER_ACCESS_USE = 0x00000008
+  \$defaults = New-Object RawPrintFile+PrinterDefaults
+  \$defaults.pDatatype = [IntPtr]::Zero
+  \$defaults.pDevMode  = [IntPtr]::Zero
+  \$defaults.DesiredAccess = \$PRINTER_ACCESS_USE
+
+  \$h = [IntPtr]::Zero
+  \$okOpen = [RawPrintFile]::OpenPrinter(\$printerName, [ref]\$h, [ref]\$defaults)
+  \$result["OpenPrinter"] = \$okOpen
+  \$result["OpenPrinter.LastError"] = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+
+  if (-not \$okOpen) {
+    # Retry with NULL defaults — some drivers reject an explicit access
+    # mask on OpenPrinter but work fine for the default (implicit) access
+    # level, which is all StartDocPrinter/WritePrinter actually need.
+    \$hRetry = [IntPtr]::Zero
+    \$nullDefaults = New-Object RawPrintFile+PrinterDefaults
+    \$okOpenRetry = [RawPrintFile]::OpenPrinter(\$printerName, [ref]\$hRetry, [ref]\$nullDefaults)
+    \$result["OpenPrinter.retryWithNullDefaults"] = \$okOpenRetry
+    \$result["OpenPrinter.retryWithNullDefaults.LastError"] = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+    if (\$okOpenRetry) {
+      \$h = \$hRetry
+      \$okOpen = \$true
+    }
+  }
+
+  if (-not \$okOpen) { throw ("OpenPrinter failed for " + \$printerName) }
+
+  \$di = New-Object RawPrintFile+DocInfo
+  \$di.pDocName = "ShiftReport"; \$di.pDatatype = "RAW"
+  \$job = [RawPrintFile]::StartDocPrinterA(\$h, 1, [ref]\$di)
+  \$result["StartDocPrinter"] = \$job
+  \$result["StartDocPrinter.LastError"] = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+  if (\$job -eq 0) { throw "StartDocPrinter failed" }
+
+  \$okPage = [RawPrintFile]::StartPagePrinter(\$h)
+  \$result["StartPagePrinter"] = \$okPage
+  if (-not \$okPage) { throw "StartPagePrinter failed" }
+
+  \$w = 0
+  \$okWrite = [RawPrintFile]::WritePrinter(\$h, \$bytes, \$bytes.Length, [ref]\$w)
+  \$result["WritePrinter"] = \$okWrite
+  \$result["WritePrinter.LastError"] = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+  \$result["bytesWritten"] = \$w
+  if (-not \$okWrite) { throw "WritePrinter failed" }
+
+  [RawPrintFile]::EndPagePrinter(\$h) | Out-Null
+  [RawPrintFile]::EndDocPrinter(\$h) | Out-Null
+  [RawPrintFile]::ClosePrinter(\$h) | Out-Null
+  \$result["success"] = \$true
+} catch {
+  \$result["success"] = \$false
+  \$result["exception"] = \$_.Exception.Message
+}
+\$result | ConvertTo-Json -Compress
+''';
+
+      final result = await Process.run('powershell', [
+        '-NonInteractive',
+        '-NoProfile',
+        '-Command',
+        script,
+      ]);
+      final stdout = result.stdout.toString().trim();
+      final stderr = result.stderr.toString().trim();
+      await _printLog('  powershell exitCode=${result.exitCode}');
+      if (stdout.isNotEmpty) await _printLog('  stdout: $stdout');
+      if (stderr.isNotEmpty) await _printLog('  stderr: $stderr');
+
+      bool success = false;
+      String reason = 'exitCode=${result.exitCode}';
+      try {
+        final parsed = jsonDecode(stdout) as Map<String, dynamic>;
+        success =
+            parsed['success'] == true &&
+            (parsed['bytesWritten'] as num? ?? 0) > 0;
+        if (success) {
+          reason = 'wrote ${parsed['bytesWritten']} bytes';
+        } else {
+          final openErr = parsed['OpenPrinter.LastError'];
+          final installed = (parsed['installedPrinters'] as List?)?.join(', ');
+          final exact =
+              installed != null &&
+              (parsed['installedPrinters'] as List).contains(printerName);
+          reason =
+              '${parsed['exception'] ?? 'unknown error'}'
+              '${openErr != null ? ' (Win32 error $openErr)' : ''}'
+              '${installed != null ? ' — installed printers: [$installed]'
+                        '${exact ? '' : ' — NAME NOT FOUND IN THIS LIST'}' : ''}';
+        }
+      } catch (_) {
+        reason = stderr.isNotEmpty
+            ? stderr
+            : 'invalid response from spooler script';
+      }
+
+      if (success) {
+        Log.d('Print', 
+          '✅ Raw report sent via Windows spooler → $printerName ($reason)',
+        );
+        await _printLog('  RESULT: success ($reason)');
+        _notify('تمت طباعة التقرير بنجاح ✅');
+      } else {
+        Log.e('Print', '❌ Raw report spooler FAILED → $printerName ($reason)');
+        await _printLog('  RESULT: FAILED — $reason');
+        // Full detail always goes to the log file; the on-screen message is
+        // truncated so it stays readable in a SnackBar.
+        final shortReason = reason.length > 160
+            ? '${reason.substring(0, 160)}…'
+            : reason;
+        _notify('فشلت طباعة التقرير: $shortReason', error: true);
+      }
+    } catch (e) {
+      Log.e('Print', '❌ Raw report Windows process error: $e');
+      await _printLog('  EXCEPTION: $e');
+      _notify('فشلت طباعة التقرير: $e', error: true);
+    } finally {
+      try {
+        await tmp?.delete();
+      } catch (e) {
+        Log.w('Print', 'psSingleQuoted failed', e);
+      }
+    }
+  }
+
+  /// Self-contained navigator key so this service never needs to import
+  /// main.dart (a circular dependency — main.dart already imports this
+  /// file). Register this SAME key on MaterialApp's `navigatorKey` in
+  /// main.dart so the dependency only ever flows one way (main → service).
+  static final navigatorKey = GlobalKey<NavigatorState>();
+
+  /// Shows a short-lived SnackBar via [navigatorKey], so print failures are
+  /// visible to the cashier/admin even though this is a plain service class
+  /// with no BuildContext of its own, and even though the installed
+  /// (release) build has no attached console to see debugPrint.
+  void _notify(String message, {bool error = false}) {
+    final ctx = navigatorKey.currentContext;
+    if (ctx == null) return;
+    try {
+      ScaffoldMessenger.of(ctx).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: error ? Colors.red : Colors.green,
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    } catch (e) {
+      Log.w('Print', '_notify failed', e);
+    }
+  }
+
+  /// Appends a timestamped line to a persistent print-diagnostics log file
+  /// (Documents/QuickServe_print_log.txt). debugPrint is invisible in the
+  /// installed release build (no attached console), so this is the only way
+  /// to get real diagnostic detail back from a cashier's machine.
+  static Future<void> _printLog(String line) async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final file = File('${dir.path}/RestoPOS_print_log.txt');
+      await file.writeAsString(
+        '${DateTime.now().toIso8601String()}  $line\n',
+        mode: FileMode.append,
+        flush: true,
+      );
+    } catch (e) {
+      Log.w('Print', '_printLog failed', e);
     }
   }
 
   /// Kitchen receipt for a web order (converts to printable format).
   /// [simpleOrderNumber] overrides the display number on the receipt
   /// (e.g. "WEB-1042" assigned locally at the time of acceptance).
+  /// Prints the same kitchen + invoice receipts used for regular POS orders,
+  /// built from an accepted web order (same style/pipeline).
   Future<void> printKitchenReceiptFromWebOrder(
     WebOrder order, {
     String? simpleOrderNumber,
@@ -287,6 +681,11 @@ public class RawPrint {
       customerId: '',
       customerPhone: order.customerPhone,
       customerName: order.customerName,
+      areaId: order.areaId,
+      deliveryAddress: order.deliveryAddress,
+      deliveryFee: order.deliveryFee,
+      notes: order.notes,
+      source: 'WEB',
       subtotal: order.subtotal,
       total: order.total,
       createdAt: order.createdAt,
@@ -319,7 +718,9 @@ public class RawPrint {
           )
           .toList(),
     );
+    // Same style as regular orders: kitchen bon + customer invoice.
     await _printKitchen(syntheticOrder);
+    await _printInvoice(syntheticOrder, role: 'INVOICE');
   }
 
   /// Test print — sends a test page to the specified printer silently.
@@ -336,7 +737,8 @@ public class RawPrint {
     // Fall back to printerName for legacy call-sites.
     final target = (address?.isNotEmpty == true ? address : printerName) ?? '';
 
-    if ((conn == 'USB' || conn == 'WINDOWS' || conn == 'BLUETOOTH') && target.isNotEmpty) {
+    if ((conn == 'USB' || conn == 'WINDOWS' || conn == 'BLUETOOTH') &&
+        target.isNotEmpty) {
       // Silent — no Windows dialog.
       await Printing.directPrintPdf(
         printer: Printer(url: target),
@@ -404,20 +806,24 @@ public class RawPrint {
     final dir = await getApplicationDocumentsDirectory();
     final file = File('${dir.path}/test_receipt.pdf');
     await file.writeAsBytes(pdf);
-    debugPrint('✅ Test receipt saved to: ${file.path}');
+    Log.d('Print', '✅ Test receipt saved to: ${file.path}');
   }
 
   // ── Internal generators ────────────────────────────────────────────────────
 
   Future<void> _printKitchen(Order order) async {
     final categories = await _loadProductCategories(order.items);
-    final pdfBytes = await _buildKitchenPdf(order, categories: categories);
-    final escPosBytes = EscPosHelper.buildKitchenReceipt(order);
-    await _dispatch(
-      pdfBytes,
-      escPosBytes: escPosBytes,
-      role: 'KITCHEN',
+    final logoBytes = await _loadLogoBytes();
+    final pdfBytes = await _buildKitchenPdf(
+      order,
+      categories: categories,
+      logoBytes: logoBytes,
     );
+    final escPosBytes = EscPosHelper.buildKitchenReceipt(
+      order,
+      categories: categories,
+    );
+    await _dispatch(pdfBytes, escPosBytes: escPosBytes, role: 'KITCHEN');
   }
 
   Future<void> _printInvoice(Order order, {required String role}) async {
@@ -436,12 +842,9 @@ public class RawPrint {
       order,
       restaurantName: info['nameAr'],
       phoneNumbers: info['phoneNumbers'],
+      categories: categories,
     );
-    await _dispatch(
-      pdfBytes,
-      escPosBytes: escPosBytes,
-      role: role,
-    );
+    await _dispatch(pdfBytes, escPosBytes: escPosBytes, role: role);
   }
 
   Future<void> _dispatch(
@@ -457,7 +860,7 @@ public class RawPrint {
       }).toList();
 
       if (relevant.isEmpty) {
-        debugPrint('⚠️ No active printer for role: $role — skipping print');
+        Log.w('Print', '⚠️ No active printer for role: $role — skipping print');
         return; // Silent — never show a dialog as fallback
       }
 
@@ -476,11 +879,13 @@ public class RawPrint {
         final name = (printer['name'] as String? ?? '').trim();
         final target = address.isNotEmpty ? address : name;
 
-        debugPrint(
+        Log.d('Print', 
           '🖨️ Dispatching [$role] → connection=$connection target=$target',
         );
 
-        if ((connection == 'USB' || connection == 'WINDOWS' || connection == 'BLUETOOTH') &&
+        if ((connection == 'USB' ||
+                connection == 'WINDOWS' ||
+                connection == 'BLUETOOTH') &&
             target.isNotEmpty) {
           // ── USB / Bluetooth / Windows thermal printer ────────────────────
           // directPrintPdf renders the PDF via Win32 GDI and sends to the
@@ -493,7 +898,10 @@ public class RawPrint {
           // ── Network (TCP) thermal printer ────────────────────────────────
           if (escPosBytes != null && escPosBytes.isNotEmpty) {
             // Send native ESC/POS commands — better than raw PDF for thermal printers
-            await _dispatchViaTcp(Uint8List.fromList(escPosBytes), address: target);
+            await _dispatchViaTcp(
+              Uint8List.fromList(escPosBytes),
+              address: target,
+            );
           } else {
             // Fallback: send raw PDF bytes
             await _dispatchViaTcp(pdfBytes, address: target);
@@ -502,14 +910,14 @@ public class RawPrint {
           // ── Inkjet / laser printer — intentional print-preview dialog ────
           await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
         } else {
-          debugPrint(
+          Log.w('Print', 
             '⚠️ Unknown printer config: connection=$connection target=$target',
           );
         }
       }
     } catch (e) {
       // Log and continue — never fall back to a dialog on error.
-      debugPrint('⚠️ Print dispatch error: $e');
+      Log.e('Print', '⚠️ Print dispatch error: $e');
     }
   }
 
@@ -530,7 +938,7 @@ public class RawPrint {
         ? (int.tryParse(parts[1].trim()) ?? 9100)
         : 9100;
 
-    debugPrint(
+    Log.d('Print', 
       '🖨️ TCP print → $host:$port  total=${bytes.length} bytes  chunkSize=$chunkSize',
     );
 
@@ -551,9 +959,9 @@ public class RawPrint {
         }
       }
 
-      debugPrint('✅ TCP print complete → $host:$port');
+      Log.d('Print', '✅ TCP print complete → $host:$port');
     } on SocketException catch (e) {
-      debugPrint('⚠️ TCP print failed ($host:$port): $e');
+      Log.e('Print', '⚠️ TCP print failed ($host:$port): $e');
     } finally {
       socket?.destroy();
     }
@@ -564,10 +972,13 @@ public class RawPrint {
   static pw.Font? _arabicRegular;
   static pw.Font? _arabicBold;
 
-  /// Loads Cairo (Arabic-compatible) fonts once and caches them for the session.
+  /// Loads Cairo (Arabic-compatible) fonts once and caches them for the
+  /// session. Fonts are bundled as local assets (not fetched from Google
+  /// Fonts at print time) — a network fetch could hang under load or fail
+  /// entirely, which printed receipts as tofu boxes. See ReceiptFonts.
   static Future<pw.ThemeData> _arabicTheme() async {
-    _arabicRegular ??= await PdfGoogleFonts.cairoRegular();
-    _arabicBold ??= await PdfGoogleFonts.cairoBold();
+    _arabicRegular ??= await ReceiptFonts.regular();
+    _arabicBold ??= await ReceiptFonts.bold();
     return pw.ThemeData.withFont(base: _arabicRegular!, bold: _arabicBold!);
   }
 
@@ -591,7 +1002,7 @@ public class RawPrint {
         for (final r in rows) r['pid'] as String: (r['cname'] as String? ?? ''),
       };
     } catch (e) {
-      debugPrint('⚠️ _loadProductCategories: $e');
+      Log.w('Print', '⚠️ _loadProductCategories: $e');
       return {};
     }
   }
@@ -609,7 +1020,7 @@ public class RawPrint {
         build: (_) => pw.Column(
           children: [
             pw.Text(
-              'QuickServe POS',
+              'RestoPOS',
               style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
             ),
             pw.SizedBox(height: 8),
@@ -626,8 +1037,18 @@ public class RawPrint {
   static Future<Uint8List> _buildKitchenPdf(
     Order order, {
     Map<String, String> categories = const {},
+    Uint8List? logoBytes,
   }) async {
     final doc = pw.Document(theme: await _arabicTheme());
+
+    pw.MemoryImage? logoImage;
+    if (logoBytes != null && logoBytes.isNotEmpty) {
+      try {
+        logoImage = pw.MemoryImage(logoBytes);
+      } catch (e) {
+        Log.w('Print', '_buildKitchenPdf failed', e);
+      }
+    }
 
     final displayOrderNum = order.simpleOrderNumber.isNotEmpty
         ? order.simpleOrderNumber
@@ -648,15 +1069,26 @@ public class RawPrint {
           return pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
+              // ── Logo (only if uploaded) ────────────────────────────────
+              if (logoImage != null) ...[
+                pw.Center(
+                  child: pw.Image(
+                    logoImage,
+                    height: 78,
+                    fit: pw.BoxFit.contain,
+                  ),
+                ),
+                pw.SizedBox(height: 3),
+              ],
+
               // ── Title ──────────────────────────────────────────────────
               pw.Center(
                 child: pw.Text(
                   'إيصال مطبخ',
                   style: pw.TextStyle(
-                    fontSize: 14,
+                    fontSize: 13,
                     fontWeight: pw.FontWeight.bold,
                   ),
-                  textDirection: pw.TextDirection.rtl,
                 ),
               ),
               pw.SizedBox(height: 3),
@@ -668,10 +1100,9 @@ public class RawPrint {
                 child: pw.Text(
                   _orderTypeAr(order.type),
                   style: pw.TextStyle(
-                    fontSize: 13,
+                    fontSize: 12,
                     fontWeight: pw.FontWeight.bold,
                   ),
-                  textDirection: pw.TextDirection.rtl,
                 ),
               ),
 
@@ -687,7 +1118,6 @@ public class RawPrint {
                       fontSize: 12,
                       fontWeight: pw.FontWeight.bold,
                     ),
-                    textDirection: pw.TextDirection.rtl,
                   ),
                 ),
               ],
@@ -696,26 +1126,26 @@ public class RawPrint {
               _rxSep(),
               pw.SizedBox(height: 3),
 
-              // ── Order number (large, centered, no label) ───────────────
-              pw.Center(
-                child: pw.Text(
-                  displayOrderNum,
-                  style: pw.TextStyle(
-                    fontSize: 16,
-                    fontWeight: pw.FontWeight.bold,
+              // ── Order number (right) + date/time (left) on one row ─────
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: pw.CrossAxisAlignment.center,
+                children: [
+                  pw.Text(
+                    displayOrderNum,
+                    style: pw.TextStyle(
+                      fontSize: 14,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
                   ),
-                ),
-              ),
-
-              // ── Date (centered, no label) ──────────────────────────────
-              pw.Center(
-                child: pw.Text(
-                  _formatDateTime(order.createdAt),
-                  style: pw.TextStyle(
-                    fontSize: 10,
-                    fontWeight: pw.FontWeight.bold,
+                  pw.Text(
+                    _formatDateTime(order.createdAt),
+                    style: pw.TextStyle(
+                      fontSize: 9,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
                   ),
-                ),
+                ],
               ),
 
               // ── Customer info (delivery + unpaid pickup only) ───────────
@@ -744,10 +1174,7 @@ public class RawPrint {
                   bottom: const pw.BorderSide(width: 1.5),
                   left: pw.BorderSide.none,
                   right: pw.BorderSide.none,
-                  horizontalInside: const pw.BorderSide(
-                    width: 0.5,
-                    color: PdfColors.grey400,
-                  ),
+                  horizontalInside: const pw.BorderSide(width: 0.5),
                   verticalInside: const pw.BorderSide(width: 0.5),
                 ),
                 columnWidths: const {
@@ -763,14 +1190,15 @@ public class RawPrint {
                       pw.Padding(
                         padding: const pw.EdgeInsets.symmetric(
                           vertical: 3,
-                          horizontal: 2,
+                          horizontal: 1,
                         ),
                         child: pw.Text(
                           'كم',
+                          maxLines: 1,
+                          softWrap: false,
                           textAlign: pw.TextAlign.center,
-                          textDirection: pw.TextDirection.rtl,
                           style: pw.TextStyle(
-                            fontSize: 10,
+                            fontSize: 9,
                             fontWeight: pw.FontWeight.bold,
                           ),
                         ),
@@ -782,10 +1210,8 @@ public class RawPrint {
                         ),
                         child: pw.Text(
                           'الصنف',
-                          textAlign: pw.TextAlign.right,
-                          textDirection: pw.TextDirection.rtl,
                           style: pw.TextStyle(
-                            fontSize: 10,
+                            fontSize: 9,
                             fontWeight: pw.FontWeight.bold,
                           ),
                         ),
@@ -793,7 +1219,7 @@ public class RawPrint {
                     ],
                   ),
                   ...order.items.map((item) {
-                    final displaySize = _getDisplaySize(item.sizeName);
+                    final infoLine = _itemInfoLine(item, categories);
                     return pw.TableRow(
                       children: [
                         pw.Padding(
@@ -805,7 +1231,7 @@ public class RawPrint {
                             '${item.quantity}',
                             textAlign: pw.TextAlign.center,
                             style: pw.TextStyle(
-                              fontSize: 11,
+                              fontSize: 10,
                               fontWeight: pw.FontWeight.bold,
                             ),
                           ),
@@ -816,57 +1242,46 @@ public class RawPrint {
                             horizontal: 2,
                           ),
                           child: pw.Column(
-                            crossAxisAlignment: pw.CrossAxisAlignment.end,
+                            // RTL page: CrossAxisAlignment.start = the RIGHT
+                            // edge of the cell (end would hug the left).
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
                             children: [
                               pw.Text(
                                 item.productName,
-                                textAlign: pw.TextAlign.right,
-                                textDirection: pw.TextDirection.rtl,
                                 style: pw.TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 10,
                                   fontWeight: pw.FontWeight.bold,
                                 ),
                               ),
-                              if ((categories[item.productId] ?? '').isNotEmpty)
+                              // Category + size + weight, solid black (grey
+                              // dithers on thermal printers). Small normal
+                              // size so long names (e.g. «السندوتشات السوري»)
+                              // fit on one line instead of shrinking.
+                              if (infoLine != null)
                                 pw.Text(
-                                  categories[item.productId]!,
-                                  textAlign: pw.TextAlign.right,
-                                  textDirection: pw.TextDirection.rtl,
+                                  infoLine,
+                                  maxLines: 2,
                                   style: pw.TextStyle(
-                                    fontSize: 9,
-                                    color: PdfColors.grey600,
-                                  ),
-                                ),
-                              if (displaySize != null)
-                                pw.Text(
-                                  displaySize,
-                                  textAlign: pw.TextAlign.right,
-                                  textDirection: pw.TextDirection.rtl,
-                                  style: pw.TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 7,
                                     fontWeight: pw.FontWeight.bold,
                                   ),
                                 ),
                               ...item.extras.map(
                                 (ex) => pw.Text(
                                   '+ ${ex.extraName} ×${ex.quantity}',
-                                  textAlign: pw.TextAlign.right,
-                                  textDirection: pw.TextDirection.rtl,
                                   style: pw.TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 9,
                                     fontWeight: pw.FontWeight.bold,
                                   ),
                                 ),
                               ),
+                              // Black — red dithers into dots on thermal.
                               if (item.notes != null && item.notes!.isNotEmpty)
                                 pw.Text(
                                   '⚠ ${item.notes}',
-                                  textAlign: pw.TextAlign.right,
-                                  textDirection: pw.TextDirection.rtl,
                                   style: pw.TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 9,
                                     fontWeight: pw.FontWeight.bold,
-                                    color: PdfColors.red,
                                   ),
                                 ),
                             ],
@@ -883,12 +1298,9 @@ public class RawPrint {
               if (order.notes != null && order.notes!.isNotEmpty) ...[
                 pw.Text(
                   'ملاحظة الطلب: ${order.notes}',
-                  textAlign: pw.TextAlign.right,
-                  textDirection: pw.TextDirection.rtl,
                   style: pw.TextStyle(
                     fontSize: 10,
                     fontWeight: pw.FontWeight.bold,
-                    color: PdfColors.red,
                   ),
                 ),
                 pw.SizedBox(height: 3),
@@ -902,7 +1314,6 @@ public class RawPrint {
                     fontSize: 11,
                     fontWeight: pw.FontWeight.bold,
                   ),
-                  textDirection: pw.TextDirection.rtl,
                 ),
               ),
               pw.SizedBox(height: 4),
@@ -924,12 +1335,10 @@ public class RawPrint {
         children: [
           pw.Text(
             value,
-            textDirection: pw.TextDirection.rtl,
             style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
           ),
           pw.Text(
             '$label:',
-            textDirection: pw.TextDirection.rtl,
             style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
           ),
         ],
@@ -955,7 +1364,9 @@ public class RawPrint {
     if (logoBytes != null) {
       try {
         logoImage = pw.MemoryImage(logoBytes);
-      } catch (_) {}
+      } catch (e) {
+        Log.w('Print', '_buildInvoicePdf failed', e);
+      }
     }
 
     final isDelivery = order.type.toUpperCase() == 'DELIVERY';
@@ -983,7 +1394,7 @@ public class RawPrint {
                 pw.Center(
                   child: pw.Image(
                     logoImage,
-                    height: 55,
+                    height: 78,
                     fit: pw.BoxFit.contain,
                   ),
                 ),
@@ -996,10 +1407,9 @@ public class RawPrint {
                   child: pw.Text(
                     nameAr,
                     style: pw.TextStyle(
-                      fontSize: 16,
+                      fontSize: 14,
                       fontWeight: pw.FontWeight.bold,
                     ),
-                    textDirection: pw.TextDirection.rtl,
                   ),
                 ),
                 pw.SizedBox(height: 2),
@@ -1017,10 +1427,9 @@ public class RawPrint {
                         })
                         .join(' | '),
                     style: pw.TextStyle(
-                      fontSize: 11,
+                      fontSize: 10,
                       fontWeight: pw.FontWeight.bold,
                     ),
-                    textDirection: pw.TextDirection.rtl,
                   ),
                 ),
                 pw.SizedBox(height: 3),
@@ -1036,31 +1445,31 @@ public class RawPrint {
                 child: pw.Text(
                   _invoiceTitle(order.type),
                   style: pw.TextStyle(
-                    fontSize: 13,
+                    fontSize: 12,
                     fontWeight: pw.FontWeight.bold,
                   ),
-                  textDirection: pw.TextDirection.rtl,
                 ),
               ),
               pw.SizedBox(height: 3),
               _rxSep(),
               pw.SizedBox(height: 3),
 
-              // ── 5. Order number (right, bold) + date (left) on same line ──
+              // ── 5. Order number (right) + date/time (left) on same line ──
+              // RTL page: the first Row child renders on the RIGHT.
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
                   pw.Text(
-                    _formatDateTime(order.createdAt),
+                    displayOrderNum,
                     style: pw.TextStyle(
-                      fontSize: 10,
+                      fontSize: 11,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
                   pw.Text(
-                    '#$displayOrderNum',
+                    _formatDateTime(order.createdAt),
                     style: pw.TextStyle(
-                      fontSize: 12,
+                      fontSize: 9,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
@@ -1118,7 +1527,11 @@ public class RawPrint {
 
               // ── 18. Grand total ────────────────────────────────────────
               pw.SizedBox(height: 2),
-              _rxTotal('الإجمالي النهائي', _formatPrice(order.total)),
+              _rxTotal(
+                'الإجمالي النهائي',
+                _formatPrice(order.total),
+                fontSize: 12,
+              ),
               pw.SizedBox(height: 4),
 
               // ── 19. Separator ──────────────────────────────────────────
@@ -1131,9 +1544,8 @@ public class RawPrint {
                   'شكراً لزيارتكم',
                   style: pw.TextStyle(
                     fontWeight: pw.FontWeight.bold,
-                    fontSize: 11,
+                    fontSize: 10,
                   ),
-                  textDirection: pw.TextDirection.rtl,
                 ),
               ),
               pw.SizedBox(height: 4),
@@ -1154,7 +1566,7 @@ public class RawPrint {
     decoration: const pw.BoxDecoration(color: PdfColors.black),
   );
 
-  /// Info row: Arabic label on the right, value on the left — bold 10pt.
+  /// Info row: Arabic label on the right, value on the left — bold 9pt.
   static pw.Widget _rxRow(String label, String value) {
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 2),
@@ -1163,24 +1575,22 @@ public class RawPrint {
         children: [
           pw.Text(
             value,
-            textDirection: pw.TextDirection.rtl,
-            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+            style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
           ),
           pw.Text(
             '$label:',
-            textDirection: pw.TextDirection.rtl,
-            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+            style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
           ),
         ],
       ),
     );
   }
 
-  /// Total row: always bold. Default 11pt; pass fontSize: 13 for grand total.
+  /// Total row: «label: amount» as one compact right-aligned line, bold.
   static pw.Widget _rxTotal(
     String label,
     String amount, {
-    double fontSize = 11,
+    double fontSize = 10,
   }) {
     final style = pw.TextStyle(
       fontWeight: pw.FontWeight.bold,
@@ -1188,13 +1598,7 @@ public class RawPrint {
     );
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 2),
-      child: pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: [
-          pw.Text(amount, style: style),
-          pw.Text(label, style: style, textDirection: pw.TextDirection.rtl),
-        ],
-      ),
+      child: pw.Text('$label: $amount', style: style),
     );
   }
 
@@ -1203,20 +1607,19 @@ public class RawPrint {
     List<OrderItem> items, {
     Map<String, String> categories = const {},
   }) {
+    // Header font a touch smaller so «الإجمالي» fits on one line in its
+    // narrow column instead of wrapping.
     pw.TextStyle hdr() =>
-        pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold);
+        pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold);
     pw.TextStyle cell() =>
-        pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold);
-    pw.TextStyle sub() => pw.TextStyle(
-      fontSize: 9,
-      fontWeight: pw.FontWeight.bold,
-      color: PdfColors.grey700,
-    );
-    pw.TextStyle noteStyle() => pw.TextStyle(
-      fontSize: 9,
-      fontWeight: pw.FontWeight.bold,
-      color: PdfColors.red,
-    );
+        pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold);
+    // Solid black — grey dithers into dots on 1-bit thermal printers.
+    // Small normal size so long category names (e.g. «السندوتشات السوري»)
+    // fit on one line inside the product column.
+    pw.TextStyle sub() =>
+        pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold);
+    pw.TextStyle noteStyle() =>
+        pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold);
 
     return pw.Table(
       border: pw.TableBorder(
@@ -1224,17 +1627,14 @@ public class RawPrint {
         bottom: const pw.BorderSide(width: 1.5),
         left: pw.BorderSide.none,
         right: pw.BorderSide.none,
-        horizontalInside: const pw.BorderSide(
-          width: 0.5,
-          color: PdfColors.grey400,
-        ),
+        horizontalInside: const pw.BorderSide(width: 0.5),
         verticalInside: const pw.BorderSide(width: 0.5),
       ),
       columnWidths: const {
-        0: pw.FixedColumnWidth(36), // جملة
-        1: pw.FixedColumnWidth(36), // سعر
-        2: pw.FixedColumnWidth(20), // كم
-        3: pw.FlexColumnWidth(), // المنتج
+        0: pw.FixedColumnWidth(38), // الإجمالي (widest of the number cols)
+        1: pw.FixedColumnWidth(24), // سعر
+        2: pw.FixedColumnWidth(16), // كم
+        3: pw.FlexColumnWidth(), // المنتج (widest — long category names)
       },
       children: [
         // Header row
@@ -1249,9 +1649,8 @@ public class RawPrint {
                 horizontal: 2,
               ),
               child: pw.Text(
-                'جملة',
+                'الإجمالي',
                 textAlign: pw.TextAlign.center,
-                textDirection: pw.TextDirection.rtl,
                 style: hdr(),
               ),
             ),
@@ -1263,19 +1662,19 @@ public class RawPrint {
               child: pw.Text(
                 'سعر',
                 textAlign: pw.TextAlign.center,
-                textDirection: pw.TextDirection.rtl,
                 style: hdr(),
               ),
             ),
             pw.Padding(
               padding: const pw.EdgeInsets.symmetric(
                 vertical: 3,
-                horizontal: 2,
+                horizontal: 1,
               ),
               child: pw.Text(
                 'كم',
+                maxLines: 1,
+                softWrap: false,
                 textAlign: pw.TextAlign.center,
-                textDirection: pw.TextDirection.rtl,
                 style: hdr(),
               ),
             ),
@@ -1284,18 +1683,13 @@ public class RawPrint {
                 vertical: 3,
                 horizontal: 2,
               ),
-              child: pw.Text(
-                'المنتج',
-                textAlign: pw.TextAlign.right,
-                textDirection: pw.TextDirection.rtl,
-                style: hdr(),
-              ),
+              child: pw.Text('المنتج', style: hdr()),
             ),
           ],
         ),
         // Data rows
         ...items.map((item) {
-          final displaySize = _getDisplaySize(item.sizeName);
+          final infoLine = _itemInfoLine(item, categories);
           return pw.TableRow(
             children: [
               pw.Padding(
@@ -1305,7 +1699,7 @@ public class RawPrint {
                 ),
                 child: pw.Text(
                   _formatPrice(item.totalPrice),
-                  textAlign: pw.TextAlign.left,
+                  textAlign: pw.TextAlign.center,
                   style: cell(),
                 ),
               ),
@@ -1337,46 +1731,24 @@ public class RawPrint {
                   horizontal: 2,
                 ),
                 child: pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  // RTL page: CrossAxisAlignment.start = the RIGHT edge of
+                  // the cell (end would hug the left).
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text(
-                      item.productName,
-                      textAlign: pw.TextAlign.right,
-                      textDirection: pw.TextDirection.rtl,
-                      style: cell(),
-                    ),
-                    if ((categories[item.productId] ?? '').isNotEmpty)
-                      pw.Text(
-                        categories[item.productId]!,
-                        textAlign: pw.TextAlign.right,
-                        textDirection: pw.TextDirection.rtl,
-                        style: pw.TextStyle(
-                          fontSize: 9,
-                          color: PdfColors.grey600,
-                        ),
-                      ),
-                    if (displaySize != null)
-                      pw.Text(
-                        displaySize,
-                        textAlign: pw.TextAlign.right,
-                        textDirection: pw.TextDirection.rtl,
-                        style: sub(),
-                      ),
+                    pw.Text(item.productName, style: cell()),
+                    // Category + size + weight under the name, at a normal
+                    // fixed size (not auto-shrunk) — wraps onto a 2nd line
+                    // for long category names instead of scaling down.
+                    if (infoLine != null)
+                      pw.Text(infoLine, maxLines: 2, style: sub()),
                     ...item.extras.map(
                       (ex) => pw.Text(
                         '+ ${ex.extraName}  ${_formatPrice(ex.totalPrice)}',
-                        textAlign: pw.TextAlign.right,
-                        textDirection: pw.TextDirection.rtl,
                         style: sub(),
                       ),
                     ),
                     if (item.notes != null && item.notes!.isNotEmpty)
-                      pw.Text(
-                        '* ${item.notes}',
-                        textAlign: pw.TextAlign.right,
-                        textDirection: pw.TextDirection.rtl,
-                        style: noteStyle(),
-                      ),
+                      pw.Text('* ${item.notes}', style: noteStyle()),
                   ],
                 ),
               ),
@@ -1422,6 +1794,35 @@ public class RawPrint {
     return TimeHelper.formatDateTime(dt);
   }
 
+  /// One combined info line under the product name:
+  /// «[القسم] — الحجم — الوزن» (only the parts that exist).
+  static String? _itemInfoLine(OrderItem item, Map<String, String> categories) {
+    final weightText = _formatWeight(item.weightGrams);
+    final parts = <String>[
+      if ((categories[item.productId] ?? '').isNotEmpty)
+        categories[item.productId]!,
+      // Weight products carry a pseudo-size («Per Kg»/«كيلو») — the actual
+      // weight replaces it, so hide the size whenever a weight exists.
+      if (weightText == null && _getDisplaySize(item.sizeName) != null)
+        _getDisplaySize(item.sizeName)!,
+      if (weightText != null) weightText,
+    ];
+    if (parts.isEmpty) return null;
+    return parts.join(' — ');
+  }
+
+  /// Formats a weight in grams for receipts: 250 → «250 جم»,
+  /// 1000 → «1 كيلو», 1500 → «1.5 كيلو».
+  static String? _formatWeight(double? grams) {
+    if (grams == null || grams <= 0) return null;
+    if (grams % 1000 == 0) return '${(grams / 1000).toInt()} كيلو';
+    if (grams > 1000) {
+      final kg = grams / 1000;
+      return '${kg.toStringAsFixed(kg.truncateToDouble() == kg ? 0 : 2)} كيلو';
+    }
+    return '${grams.toInt()} جم';
+  }
+
   static String? _getDisplaySize(String? sizeName) {
     if (sizeName == null) return null;
     if (sizeName.trim().isEmpty) return null;
@@ -1431,9 +1832,15 @@ public class RawPrint {
       'سعرواحد',
       'single price',
       'single',
+      'standard',
+      'ستاندر',
+      'قياسي',
       'default',
       'one size',
       'one price',
+      // Weight products' pseudo-size — the printed weight replaces it.
+      'per kg',
+      'كيلو',
     ];
     if (hiddenSizes.any(
       (s) => sizeName.trim().toLowerCase() == s.toLowerCase(),
@@ -1471,7 +1878,9 @@ public class RawPrint {
         try {
           final decoded = jsonDecode(phonesJson);
           if (decoded is List) phones = decoded.cast<String>();
-        } catch (_) {}
+        } catch (e) {
+          Log.w('Print', '_loadLogoBytes failed', e);
+        }
       }
       return {'nameAr': nameAr, 'nameEn': nameEn, 'phoneNumbers': phones};
     } catch (_) {

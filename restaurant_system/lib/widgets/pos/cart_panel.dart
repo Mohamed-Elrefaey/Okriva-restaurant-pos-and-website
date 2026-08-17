@@ -15,6 +15,7 @@ import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/shift_service.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/local_auth_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class CartPanel extends StatefulWidget {
   const CartPanel({super.key});
@@ -31,25 +32,34 @@ class _CartPanelState extends State<CartPanel> {
     final auth = context.read<AuthProvider>();
     final api = context.read<RestaurantApiService>();
     final branchProvider = context.read<BranchProvider>();
-    final restaurantId = branchProvider.restaurantId ?? auth.currentUser?.restaurantId ?? '';
+    final restaurantId =
+        branchProvider.restaurantId ?? auth.currentUser?.restaurantId ?? '';
 
     // Helper: load address rows from local DB and map to camelCase JSON list
-    Future<List<Map<String, dynamic>>> loadLocalAddresses(String customerId) async {
+    Future<List<Map<String, dynamic>>> loadLocalAddresses(
+      String customerId,
+    ) async {
       if (customerId.isEmpty) return [];
       try {
-        final rows = await OfflineDatabaseService.getCustomerAddresses(customerId);
-        return rows.map((a) => <String, dynamic>{
-          'id': a['id'],
-          'customerId': a['customer_id'],
-          'areaId': a['area_id'],
-          'address': a['address'] ?? '',
-          'building': a['building'],
-          'floor': a['floor'],
-          'apartment': a['apartment'],
-          'label': a['label'],
-          'landmark': a['landmark'],
-          'isDefault': (a['is_default'] as int?) == 1,
-        }).toList();
+        final rows = await OfflineDatabaseService.getCustomerAddresses(
+          customerId,
+        );
+        return rows
+            .map(
+              (a) => <String, dynamic>{
+                'id': a['id'],
+                'customerId': a['customer_id'],
+                'areaId': a['area_id'],
+                'address': a['address'] ?? '',
+                'building': a['building'],
+                'floor': a['floor'],
+                'apartment': a['apartment'],
+                'label': a['label'],
+                'landmark': a['landmark'],
+                'isDefault': (a['is_default'] as int?) == 1,
+              },
+            )
+            .toList();
       } catch (_) {
         return [];
       }
@@ -62,7 +72,10 @@ class _CartPanelState extends State<CartPanel> {
     Customer? localCustomer;
     if (restaurantId.isNotEmpty) {
       try {
-        final row = await OfflineDatabaseService.getCustomer(restaurantId, phone);
+        final row = await OfflineDatabaseService.getCustomer(
+          restaurantId,
+          phone,
+        );
         if (row != null) {
           final customerId = row['id'] as String? ?? '';
           final addresses = await loadLocalAddresses(customerId);
@@ -82,7 +95,7 @@ class _CartPanelState extends State<CartPanel> {
           localCustomer = base;
         }
       } catch (e) {
-        debugPrint('⚠️ CartPanel: local customer search error: $e');
+        Log.e('CartPanel', '⚠️ CartPanel: local customer search error: $e');
       }
     }
 
@@ -90,8 +103,10 @@ class _CartPanelState extends State<CartPanel> {
     //    Runs when customer isn't in the customer table, OR when found but
     //    has no addresses (creates a synthetic address from delivery_address).
     try {
-      final orderRow =
-          await OfflineDatabaseService.getCustomerFromOrders(restaurantId, phone);
+      final orderRow = await OfflineDatabaseService.getCustomerFromOrders(
+        restaurantId,
+        phone,
+      );
       if (orderRow != null) {
         if (localCustomer == null &&
             (orderRow['customer_name'] as String?)?.isNotEmpty == true) {
@@ -129,7 +144,9 @@ class _CartPanelState extends State<CartPanel> {
           }
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('CartPanel', '_searchCustomer failed', e);
+    }
 
     // 3. API (online) — fetches full customer with addresses and caches them.
     //    Runs both when no local record exists AND when a local record was found
@@ -146,12 +163,16 @@ class _CartPanelState extends State<CartPanel> {
           addresses: withAddr.allAddresses,
         );
         if (restaurantId.isNotEmpty) {
-          OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
-              .catchError((_) {});
+          OfflineDatabaseService.saveCustomer(
+            customer.toJson(),
+            restaurantId,
+          ).catchError((_) {});
         }
         return customer;
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('CartPanel', '_searchCustomer failed', e);
+    }
 
     // API unreachable (offline) — return local record so name at least pre-fills
     return localCustomer;
@@ -203,24 +224,27 @@ class _CartPanelState extends State<CartPanel> {
       final printService = context.read<PrintService>();
       final posProvider = context.read<PosProvider>();
       // Fall back to LocalAuthService when offline (AuthProvider.currentUser is null)
-      final offlineUser   = LocalAuthService.currentUser;
-      final userId        = auth.currentUser?.id         ?? offlineUser?.id         ?? '';
-      final cashierName   = auth.currentUser?.name       ?? offlineUser?.name;
+      final offlineUser = LocalAuthService.currentUser;
+      final userId = auth.currentUser?.id ?? offlineUser?.id ?? '';
+      final cashierName = auth.currentUser?.name ?? offlineUser?.name;
       // Use BranchProvider as the canonical branchId source — matches what the
       // all_orders_screen and admin orders screen query by. Falls back to auth
       // user fields only if BranchProvider isn't seeded yet.
-      final restaurantId  = context.read<BranchProvider>().currentBranchId
-          ?? auth.currentUser?.branchId
-          ?? auth.currentUser?.restaurantId
-          ?? offlineUser?.restaurantId ?? '';
+      final branchId =
+          context.read<BranchProvider>().currentBranchId ??
+          auth.currentUser?.branchId ??
+          auth.currentUser?.restaurantId ??
+          offlineUser?.restaurantId ??
+          '';
 
       // Actual restaurant UUID for customer table operations.
       // Use resolveRestaurantId() (reads the restaurant table) — this always matches
       // what LocalDataService.getCustomers queries. BranchProvider.restaurantId can be
       // set to branchId by LocalAuthService, causing a mismatch; resolving directly
       // from the restaurant table avoids that.
-      final customerRestaurantId =
-          await LocalDatabase.resolveRestaurantId() ?? restaurantId;
+      final customerRestaurantId = await LocalDatabase.ensureOrderRestaurantId(
+        branchId,
+      );
 
       // التقاط بيانات العميل قبل مسح السلة
       final customerPhone = cart.customerPhone;
@@ -232,28 +256,36 @@ class _CartPanelState extends State<CartPanel> {
       // and ignore whatever the cashier typed.
       final String resolvedCustomerName;
       if (customerPhone.isNotEmpty && customerRestaurantId.isNotEmpty) {
-        final saved = await _getSavedCustomerName(customerPhone, customerRestaurantId);
+        final saved = await _getSavedCustomerName(
+          customerPhone,
+          customerRestaurantId,
+        );
         resolvedCustomerName = saved ?? customerName;
         if (saved != null && saved != customerName) {
-          debugPrint('CartPanel: ignored typed name "$customerName", '
-              'using saved name "$saved" for phone $customerPhone');
+          Log.d(
+            'CartPanel',
+            'CartPanel: ignored typed name "$customerName", '
+                'using saved name "$saved" for phone $customerPhone',
+          );
         }
       } else {
         resolvedCustomerName = customerName;
       }
 
       final orderType = (payload['type'] as String? ?? '').toUpperCase();
-      final bool localIsPaid = orderType == 'PICKUP' || orderType == 'PICKUP_PAID';
+      // Every pickup order is completed and paid at confirmation time,
+      // regardless of whether it originated as PICKUP_UNPAID.
+      final bool localIsPaid = orderType.startsWith('PICKUP');
       // ACCEPTED = active unpaid order visible in UnpaidOrdersScreen.
       // COMPLETED = paid immediately (customer present pickup).
       final String localStatus = localIsPaid ? 'COMPLETED' : 'ACCEPTED';
 
       // ── رقم الطلب المحلي: يُنشأ فوراً حتى بدون اتصال ────────
       final activeShift = await ShiftService.getActiveShift(
-          restaurantId.isNotEmpty ? restaurantId : 'default');
+        branchId.isNotEmpty ? branchId : 'default',
+      );
       final activeShiftId = activeShift?['id'] as String?;
-      final localOrderNumber =
-          await ShiftService.getNextOrderNumber(restaurantId.isNotEmpty ? restaurantId : 'default');
+      var localOrderNumber = '';
 
       // Stable UUID used as both the local DB primary key and as offlineId sent
       // to the server. SyncService._mergeOrders matches by offlineId first, so
@@ -266,10 +298,9 @@ class _CartPanelState extends State<CartPanel> {
         'id': localOrderId,
         'offlineId': localOrderId,
         'createdById': userId,
-        'orderNumber': localOrderNumber,
-        'simpleOrderNumber': localOrderNumber,
-        if (restaurantId.isNotEmpty) 'restaurantId': restaurantId,
-        if (restaurantId.isNotEmpty) 'branchId': restaurantId,
+        if (customerRestaurantId.isNotEmpty)
+          'restaurantId': customerRestaurantId,
+        if (branchId.isNotEmpty) 'branchId': branchId,
       };
       if (activeShiftId != null) {
         orderData['shiftId'] = activeShiftId;
@@ -280,14 +311,34 @@ class _CartPanelState extends State<CartPanel> {
       orderData['customerName'] = resolvedCustomerName;
 
       // ── الخطوة 1: حفظ محلي فوري (أقل من 100ms) ───────────────
-      final localId = await LocalDatabase.saveOrderAndEnqueue({
+      final orderToSave = <String, dynamic>{
         ...orderData,
         'status': localStatus,
         'isPaid': localIsPaid,
         'source': 'POS',
         'isSynced': false,
         'lastModified': DateTime.now().millisecondsSinceEpoch,
-      });
+      };
+      late final String localId;
+      if (activeShiftId != null) {
+        final saved = await LocalDatabase.saveOrderWithNextShiftNumber(
+          shiftId: activeShiftId,
+          orderData: orderToSave,
+          isWeb: false,
+          enqueueForSync: true,
+        );
+        localId = saved.id;
+        localOrderNumber = saved.number;
+      } else {
+        localOrderNumber = await ShiftService.getNextOrderNumber(
+          branchId.isNotEmpty ? branchId : 'default',
+        );
+        orderToSave['orderNumber'] = localOrderNumber;
+        orderToSave['simpleOrderNumber'] = localOrderNumber;
+        localId = await LocalDatabase.saveOrderAndEnqueue(orderToSave);
+      }
+      orderData['orderNumber'] = localOrderNumber;
+      orderData['simpleOrderNumber'] = localOrderNumber;
 
       if (!mounted) return;
 
@@ -319,20 +370,22 @@ class _CartPanelState extends State<CartPanel> {
         orderData: orderData,
         localId: localId,
         cashierName: cashierName,
-      ).catchError((e) { debugPrint('⚠️ خطأ طباعة المطبخ المحلي: $e'); });
+      ).catchError((e) {
+        Log.w('CartPanel', '⚠️ خطأ طباعة المطبخ المحلي: $e');
+      });
 
-      // ── طباعة إيصال العميل فوراً (PICKUP فقط — العميل متواجد) ──
-      // PICKUP_UNPAID = العميل غير متواجد → مطبخ فقط
-      // PICKUP / PICKUP_PAID = العميل موجود → مطبخ + عميل
-      if (localIsPaid) {
-        _printCustomerFromLocal(
-          printService: printService,
-          orderData: orderData,
-          localId: localId,
-          localOrderNumber: localOrderNumber,
-          cashierName: cashierName,
-        ).catchError((e) { debugPrint('⚠️ خطأ طباعة إيصال العميل: $e'); });
-      }
+      // Print the customer receipt together with the kitchen receipt exactly
+      // once, at order confirmation. Later payment/driver actions do not print.
+      _printCustomerFromLocal(
+        printService: printService,
+        orderData: orderData,
+        localId: localId,
+        localOrderNumber: localOrderNumber,
+        cashierName: cashierName,
+        openCashDrawer: localIsPaid,
+      ).catchError((e) {
+        Log.w('CartPanel', '⚠️ خطأ طباعة إيصال العميل: $e');
+      });
 
       // مسح السلة فوراً
       cart.clearCart();
@@ -352,26 +405,47 @@ class _CartPanelState extends State<CartPanel> {
       } else {
         // Save new customer record for offline lookup (best-effort).
         // Phone = unique key: only pass name for genuinely new customers.
-        if (customerPhone.isNotEmpty && !hasCustomer && customerRestaurantId.isNotEmpty) {
-          final savedName = await _getSavedCustomerName(customerPhone, customerRestaurantId);
-          final nameToSend = savedName ?? (customerName.isNotEmpty ? customerName : null);
+        if (customerPhone.isNotEmpty &&
+            !hasCustomer &&
+            customerRestaurantId.isNotEmpty) {
+          final savedName = await _getSavedCustomerName(
+            customerPhone,
+            customerRestaurantId,
+          );
+          final nameToSend =
+              savedName ?? (customerName.isNotEmpty ? customerName : null);
           final deliveryAddress = orderData['deliveryAddress'] as String? ?? '';
           final areaId = orderData['areaId'] as String? ?? '';
           final addressPayload = deliveryAddress.isNotEmpty
-              ? <String, dynamic>{'address': deliveryAddress, if (areaId.isNotEmpty) 'areaId': areaId}
+              ? <String, dynamic>{
+                  'address': deliveryAddress,
+                  if (areaId.isNotEmpty) 'areaId': areaId,
+                }
               : null;
           if (nameToSend != null) {
-            api.findOrCreateCustomer(customerPhone, name: nameToSend, address: addressPayload)
+            api
+                .findOrCreateCustomer(
+                  customerPhone,
+                  name: nameToSend,
+                  address: addressPayload,
+                )
                 .then((customer) {
-              OfflineDatabaseService.saveCustomer(customer.toJson(), customerRestaurantId)
-                  .catchError((_) {});
-            }).catchError((_) {});
+                  OfflineDatabaseService.saveCustomer(
+                    customer.toJson(),
+                    customerRestaurantId,
+                  ).catchError((_) {});
+                })
+                .catchError((_) {});
           } else {
-            api.findOrCreateCustomer(customerPhone, address: addressPayload)
+            api
+                .findOrCreateCustomer(customerPhone, address: addressPayload)
                 .then((customer) {
-              OfflineDatabaseService.saveCustomer(customer.toJson(), customerRestaurantId)
-                  .catchError((_) {});
-            }).catchError((_) {});
+                  OfflineDatabaseService.saveCustomer(
+                    customer.toJson(),
+                    customerRestaurantId,
+                  ).catchError((_) {});
+                })
+                .catchError((_) {});
           }
         }
       }
@@ -396,14 +470,18 @@ class _CartPanelState extends State<CartPanel> {
     final rawItems = orderData['items'] as List? ?? [];
     final items = rawItems.map<OrderItem>((item) {
       final rawExtras = (item['extras'] as List?) ?? [];
-      final extras = rawExtras.map<OrderItemExtra>((e) => OrderItemExtra(
-        id: '',
-        extraId: e['extraId'] as String? ?? '',
-        extraName: e['extraName'] as String? ?? '',
-        quantity: (e['quantity'] as num?)?.toInt() ?? 1,
-        unitPrice: (e['unitPrice'] as num?)?.toDouble() ?? 0,
-        totalPrice: (e['totalPrice'] as num?)?.toDouble() ?? 0,
-      )).toList();
+      final extras = rawExtras
+          .map<OrderItemExtra>(
+            (e) => OrderItemExtra(
+              id: '',
+              extraId: e['extraId'] as String? ?? '',
+              extraName: e['extraName'] as String? ?? '',
+              quantity: (e['quantity'] as num?)?.toInt() ?? 1,
+              unitPrice: (e['unitPrice'] as num?)?.toDouble() ?? 0,
+              totalPrice: (e['totalPrice'] as num?)?.toDouble() ?? 0,
+            ),
+          )
+          .toList();
       return OrderItem(
         id: item['productId'] as String? ?? '',
         productId: item['productId'] as String? ?? '',
@@ -415,6 +493,7 @@ class _CartPanelState extends State<CartPanel> {
         unitPrice: (item['unitPrice'] as num?)?.toDouble() ?? 0,
         totalPrice: (item['totalPrice'] as num?)?.toDouble() ?? 0,
         notes: item['notes'] as String?,
+        weightGrams: (item['weightGrams'] as num?)?.toDouble(),
         extras: extras,
       );
     }).toList();
@@ -423,7 +502,10 @@ class _CartPanelState extends State<CartPanel> {
     final syntheticOrder = Order(
       id: localId,
       orderNumber: orderData['orderNumber'] as String? ?? localId,
-      simpleOrderNumber: orderData['simpleOrderNumber'] as String? ?? orderData['orderNumber'] as String? ?? localId,
+      simpleOrderNumber:
+          orderData['simpleOrderNumber'] as String? ??
+          orderData['orderNumber'] as String? ??
+          localId,
       cashierName: cashierName,
       type: orderData['type'] as String? ?? 'PICKUP',
       status: 'PENDING',
@@ -449,18 +531,23 @@ class _CartPanelState extends State<CartPanel> {
     required String localId,
     required String localOrderNumber,
     String? cashierName,
+    bool openCashDrawer = false,
   }) async {
     final rawItems = orderData['items'] as List? ?? [];
     final items = rawItems.map<OrderItem>((item) {
       final rawExtras = (item['extras'] as List?) ?? [];
-      final extras = rawExtras.map<OrderItemExtra>((e) => OrderItemExtra(
-        id: '',
-        extraId: e['extraId'] as String? ?? '',
-        extraName: e['extraName'] as String? ?? '',
-        quantity: (e['quantity'] as num?)?.toInt() ?? 1,
-        unitPrice: (e['unitPrice'] as num?)?.toDouble() ?? 0,
-        totalPrice: (e['totalPrice'] as num?)?.toDouble() ?? 0,
-      )).toList();
+      final extras = rawExtras
+          .map<OrderItemExtra>(
+            (e) => OrderItemExtra(
+              id: '',
+              extraId: e['extraId'] as String? ?? '',
+              extraName: e['extraName'] as String? ?? '',
+              quantity: (e['quantity'] as num?)?.toInt() ?? 1,
+              unitPrice: (e['unitPrice'] as num?)?.toDouble() ?? 0,
+              totalPrice: (e['totalPrice'] as num?)?.toDouble() ?? 0,
+            ),
+          )
+          .toList();
       return OrderItem(
         id: item['productId'] as String? ?? '',
         productId: item['productId'] as String? ?? '',
@@ -472,6 +559,7 @@ class _CartPanelState extends State<CartPanel> {
         unitPrice: (item['unitPrice'] as num?)?.toDouble() ?? 0,
         totalPrice: (item['totalPrice'] as num?)?.toDouble() ?? 0,
         notes: item['notes'] as String?,
+        weightGrams: (item['weightGrams'] as num?)?.toDouble(),
         extras: extras,
       );
     }).toList();
@@ -496,7 +584,9 @@ class _CartPanelState extends State<CartPanel> {
     );
 
     await printService.printPickupInvoice(syntheticOrder);
-    await printService.openCashDrawer();
+    if (openCashDrawer) {
+      await printService.openCashDrawer();
+    }
   }
 
   /// Saves the delivery address from an order as a customer address record
@@ -513,7 +603,10 @@ class _CartPanelState extends State<CartPanel> {
   }) async {
     try {
       var customerId = '';
-      final existing = await OfflineDatabaseService.getCustomer(restaurantId, customerPhone);
+      final existing = await OfflineDatabaseService.getCustomer(
+        restaurantId,
+        customerPhone,
+      );
       if (existing != null) {
         customerId = existing['id'] as String? ?? '';
       } else {
@@ -525,7 +618,8 @@ class _CartPanelState extends State<CartPanel> {
         }, restaurantId);
       }
       if (customerId.isEmpty) return;
-      final addrId = 'del_${customerId}_${DateTime.now().millisecondsSinceEpoch}';
+      final addrId =
+          'del_${customerId}_${DateTime.now().millisecondsSinceEpoch}';
       await OfflineDatabaseService.saveCustomerAddress({
         'id': addrId,
         'customerId': customerId,
@@ -539,35 +633,50 @@ class _CartPanelState extends State<CartPanel> {
 
       // Sync address to server (best-effort) — dedup is handled on the server
       if (api != null && !hasCustomer && customerPhone.isNotEmpty) {
-        final savedName = await _getSavedCustomerName(customerPhone, restaurantId);
-        final nameToSend = savedName ?? (customerName.isNotEmpty ? customerName : null);
+        final savedName = await _getSavedCustomerName(
+          customerPhone,
+          restaurantId,
+        );
+        final nameToSend =
+            savedName ?? (customerName.isNotEmpty ? customerName : null);
         final addressPayload = <String, dynamic>{
           'address': deliveryAddress,
           if (areaId.isNotEmpty) 'areaId': areaId,
         };
         api
-            .findOrCreateCustomer(customerPhone,
-                name: nameToSend, address: addressPayload)
+            .findOrCreateCustomer(
+              customerPhone,
+              name: nameToSend,
+              address: addressPayload,
+            )
             .then((customer) {
-          OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
-              .catchError((_) {});
-        }).catchError((_) {});
+              OfflineDatabaseService.saveCustomer(
+                customer.toJson(),
+                restaurantId,
+              ).catchError((_) {});
+            })
+            .catchError((_) {});
       }
     } catch (e) {
-      debugPrint('⚠️ CartPanel: failed to save delivery address: $e');
+      Log.e('CartPanel', '⚠️ CartPanel: failed to save delivery address: $e');
     }
   }
 
   /// Looks up an existing customer by phone in the local DB and returns the
   /// saved name. Returns null if the phone is not registered yet.
-  Future<String?> _getSavedCustomerName(String phone, String restaurantId) async {
+  Future<String?> _getSavedCustomerName(
+    String phone,
+    String restaurantId,
+  ) async {
     if (phone.isEmpty || restaurantId.isEmpty) return null;
     try {
       final row = await OfflineDatabaseService.getCustomer(restaurantId, phone);
       if (row != null) {
         return row['name'] as String?;
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('CartPanel', '_getSavedCustomerName failed', e);
+    }
     return null;
   }
 
@@ -590,43 +699,67 @@ class _CartPanelState extends State<CartPanel> {
       if (order != null) {
         // المزامنة نجحت — تحديث السجل المحلي
         await OfflineDatabaseService.markOrderAsSynced(localId);
-        await LocalDatabase.markSyncedByEntityId('orders', localId, serverId: order.id);
+        await LocalDatabase.markSyncedByEntityId(
+          'orders',
+          localId,
+          serverId: order.id,
+        );
 
         // حفظ بيانات العميل إن لم يكن موجوداً + تخزين محلي للبحث offline
         // Phone = unique key: use saved name from DB, ignore typed name.
-        if (customerPhone.isNotEmpty && !hasCustomer && restaurantId.isNotEmpty) {
-          final savedName = await _getSavedCustomerName(customerPhone, restaurantId);
-          final nameToSend = savedName ?? (customerName.isNotEmpty ? customerName : null);
+        if (customerPhone.isNotEmpty &&
+            !hasCustomer &&
+            restaurantId.isNotEmpty) {
+          final savedName = await _getSavedCustomerName(
+            customerPhone,
+            restaurantId,
+          );
+          final nameToSend =
+              savedName ?? (customerName.isNotEmpty ? customerName : null);
           final deliveryAddress = orderData['deliveryAddress'] as String? ?? '';
           final areaId = orderData['areaId'] as String? ?? '';
           final addressPayload = deliveryAddress.isNotEmpty
-              ? <String, dynamic>{'address': deliveryAddress, if (areaId.isNotEmpty) 'areaId': areaId}
+              ? <String, dynamic>{
+                  'address': deliveryAddress,
+                  if (areaId.isNotEmpty) 'areaId': areaId,
+                }
               : null;
           if (nameToSend != null) {
-            api.findOrCreateCustomer(customerPhone, name: nameToSend, address: addressPayload)
+            api
+                .findOrCreateCustomer(
+                  customerPhone,
+                  name: nameToSend,
+                  address: addressPayload,
+                )
                 .then((customer) {
-              OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
-                  .catchError((_) {});
-            }).catchError((_) {});
+                  OfflineDatabaseService.saveCustomer(
+                    customer.toJson(),
+                    restaurantId,
+                  ).catchError((_) {});
+                })
+                .catchError((_) {});
           } else {
-            api.findOrCreateCustomer(customerPhone, address: addressPayload)
+            api
+                .findOrCreateCustomer(customerPhone, address: addressPayload)
                 .then((customer) {
-              OfflineDatabaseService.saveCustomer(customer.toJson(), restaurantId)
-                  .catchError((_) {});
-            }).catchError((_) {});
+                  OfflineDatabaseService.saveCustomer(
+                    customer.toJson(),
+                    restaurantId,
+                  ).catchError((_) {});
+                })
+                .catchError((_) {});
           }
         }
 
         // لا طباعة هنا — إيصال العميل طُبع مسبقاً محلياً في _printCustomerFromLocal
       } else {
         // السيرفر رفض الطلب — الطلب محفوظ محلياً بالفعل
-        debugPrint('⚠️ السيرفر رفض الطلب — محفوظ محلياً');
+        Log.w('CartPanel', '⚠️ السيرفر رفض الطلب — محفوظ محلياً');
       }
     } catch (_) {
-      debugPrint('⚠️ لا اتصال — الطلب محفوظ محلياً');
+      Log.w('CartPanel', '⚠️ لا اتصال — الطلب محفوظ محلياً');
     }
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -637,12 +770,14 @@ class _CartPanelState extends State<CartPanel> {
     final areas = pos.areas;
     // Global extras — load on first access (no-op if already loaded).
     final extrasProvider = context.watch<GlobalExtrasProvider>();
-    if (extrasProvider.extras.isEmpty && !extrasProvider.isLoading) {
+    if (!extrasProvider.hasLoadedOnce && !extrasProvider.isLoading) {
       WidgetsBinding.instance.addPostFrameCallback(
-          (_) => extrasProvider.loadExtras());
+        (_) => extrasProvider.loadExtras(),
+      );
     }
-    final globalExtras =
-        extrasProvider.extras.where((e) => e.isActive).toList();
+    final globalExtras = extrasProvider.extras
+        .where((e) => e.isActive)
+        .toList();
 
     return Container(
       decoration: BoxDecoration(
@@ -658,6 +793,10 @@ class _CartPanelState extends State<CartPanel> {
         onConfirmOrder: _confirmOrder,
         onSearchCustomer: _searchCustomer,
         onGetAreaName: _getAreaName,
+        onLoadDeliveryAreas: () async {
+          await pos.refreshAreas();
+          return pos.areas;
+        },
         showDineIn: true,
         globalExtras: globalExtras,
       ),

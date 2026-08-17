@@ -56,6 +56,7 @@ dependencies:
   csv: ^8.0.0
   excel: ^4.0.6
   archive: ^3.6.1
+  image: ^4.3.0
 
 dev_dependencies:
   flutter_test:
@@ -79,6 +80,13 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Cairo fonts bundled locally so receipt printing works fully offline.
+  # Previously these were fetched from Google Fonts at print time, which
+  # failed (printing tofu boxes / hanging) whenever the network hiccuped.
+  assets:
+    - assets/fonts/Cairo-Regular.ttf
+    - assets/fonts/Cairo-Bold.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:
@@ -113,6 +121,6 @@ flutter:
 
 inno_bundle:
   id: 'f887d5f0-4690-1e07-8efc-d16ea7711bfb'
-  publisher: 'QuickServe Systems'
-  name: 'QuickServe POS'
+  publisher: 'RestoPOS'
+  name: 'RestoPOS'
   vc_redist: bundle

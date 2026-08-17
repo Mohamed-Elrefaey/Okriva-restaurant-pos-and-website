@@ -10,7 +10,10 @@ import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import '../../services/local_database.dart';
 import '../../services/restaurant_api_service.dart';
+import '../../services/server_upload_service.dart';
 import '../../services/socket_service.dart';
+import 'package:quickserve_shared/models/user_role.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -21,6 +24,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _isLoadingSettings = true;
   bool _isSaving = false;
+  bool _isUploadingToServer = false;
   Function(Map<String, dynamic>)? _webOrdersCallback;
 
   // ── Restaurant profile ────────────────────────────────────────────────────
@@ -29,6 +33,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _nameArCtrl = TextEditingController();
   final _nameEnCtrl = TextEditingController();
   final _slugCtrl = TextEditingController();
+  final _announcementCtrl = TextEditingController();
+  bool _announcementEnabled = false;
+  String _announcementDirection = 'rtl';
   final List<TextEditingController> _phoneCtrlList = [];
   static const int _maxPhones = 10;
   bool _isSlugManuallyEdited = false;
@@ -108,8 +115,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) {
         setState(() => _webOrdersEnabled = accepting);
         context.read<SettingsProvider>().setWebOrdersEnabled(accepting);
-        OfflineDatabaseService.getPreference('last_restaurant_slug').then((slug) {
-          if (slug != null) OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
+        OfflineDatabaseService.getPreference('last_restaurant_slug').then((
+          slug,
+        ) {
+          if (slug != null)
+            OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
         });
       }
     };
@@ -121,8 +131,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _nameArCtrl.dispose();
     _nameEnCtrl.dispose();
-    for (final c in _phoneCtrlList) { c.dispose(); }
-    if (_webOrdersCallback != null) SocketService.removeCallback(_webOrdersCallback!);
+    _announcementCtrl.dispose();
+    for (final c in _phoneCtrlList) {
+      c.dispose();
+    }
+    if (_webOrdersCallback != null)
+      SocketService.removeCallback(_webOrdersCallback!);
     super.dispose();
   }
 
@@ -139,7 +153,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final api = context.read<RestaurantApiService>();
       final settingsProvider = context.read<SettingsProvider>();
-      final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+      final slug = await OfflineDatabaseService.getPreference(
+        'last_restaurant_slug',
+      );
       if (slug != null) {
         final row = await OfflineDatabaseService.getRestaurant(slug);
         if (row != null) {
@@ -150,14 +166,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final status = await api.getWebOrdersStatus();
         if (status != null) {
           _webOrdersEnabled = status.acceptingWebOrders;
-          final lastSlug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+          final lastSlug = await OfflineDatabaseService.getPreference(
+            'last_restaurant_slug',
+          );
           if (lastSlug != null) {
-            await OfflineDatabaseService.updateWebOrdersStatus(lastSlug, _webOrdersEnabled);
+            await OfflineDatabaseService.updateWebOrdersStatus(
+              lastSlug,
+              _webOrdersEnabled,
+            );
           }
         }
       }
       settingsProvider.setWebOrdersEnabled(_webOrdersEnabled);
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Settings', '_loadWebOrdersStatus failed', e);
+    }
     if (mounted) setState(() {});
   }
 
@@ -206,7 +229,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (_slugCtrl.text.isEmpty) {
           _slugCtrl.text = generateSlug(_nameEnCtrl.text, _nameArCtrl.text);
         }
-        for (final c in _phoneCtrlList) { c.dispose(); }
+        for (final c in _phoneCtrlList) {
+          c.dispose();
+        }
         _phoneCtrlList
           ..clear()
           ..addAll(controllers);
@@ -230,9 +255,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final api = context.read<RestaurantApiService>();
       final settings = await api.getRestaurantSettings();
+      _announcementEnabled = settings.announcementEnabled;
+      _announcementCtrl.text = settings.announcementText ?? '';
+      _announcementDirection = settings.announcementDirection;
       final slug = settings.slug;
       if (slug != null && slug.isNotEmpty) return slug;
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Settings', '_loadSlugFromServer failed', e);
+    }
     return '';
   }
 
@@ -249,7 +279,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     if (!RegExp(r'^[a-z0-9-]{1,30}$').hasMatch(slug)) {
-      _snack('الرابط المختصر: أحرف إنجليزية وأرقام وشرطات فقط (30 حرفاً)', error: true);
+      _snack(
+        'الرابط المختصر: أحرف إنجليزية وأرقام وشرطات فقط (30 حرفاً)',
+        error: true,
+      );
       return;
     }
     final phones = _phoneCtrlList
@@ -273,18 +306,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
           phoneNumbers: phonesJson,
         );
         // Sync name/phones/slug to server so Customer Web sees the change.
-        final ok = await context.read<RestaurantApiService>().updateRestaurantNameAndPhones(
-          nameAr: nameAr,
-          nameEn: nameEn.isNotEmpty ? nameEn : null,
-          slug: slug,
-          phoneNumbers: phonesJson,
-        );
+        final ok = await context
+            .read<RestaurantApiService>()
+            .updateRestaurantNameAndPhones(
+              nameAr: nameAr,
+              nameEn: nameEn.isNotEmpty ? nameEn : null,
+              slug: slug,
+              phoneNumbers: phonesJson,
+              announcementEnabled: _announcementEnabled,
+              announcementText: _announcementCtrl.text.trim(),
+              announcementDirection: _announcementDirection,
+            );
         if (ok) {
           _previousNameAr = nameAr;
           _previousNameEn = nameEn;
           _snack('تم حفظ الإعدادات');
         } else {
-          debugPrint('⚠️ _saveSettings: server update failed — saved locally only');
+          Log.e(
+            'Settings',
+            '⚠️ _saveSettings: server update failed — saved locally only',
+          );
           _snack('حُفظ محلياً — تعذر الوصول إلى الخادم');
         }
       }
@@ -325,7 +366,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
       try {
         await apiService.uploadLogo(dataUri);
-      } catch (_) {}
+      } catch (e) {
+        Log.w('Settings', '_pickLogo failed', e);
+      }
     } catch (e) {
       if (mounted) _snack('خطأ: $e', error: true);
     } finally {
@@ -363,7 +406,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
       try {
         await apiService.deleteLogo();
-      } catch (_) {}
+      } catch (e) {
+        Log.w('Settings', '_deleteLogo failed', e);
+      }
     } catch (e) {
       if (mounted) _snack('خطأ: $e', error: true);
     } finally {
@@ -512,9 +557,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       } else {
         _webOrdersEnabled = enabled;
       }
-      final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+      final slug = await OfflineDatabaseService.getPreference(
+        'last_restaurant_slug',
+      );
       if (slug != null) {
-        await OfflineDatabaseService.updateWebOrdersStatus(slug, _webOrdersEnabled);
+        await OfflineDatabaseService.updateWebOrdersStatus(
+          slug,
+          _webOrdersEnabled,
+        );
       }
       settingsProvider.setWebOrdersEnabled(_webOrdersEnabled);
     } catch (e) {
@@ -530,7 +580,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final decoded = jsonDecode(json);
       if (decoded is List) return decoded.cast<String>();
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Settings', '_decodePhonesJson failed', e);
+    }
     return [];
   }
 
@@ -557,15 +609,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   static String _transliterateArabic(String arabic) {
     const mapping = {
-      'ا': 'a', 'أ': 'a', 'إ': 'a', 'آ': 'a',
-      'ب': 'b', 'ت': 't', 'ث': 'th', 'ج': 'j',
-      'ح': 'h', 'خ': 'kh', 'د': 'd', 'ذ': 'th',
-      'ر': 'r', 'ز': 'z', 'س': 's', 'ش': 'sh',
-      'ص': 's', 'ض': 'd', 'ط': 't', 'ظ': 'z',
-      'ع': 'a', 'غ': 'gh', 'ف': 'f', 'ق': 'q',
-      'ك': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n',
-      'ه': 'h', 'و': 'w', 'ي': 'y',
-      'ة': 'h', 'ى': 'a', 'ئ': 'a', 'ؤ': 'w',
+      'ا': 'a',
+      'أ': 'a',
+      'إ': 'a',
+      'آ': 'a',
+      'ب': 'b',
+      'ت': 't',
+      'ث': 'th',
+      'ج': 'j',
+      'ح': 'h',
+      'خ': 'kh',
+      'د': 'd',
+      'ذ': 'th',
+      'ر': 'r',
+      'ز': 'z',
+      'س': 's',
+      'ش': 'sh',
+      'ص': 's',
+      'ض': 'd',
+      'ط': 't',
+      'ظ': 'z',
+      'ع': 'a',
+      'غ': 'gh',
+      'ف': 'f',
+      'ق': 'q',
+      'ك': 'k',
+      'ل': 'l',
+      'م': 'm',
+      'ن': 'n',
+      'ه': 'h',
+      'و': 'w',
+      'ي': 'y',
+      'ة': 'h',
+      'ى': 'a',
+      'ئ': 'a',
+      'ؤ': 'w',
       ' ': '-',
     };
     final buf = StringBuffer();
@@ -576,7 +654,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   static String generateSlug(String nameEn, String nameAr) {
-    final base = nameEn.trim().isNotEmpty ? nameEn : _transliterateArabic(nameAr);
+    final base = nameEn.trim().isNotEmpty
+        ? nameEn
+        : _transliterateArabic(nameAr);
     String slug = base
         .toLowerCase()
         .trim()
@@ -640,6 +720,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _buildSlugSection(),
                       const Divider(height: 40),
                       _buildPhonesSection(),
+                      const Divider(height: 40),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('إظهار الشريط الإعلاني في الموقع'),
+                        subtitle: const Text('يظهر أعلى صفحة طلبات العملاء'),
+                        value: _announcementEnabled,
+                        onChanged: (value) =>
+                            setState(() => _announcementEnabled = value),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _announcementCtrl,
+                        enabled: _announcementEnabled,
+                        maxLength: 180,
+                        maxLines: 2,
+                        textDirection: TextDirection.rtl,
+                        decoration: const InputDecoration(
+                          labelText: 'نص الإعلان المتحرك',
+                          hintText: 'مثال: عروضنا مستمرة اليوم…',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: _announcementDirection,
+                        decoration: const InputDecoration(
+                          labelText: 'اتجاه حركة الشريط الإعلاني',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'rtl',
+                            child: Text('من اليمين إلى اليسار'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'ltr',
+                            child: Text('من اليسار إلى اليمين'),
+                          ),
+                        ],
+                        onChanged: !_announcementEnabled
+                            ? null
+                            : (value) => setState(
+                                () => _announcementDirection = value ?? 'rtl',
+                              ),
+                      ),
                       const SizedBox(height: 32),
                       SizedBox(
                         width: double.infinity,
@@ -666,6 +791,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
           ),
         ),
+
+        const SizedBox(height: 24),
+
+        // ── Upload everything to the server ───────────────────────────────
+        _buildServerUploadCard(),
 
         const SizedBox(height: 24),
 
@@ -703,6 +833,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _infoTile('وضع التشغيل', 'مستقل (لا يحتاج سيرفر)'),
                 const Divider(),
                 _infoTile('قاعدة البيانات', 'محلية (SQLite)'),
+                const Divider(),
+                _infoTile('المطور', 'mohamed elrefaey'),
+                const Divider(),
+                _infoTile('رقم الهاتف', '01100508108'),
+                const Divider(),
+                _infoTile('البريد الإلكتروني', 'mohamedahmed1422001@gmail.com'),
               ],
             ),
           ),
@@ -840,7 +976,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildSlugSection() {
-    final nameChanged = _nameArCtrl.text != _previousNameAr ||
+    final nameChanged =
+        _nameArCtrl.text != _previousNameAr ||
         _nameEnCtrl.text != _previousNameEn;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -859,7 +996,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onPressed: () {
                 setState(() {
                   _isSlugManuallyEdited = false;
-                  _slugCtrl.text = generateSlug(_nameEnCtrl.text, _nameArCtrl.text);
+                  _slugCtrl.text = generateSlug(
+                    _nameEnCtrl.text,
+                    _nameArCtrl.text,
+                  );
                 });
               },
               tooltip: 'إعادة تعيين إلى الاسم التلقائي',
@@ -890,7 +1030,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.info_outline, size: 16, color: Colors.amber.shade800),
+                  Icon(
+                    Icons.info_outline,
+                    size: 16,
+                    color: Colors.amber.shade800,
+                  ),
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
@@ -970,6 +1114,226 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   // ── Time Settings Card ────────────────────────────────────────────────────
+
+  // ── Upload all local data to the server ─────────────────────────────────
+
+  /// Pushes the full local menu (categories, products, extras, delivery areas,
+  /// restaurant name/logo) up to the currently configured server.
+  ///
+  /// Exists for the "switched to a new/empty server" case: the desktop app
+  /// still holds everything in its offline cache, but the new server's
+  /// database starts empty so the customer website shows nothing. Nothing is
+  /// ever deleted server-side, and anything already there is skipped.
+  Widget _buildServerUploadCard() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.cloud_upload_outlined,
+                  color: AppTheme.primaryColor,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'رفع البيانات إلى السيرفر',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'يرفع كل البيانات المحفوظة على هذا الجهاز إلى السيرفر الحالي:\n'
+              'اسم المطعم وأرقامه وشعاره، التصنيفات، الإضافات، المنتجات '
+              '(بمقاساتها وصورها)، ومناطق التوصيل.\n\n'
+              'البيانات المحلية هي المرجع: العنصر الموجود على السيرفر '
+              'يتم تحديثه من هذا الجهاز، والعنصر الناقص يتم إنشاؤه. '
+              'لا يتم حذف أي سجلات موجودة على السيرفر فقط.',
+              style: TextStyle(
+                color: AppTheme.textSecondary,
+                fontSize: 13,
+                height: 1.6,
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: ElevatedButton.icon(
+                icon: _isUploadingToServer
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.cloud_upload),
+                label: const Text(
+                  'رفع كل البيانات إلى السيرفر',
+                  style: TextStyle(fontSize: 16),
+                ),
+                onPressed: _isUploadingToServer
+                    ? null
+                    : _uploadEverythingToServer,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _uploadEverythingToServer() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('رفع البيانات إلى السيرفر'),
+          content: const Text(
+            'سيتم رفع كل التصنيفات والمنتجات والإضافات ومناطق التوصيل '
+            'وبيانات المطعم من هذا الجهاز إلى السيرفر الحالي.\n\n'
+            'تأكد أن الإنترنت متصل وأنك مسجّل دخول كأدمن.\n'
+            'قد تستغرق العملية عدة دقائق حسب عدد المنتجات والصور.',
+          ),
+          actionsAlignment: MainAxisAlignment.spaceBetween,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.cloud_upload),
+              label: const Text('رفع'),
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final api = context.read<RestaurantApiService>();
+    setState(() => _isUploadingToServer = true);
+
+    // Live progress dialog — the upload can take minutes on a large menu.
+    final progress = ValueNotifier<String>('جارٍ التحضير...');
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: ValueListenableBuilder<String>(
+                  valueListenable: progress,
+                  builder: (_, msg, _) => Text(msg),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    ServerUploadResult? result;
+    Object? failure;
+    try {
+      result = await ServerUploadService.uploadAll(
+        api: api,
+        onProgress: (msg) => progress.value = msg,
+      );
+    } catch (e) {
+      failure = e;
+    }
+
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop(); // close progress dialog
+    setState(() => _isUploadingToServer = false);
+    progress.dispose();
+
+    if (failure != null) {
+      _snack('فشل الرفع: $failure', error: true);
+      return;
+    }
+
+    final r = result!;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Row(
+            children: [
+              Icon(
+                r.hasErrors ? Icons.warning_amber_rounded : Icons.check_circle,
+                color: r.hasErrors ? Colors.orange : Colors.green,
+              ),
+              const SizedBox(width: 8),
+              Text(r.hasErrors ? 'تم الرفع مع بعض الأخطاء' : 'تم الرفع بنجاح'),
+            ],
+          ),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(r.summaryAr, style: const TextStyle(height: 1.8)),
+                  if (r.hasErrors) ...[
+                    const Divider(height: 28),
+                    Text(
+                      'الأخطاء (${r.errors.length}):',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 6),
+                    ...r.errors
+                        .take(15)
+                        .map(
+                          (e) => Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              '• $e',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                    if (r.errors.length > 15)
+                      Text(
+                        '... و${r.errors.length - 15} أخطاء أخرى',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('حسناً'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _buildTimeSettingsCard() {
     return Card(
@@ -1350,8 +1714,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildUserTile(Map<String, dynamic> user) {
     final name = user['name'] as String? ?? '';
     final role = user['role'] as String? ?? '';
-    final isAdmin =
-        role.toUpperCase() == 'ADMIN' || role.toUpperCase() == 'MANAGER';
+    final isAdmin = UserRole.isAdmin(role);
 
     // Check if this is the currently logged-in user
     final currentUserId = context.read<AuthProvider>().currentUser?.id ?? '';
@@ -1621,13 +1984,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _deactivateUser(Map<String, dynamic> user) async {
     // Ensure at least one admin remains
     final role = user['role'] as String? ?? '';
-    final isAdmin =
-        role.toUpperCase() == 'ADMIN' || role.toUpperCase() == 'MANAGER';
+    final isAdmin = UserRole.isAdmin(role);
 
     if (isAdmin) {
       final adminCount = _users.where((u) {
-        final r = (u['role'] as String? ?? '').toUpperCase();
-        return r == 'ADMIN' || r == 'MANAGER';
+        return UserRole.isAdmin(u['role'] as String?);
       }).length;
       if (adminCount <= 1) {
         if (!mounted) return;

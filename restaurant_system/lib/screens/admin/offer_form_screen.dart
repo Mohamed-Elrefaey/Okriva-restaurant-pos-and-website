@@ -46,14 +46,16 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
       _endDate = o.endDate;
       _isActive = o.isActive;
       _items = o.items
-          .map((i) => _OfferItemRow(
-                productId: i.productId,
-                productName: i.productName ?? '',
-                sizeId: i.sizeId,
-                sizeName: i.sizeName ?? '',
-                quantity: i.quantity,
-                unitPrice: i.unitPrice ?? 0,
-              ))
+          .map(
+            (i) => _OfferItemRow(
+              productId: i.productId,
+              productName: i.productName ?? '',
+              sizeId: i.sizeId,
+              sizeName: i.sizeName ?? '',
+              quantity: i.quantity,
+              unitPrice: i.unitPrice ?? 0,
+            ),
+          )
           .toList();
     }
     _recalcNormalPrice();
@@ -76,6 +78,7 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
   void _recalcNormalPrice() => setState(() {});
 
   Future<void> _pickImage() async {
+    final api = context.read<RestaurantApiService>();
     final result = await FilePicker.pickFiles(
       type: FileType.image,
       allowMultiple: false,
@@ -83,35 +86,43 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
     );
     if (result == null || result.files.isEmpty) return;
 
-    final file     = result.files.first;
+    final file = result.files.first;
     final filePath = file.path;
     final fileName = file.name;
 
-    final Uint8List? bytes = file.bytes ??
+    final Uint8List? bytes =
+        file.bytes ??
         (filePath != null ? await File(filePath).readAsBytes() : null);
     if (bytes == null) return;
 
     setState(() => _isUploadingImage = true);
 
     try {
-      final uri     = Uri.parse('${UrlHelper.getBaseUrl()}/api/uploads/image');
+      final uri = Uri.parse('${UrlHelper.getBaseUrl()}/api/uploads/image');
       final request = http.MultipartRequest('POST', uri)
-        ..files.add(http.MultipartFile.fromBytes(
-            'image', bytes,
+        ..headers.addAll(api.uploadHeaders)
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'image',
+            bytes,
             filename: fileName,
-            contentType: MediaType.parse(_mimeFromFilename(fileName))));
+            contentType: MediaType.parse(_mimeFromFilename(fileName)),
+          ),
+        );
 
-      final streamed = await request.send().timeout(const Duration(seconds: 30));
-      final body     = await streamed.stream.bytesToString();
+      final streamed = await request.send().timeout(
+        const Duration(seconds: 30),
+      );
+      final body = await streamed.stream.bytesToString();
 
       if (streamed.statusCode == 200 || streamed.statusCode == 201) {
         final data = jsonDecode(body) as Map<String, dynamic>;
-        final url  = data['url'] as String? ?? '';
+        final url = data['url'] as String? ?? '';
         if (url.isNotEmpty) {
           setState(() {
-            _imageUrlCtrl.text   = url;
-            
-            _isUploadingImage    = false;
+            _imageUrlCtrl.text = url;
+
+            _isUploadingImage = false;
           });
         }
       } else {
@@ -125,10 +136,14 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
   String _mimeFromFilename(String filename) {
     final ext = filename.split('.').last.toLowerCase();
     switch (ext) {
-      case 'png':  return 'image/png';
-      case 'webp': return 'image/webp';
-      case 'gif':  return 'image/gif';
-      default:     return 'image/jpeg';
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      default:
+        return 'image/jpeg';
     }
   }
 
@@ -156,14 +171,19 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
         products: products.where((p) => p.isAvailable && p.isActive).toList(),
         onProductSelected: (product) {
           Navigator.pop(ctx);
-          final defaultSize = product.sizes.isNotEmpty ? product.sizes.first : null;
+          final defaultSize = product.sizes.isNotEmpty
+              ? product.sizes.first
+              : null;
           setState(() {
             _items[index].productId = product.id;
-            _items[index].productName =
-                product.nameAr.isNotEmpty ? product.nameAr : product.name;
-            _items[index].unitPrice = defaultSize?.price ?? product.displayPrice;
+            _items[index].productName = product.nameAr.isNotEmpty
+                ? product.nameAr
+                : product.name;
+            _items[index].unitPrice =
+                defaultSize?.price ?? product.displayPrice;
             _items[index].sizeId = defaultSize?.id;
-            _items[index].sizeName = defaultSize?.nameAr ?? defaultSize?.name ?? '';
+            _items[index].sizeName =
+                defaultSize?.nameAr ?? defaultSize?.name ?? '';
           });
           _recalcNormalPrice();
         },
@@ -173,7 +193,9 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
 
   Future<void> _pickSize(int index) async {
     final products = context.read<ProductsProvider>().products;
-    final product = products.where((p) => p.id == _items[index].productId).firstOrNull;
+    final product = products
+        .where((p) => p.id == _items[index].productId)
+        .firstOrNull;
     if (product == null || product.sizes.isEmpty) return;
 
     final selected = await showDialog<dynamic>(
@@ -185,11 +207,13 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
           child: ListView(
             shrinkWrap: true,
             children: product.sizes
-                .map((s) => ListTile(
-                      title: Text(s.nameAr.isNotEmpty ? s.nameAr : s.name),
-                      subtitle: Text('${s.price.toStringAsFixed(0)} ج.م'),
-                      onTap: () => Navigator.pop(ctx, s),
-                    ))
+                .map(
+                  (s) => ListTile(
+                    title: Text(s.nameAr.isNotEmpty ? s.nameAr : s.name),
+                    subtitle: Text('${s.price.toStringAsFixed(0)} ج.م'),
+                    onTap: () => Navigator.pop(ctx, s),
+                  ),
+                )
                 .toList(),
           ),
         ),
@@ -199,8 +223,9 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
     if (selected != null) {
       setState(() {
         _items[index].sizeId = selected.id;
-        _items[index].sizeName =
-            selected.nameAr.isNotEmpty ? selected.nameAr : selected.name;
+        _items[index].sizeName = selected.nameAr.isNotEmpty
+            ? selected.nameAr
+            : selected.name;
         _items[index].unitPrice = selected.price;
       });
       _recalcNormalPrice();
@@ -245,15 +270,17 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
         'isActive': _isActive,
         'branchId': branchId,
         'items': _items
-            .map((i) => {
-                  'productId': i.productId,
-                  'productName': i.productName,
-                  'sizeId': i.sizeId,
-                  'sizeName': i.sizeName,
-                  'quantity': i.quantity,
-                  'unitPrice': i.unitPrice,
-                  'totalPrice': i.unitPrice * i.quantity,
-                })
+            .map(
+              (i) => {
+                'productId': i.productId,
+                'productName': i.productName,
+                'sizeId': i.sizeId,
+                'sizeName': i.sizeName,
+                'quantity': i.quantity,
+                'unitPrice': i.unitPrice,
+                'totalPrice': i.unitPrice * i.quantity,
+              },
+            )
             .toList(),
       };
 
@@ -273,9 +300,9 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
 
   void _showError(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: Colors.red),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(msg), backgroundColor: Colors.red));
   }
 
   @override
@@ -290,7 +317,10 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
               onPressed: _isSaving ? null : _save,
               icon: _isSaving
                   ? const SizedBox(
-                      width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
                   : const Icon(Icons.save),
               label: const Text('حفظ'),
             ),
@@ -324,8 +354,10 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('بيانات العرض',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const Text(
+              'بيانات العرض',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: _nameArCtrl,
@@ -375,7 +407,10 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                       : ElevatedButton.icon(
                           onPressed: _pickImage,
                           icon: const Icon(Icons.image, size: 18),
-                          label: const Text('رفع', style: TextStyle(fontSize: 13)),
+                          label: const Text(
+                            'رفع',
+                            style: TextStyle(fontSize: 13),
+                          ),
                           style: ElevatedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                           ),
@@ -402,8 +437,11 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                             ),
                           );
                         },
-                        errorBuilder: (ctx, err, stk) =>
-                            Icon(Icons.broken_image, color: Colors.grey[400], size: 32),
+                        errorBuilder: (ctx, err, stk) => Icon(
+                          Icons.broken_image,
+                          color: Colors.grey[400],
+                          size: 32,
+                        ),
                       ),
                     ),
                   ),
@@ -424,8 +462,10 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
           children: [
             Row(
               children: [
-                const Text('المنتجات في العرض',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const Text(
+                  'المنتجات في العرض',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
                 const Spacer(),
                 TextButton.icon(
                   icon: const Icon(Icons.add, size: 18),
@@ -439,8 +479,10 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
               const Padding(
                 padding: EdgeInsets.all(24),
                 child: Center(
-                  child: Text('لم يتم إضافة منتجات بعد',
-                      style: TextStyle(color: Colors.grey)),
+                  child: Text(
+                    'لم يتم إضافة منتجات بعد',
+                    style: TextStyle(color: Colors.grey),
+                  ),
                 ),
               ),
             ..._items.asMap().entries.map((entry) {
@@ -467,8 +509,10 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
         children: [
           Row(
             children: [
-              Text('المنتج ${index + 1}',
-                  style: const TextStyle(fontWeight: FontWeight.w500)),
+              Text(
+                'المنتج ${index + 1}',
+                style: const TextStyle(fontWeight: FontWeight.w500),
+              ),
               const Spacer(),
               IconButton(
                 icon: const Icon(Icons.close, size: 18, color: Colors.red),
@@ -486,10 +530,15 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                 child: OutlinedButton(
                   onPressed: () => _pickProduct(index),
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 12,
+                    ),
                   ),
                   child: Text(
-                    item.productName.isNotEmpty ? item.productName : 'اختر منتج',
+                    item.productName.isNotEmpty
+                        ? item.productName
+                        : 'اختر منتج',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -498,9 +547,14 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
               Expanded(
                 flex: 2,
                 child: OutlinedButton(
-                  onPressed: item.productId.isEmpty ? null : () => _pickSize(index),
+                  onPressed: item.productId.isEmpty
+                      ? null
+                      : () => _pickSize(index),
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 12,
+                    ),
                   ),
                   child: Text(
                     item.sizeName.isNotEmpty ? item.sizeName : 'حجم',
@@ -516,9 +570,14 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                   decoration: const InputDecoration(
                     labelText: 'ك',
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 12,
+                    ),
                   ),
-                  controller: TextEditingController(text: item.quantity.toString()),
+                  controller: TextEditingController(
+                    text: item.quantity.toString(),
+                  ),
                   onChanged: (v) {
                     item.quantity = int.tryParse(v) ?? 1;
                     _recalcNormalPrice();
@@ -544,7 +603,9 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
     final normalPrice = _normalPrice;
     final offerPrice = _offerPrice;
     final discount = normalPrice - offerPrice;
-    final percent = normalPrice > 0 ? (discount / normalPrice * 100).round() : 0;
+    final percent = normalPrice > 0
+        ? (discount / normalPrice * 100).round()
+        : 0;
 
     return Card(
       child: Padding(
@@ -552,8 +613,10 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('التسعير',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const Text(
+              'التسعير',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -564,14 +627,16 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                       labelText: 'السعر العادي',
                       border: const OutlineInputBorder(),
                       filled: true,
-                      fillColor:
-                          Theme.of(context).colorScheme.surfaceContainerHighest,
+                      fillColor: Theme.of(
+                        context,
+                      ).colorScheme.surfaceContainerHighest,
                     ),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.onSurface,
                     ),
                     controller: TextEditingController(
-                        text: '${normalPrice.toStringAsFixed(0)} ج.م'),
+                      text: '${normalPrice.toStringAsFixed(0)} ج.م',
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -604,7 +669,9 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                     Text(
                       'توفير $discount ج.م  •  خصم $percent%',
                       style: const TextStyle(
-                          color: Colors.green, fontWeight: FontWeight.w500),
+                        color: Colors.green,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ],
                 ),
@@ -623,8 +690,10 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('مدة العرض',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const Text(
+              'مدة العرض',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -633,7 +702,8 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                     onPressed: () => _pickDate(true),
                     icon: const Icon(Icons.calendar_today, size: 16),
                     label: Text(
-                        _startDate != null ? formatDate(_startDate!) : 'من تاريخ'),
+                      _startDate != null ? formatDate(_startDate!) : 'من تاريخ',
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -642,7 +712,8 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
                     onPressed: () => _pickDate(false),
                     icon: const Icon(Icons.calendar_today, size: 16),
                     label: Text(
-                        _endDate != null ? formatDate(_endDate!) : 'إلى تاريخ'),
+                      _endDate != null ? formatDate(_endDate!) : 'إلى تاريخ',
+                    ),
                   ),
                 ),
               ],
@@ -659,18 +730,22 @@ class _OfferFormScreenState extends State<OfferFormScreen> {
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            const Text('حالة العرض:',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const Text(
+              'حالة العرض:',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(width: 16),
             Switch(
               value: _isActive,
               onChanged: (v) => setState(() => _isActive = v),
             ),
-            Text(_isActive ? 'نشط' : 'غير نشط',
-                style: TextStyle(
-                  color: _isActive ? Colors.green : Colors.red,
-                  fontWeight: FontWeight.w500,
-                )),
+            Text(
+              _isActive ? 'نشط' : 'غير نشط',
+              style: TextStyle(
+                color: _isActive ? Colors.green : Colors.red,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ],
         ),
       ),

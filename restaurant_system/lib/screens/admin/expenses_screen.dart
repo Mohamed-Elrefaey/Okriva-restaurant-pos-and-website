@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
-import 'package:provider/provider.dart';
 import 'package:quickserve_shared/utils/app_theme.dart';
 import 'package:quickserve_shared/utils/formatters.dart';
-import 'package:restaurant_system/providers/branch_provider.dart';
 import 'package:restaurant_system/services/expense_service.dart';
 import 'package:restaurant_system/services/shift_service.dart';
 import 'package:restaurant_system/widgets/branch_tab_wrapper.dart';
+import 'package:quickserve_shared/widgets/branch_aware_state.dart';
 
 class ExpensesScreen extends StatefulWidget {
   const ExpensesScreen({super.key});
@@ -15,41 +14,25 @@ class ExpensesScreen extends StatefulWidget {
   State<ExpensesScreen> createState() => _ExpensesScreenState();
 }
 
-class _ExpensesScreenState extends State<ExpensesScreen> {
+class _ExpensesScreenState extends State<ExpensesScreen>
+    with BranchAwareState<ExpensesScreen> {
   List<Map<String, dynamic>> _expenses = [];
   bool _isLoading = false;
   String? _selectedCategory; // null = all
 
-  BranchProvider? _branchProvider;
-  String? _lastBranchId;
+  // The old didChangeDependencies loaded on first attach via
+  // `if (_expenses.isEmpty && !_isLoading) _loadExpenses();`; the mixin's
+  // first-attach hook covers the same case.
+  @override
+  bool get reloadOnFirstAttach => true;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final bp = Provider.of<BranchProvider>(context, listen: false);
-    if (_branchProvider != bp) {
-      _branchProvider?.removeListener(_onBranchChanged);
-      _branchProvider = bp;
-      _branchProvider!.addListener(_onBranchChanged);
-      _lastBranchId = bp.currentBranchId;
-    }
-    if (_expenses.isEmpty && !_isLoading) _loadExpenses();
+  void onBranchChanged(String branchId) {
+    if (_isLoading) return;
+    _loadExpenses();
   }
 
-  @override
-  void dispose() {
-    _branchProvider?.removeListener(_onBranchChanged);
-    super.dispose();
-  }
-
-  void _onBranchChanged() {
-    final id = _branchProvider?.currentBranchId;
-    if (id == null || id == _lastBranchId) return;
-    _lastBranchId = id;
-    if (mounted) _loadExpenses();
-  }
-
-  String get _branchId => _lastBranchId ?? _branchProvider?.currentBranchId ?? '';
+  String get _branchId => currentBranchId ?? '';
 
   Future<void> _loadExpenses() async {
     if (_branchId.isEmpty) return;

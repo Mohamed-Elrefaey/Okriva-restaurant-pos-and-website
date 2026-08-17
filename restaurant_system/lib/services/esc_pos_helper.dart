@@ -13,7 +13,7 @@ class EscPosHelper {
   static const _emphOn = <int>[0x1B, 0x45, 0x01];
   static const _emphOff = <int>[0x1B, 0x45, 0x00];
   static const _alignCenter = <int>[0x1B, 0x61, 0x01];
-  static const _alignLeft = <int>[0x1B, 0x61, 0x00];
+  static const _alignRight = <int>[0x1B, 0x61, 0x02];
   static const _doubleH = <int>[0x1B, 0x21, 0x10];
   static const _doubleHW = <int>[0x1B, 0x21, 0x30];
   static const _normal = <int>[0x1B, 0x21, 0x00];
@@ -40,7 +40,10 @@ class EscPosHelper {
     return encoded;
   }
 
-  static List<int> buildKitchenReceipt(Order order) {
+  static List<int> buildKitchenReceipt(
+    Order order, {
+    Map<String, String> categories = const {},
+  }) {
     final bytes = <int>[
       ..._init,
       ..._setCp864,
@@ -63,18 +66,27 @@ class EscPosHelper {
       ...utf8Bytes(order.createdAt.toIso8601String()),
       0x0A,
       ..._hR(),
+      // Arabic receipts read right-to-left — right-align all item lines.
+      ..._alignRight,
       for (final item in order.items) ...[
         ..._emphOn,
         ...utf8Bytes('${item.quantity}x  ${item.productName}'),
         0x0A,
         ..._emphOff,
-        if (item.sizeName != null && item.sizeName!.isNotEmpty) ...[
-          ...utf8Bytes('  ${item.sizeName}'),
+        // Category + size + weight on one line under the product name.
+        if (_infoLine(item, categories) != null) ...[
+          ...utf8Bytes('  ${_infoLine(item, categories)}'),
           0x0A,
         ],
         for (final ex in item.extras) ...[
           ...utf8Bytes('  + ${ex.extraName}'),
           0x0A,
+        ],
+        if (item.notes != null && item.notes!.isNotEmpty) ...[
+          ..._emphOn,
+          ...utf8Bytes('  ! ${item.notes}'),
+          0x0A,
+          ..._emphOff,
         ],
       ],
       ..._hR(),
@@ -92,6 +104,7 @@ class EscPosHelper {
     Order order, {
     String? restaurantName,
     List<String>? phoneNumbers,
+    Map<String, String> categories = const {},
   }) async {
     final bytes = <int>[
       ..._init,
@@ -121,8 +134,9 @@ class EscPosHelper {
     bytes.addAll([..._alignCenter, ..._emphOff]);
     bytes.addAll(_hR());
 
-    bytes.addAll([..._alignLeft]);
-    bytes.addAll(utf8Bytes('#$displayNum'));
+    // Arabic invoice body reads right-to-left — right-align detail lines.
+    bytes.addAll([..._alignRight]);
+    bytes.addAll(utf8Bytes(displayNum));
     bytes.addAll([0x09, ...utf8Bytes(order.createdAt.toIso8601String()), 0x0A]);
 
     if (order.customerName != null &&
@@ -152,7 +166,7 @@ class EscPosHelper {
     bytes.addAll(_hR());
 
     bytes.addAll([..._emphOn]);
-    bytes.addAll(utf8Bytes('${'المنتج'.padRight(24)}كم سعر  جملة'));
+    bytes.addAll(utf8Bytes('${'المنتج'.padRight(22)}كم سعر  الإجمالي'));
     bytes.add(0x0A);
     bytes.addAll([..._emphOff]);
 
@@ -164,6 +178,12 @@ class EscPosHelper {
         '${_formatPrice(item.totalPrice).padLeft(6)}',
       ));
       bytes.add(0x0A);
+      // Category + size + weight on one line under the product name.
+      final info = _infoLine(item, categories);
+      if (info != null) {
+        bytes.addAll(utf8Bytes('  $info'));
+        bytes.add(0x0A);
+      }
       for (final ex in item.extras) {
         bytes.addAll(utf8Bytes(
           '  + ${ex.extraName}  ${_formatPrice(ex.totalPrice)}',
@@ -207,7 +227,7 @@ class EscPosHelper {
       ..._setCp864,
       ..._alignCenter,
       ..._doubleHW,
-      ...utf8Bytes('QuickServe POS'),
+      ...utf8Bytes('RestoPOS'),
       0x0A,
       ..._feed1,
       ..._normal,
@@ -262,5 +282,32 @@ class EscPosHelper {
       return price.toInt().toString();
     }
     return price.toStringAsFixed(2);
+  }
+
+  /// «[القسم] — الحجم — الوزن» — only the parts that exist, on one line.
+  static String? _infoLine(OrderItem item, Map<String, String> categories) {
+    final weightText = _formatWeight(item.weightGrams);
+    final parts = <String>[
+      if ((categories[item.productId] ?? '').isNotEmpty)
+        categories[item.productId]!,
+      // Weight replaces the «Per Kg» pseudo-size when present.
+      if (weightText == null &&
+          item.sizeName != null &&
+          item.sizeName!.trim().isNotEmpty)
+        item.sizeName!.trim(),
+      if (weightText != null) weightText,
+    ];
+    if (parts.isEmpty) return null;
+    return parts.join(' — ');
+  }
+
+  static String? _formatWeight(double? grams) {
+    if (grams == null || grams <= 0) return null;
+    if (grams % 1000 == 0) return '${(grams / 1000).toInt()} كيلو';
+    if (grams > 1000) {
+      final kg = grams / 1000;
+      return '${kg.toStringAsFixed(kg.truncateToDouble() == kg ? 0 : 2)} كيلو';
+    }
+    return '${grams.toInt()} جم';
   }
 }

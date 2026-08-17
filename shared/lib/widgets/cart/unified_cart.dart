@@ -10,6 +10,7 @@ import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/widgets/cart/cart_item_row.dart';
 import 'package:quickserve_shared/widgets/cart/order_summary.dart';
+import '../../utils/log.dart';
 
 typedef OnConfirmOrder = Future<void> Function(Map<String, dynamic> payload);
 typedef OnSearchCustomer = Future<Customer?> Function(String phone);
@@ -27,8 +28,10 @@ class UnifiedCart extends StatefulWidget {
   final OnEditAddress? onEditAddress;
   final OnDeleteAddress? onDeleteAddress;
   final String? Function(String areaId)? onGetAreaName;
+  final Future<List<Area>> Function()? onLoadDeliveryAreas;
   final bool showDineIn;
   final bool isShiftActive;
+
   /// Global extras shown on every cart item's "إضافة +" button.
   /// When non-empty, an extras button appears on each item row.
   final List<GlobalExtra> globalExtras;
@@ -44,6 +47,7 @@ class UnifiedCart extends StatefulWidget {
     this.onEditAddress,
     this.onDeleteAddress,
     this.onGetAreaName,
+    this.onLoadDeliveryAreas,
     this.showDineIn = true,
     this.isShiftActive = true,
     this.globalExtras = const [],
@@ -122,7 +126,7 @@ class UnifiedCartState extends State<UnifiedCart> {
   @override
   Widget build(BuildContext context) {
     final cart = context.watch<CartProvider>();
-    if (cart.items.isEmpty) return _buildEmptyState();
+    if (cart.items.isEmpty) return _buildEmptyState(cart);
     return _buildContent(cart);
   }
 
@@ -197,9 +201,7 @@ class UnifiedCartState extends State<UnifiedCart> {
                 if (cart.customer != null)
                   _buildAddressSection(cart)
                 else
-                  _buildAddressField(cart),
-                const SizedBox(height: 8),
-                _buildAreaField(cart),
+                  _buildNewCustomerAddressAction(cart),
                 // No "العميل غير متواجد" checkbox for delivery — name/phone
                 // are always optional here; only the address is required.
                 // The checkbox lives in the takeaway/pickup branch above.
@@ -237,7 +239,8 @@ class UnifiedCartState extends State<UnifiedCart> {
                 Container(
                   width: double.infinity,
                   margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
                   decoration: BoxDecoration(
                     color: Colors.orange.shade50,
                     borderRadius: BorderRadius.circular(8),
@@ -304,18 +307,81 @@ class UnifiedCartState extends State<UnifiedCart> {
     ]);
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState(CartProvider cart) {
     final muted = Theme.of(context).colorScheme.onSurface.withAlpha(100);
-    return Center(
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(Icons.add_shopping_cart_outlined, size: 64, color: muted),
-        const SizedBox(height: 16),
-        Text('الفاتورة فارغة', style: TextStyle(color: muted, fontSize: 16)),
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildOrderTypeSelector(cart),
+            const SizedBox(height: 16),
+            ..._buildCustomerDetails(cart),
+          ],
+        ),
+      ),
+      Expanded(
+          child: Center(
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(Icons.add_shopping_cart_outlined, size: 64, color: muted),
+          const SizedBox(height: 16),
+          Text('الفاتورة فارغة', style: TextStyle(color: muted, fontSize: 16)),
+          const SizedBox(height: 8),
+          Text('اختر المنتجات من القائمة',
+              style: TextStyle(color: muted, fontSize: 12)),
+        ]),
+      )),
+    ]);
+  }
+
+  List<Widget> _buildCustomerDetails(CartProvider cart) {
+    if (widget.showDineIn && cart.isDineIn) {
+      return [_buildTableNumberField(cart)];
+    }
+
+    if (cart.isTakeaway) {
+      return [
+        _buildPhoneField(cart, required: true),
+        const SizedBox(height: 6),
+        _buildNameField(cart, required: true),
+        if (cart.customer != null) ...[
+          const SizedBox(height: 6),
+          _buildExistingCustomerBadge(cart),
+        ],
+        if (cart.customer == null &&
+            cart.customerPhone.length >= 10 &&
+            widget.onSearchCustomer != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: _buildNewCustomerBadge(),
+          ),
         const SizedBox(height: 8),
-        Text('اختر المنتجات من القائمة',
-            style: TextStyle(color: muted, fontSize: 12)),
-      ]),
-    );
+        _buildCustomerNotPresentCheckbox(),
+      ];
+    }
+
+    return [
+      _buildPhoneField(cart, required: false),
+      const SizedBox(height: 6),
+      _buildNameField(cart, required: false),
+      if (cart.customer != null) ...[
+        const SizedBox(height: 6),
+        _buildExistingCustomerBadge(cart),
+      ],
+      if (cart.customer == null &&
+          cart.customerPhone.length >= 10 &&
+          widget.onSearchCustomer != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: _buildNewCustomerBadge(),
+        ),
+      const SizedBox(height: 6),
+      if (cart.customer != null)
+        _buildAddressSection(cart)
+      else
+        _buildNewCustomerAddressAction(cart),
+    ];
   }
 
   Widget _buildOrderTypeSelector(CartProvider cart) {
@@ -543,10 +609,74 @@ class UnifiedCartState extends State<UnifiedCart> {
         SizedBox(width: 6),
         Text('عميل جديد',
             style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 12,
-                color: Colors.blue)),
+                fontWeight: FontWeight.bold, fontSize: 12, color: Colors.blue)),
       ]),
+    );
+  }
+
+  Widget _buildNewCustomerAddressAction(CartProvider cart) {
+    final selected = cart.selectedAddress;
+    final hasAddress = selected != null && selected.address.trim().isNotEmpty;
+    return InkWell(
+      onTap: () => _showAddAddressDialog(
+        cart,
+        customer: Customer(
+          id: '_draft_${cart.customerPhone.isEmpty ? DateTime.now().millisecondsSinceEpoch : cart.customerPhone}',
+          phone: cart.customerPhone,
+          name: cart.customerName.isEmpty ? null : cart.customerName,
+        ),
+        isDraftCustomer: true,
+      ),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: hasAddress
+              ? Colors.green.withAlpha(18)
+              : Colors.blue.withAlpha(18),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: hasAddress
+                ? Colors.green.withAlpha(100)
+                : Colors.blue.withAlpha(100),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              hasAddress
+                  ? Icons.location_on_outlined
+                  : Icons.add_location_alt_outlined,
+              size: 19,
+              color: hasAddress ? Colors.green[700] : Colors.blue[700],
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                hasAddress
+                    ? '${selected.address}${selected.areaName != null ? ' - ${selected.areaName}' : ''}'
+                    : 'إضافة عنوان ومنطقة التوصيل',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: hasAddress ? Colors.green[700] : Colors.blue[700],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Text(
+              hasAddress ? 'تغيير' : 'إضافة',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: hasAddress ? Colors.green[700] : Colors.blue[700],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -659,7 +789,8 @@ class UnifiedCartState extends State<UnifiedCart> {
         if (selected != null) ...[
           const SizedBox(height: 6),
           Builder(builder: (context) {
-            final muted = Theme.of(context).colorScheme.onSurface.withAlpha(150);
+            final muted =
+                Theme.of(context).colorScheme.onSurface.withAlpha(150);
             return Wrap(spacing: 12, children: [
               if (selected.building != null && selected.building!.isNotEmpty)
                 Text('مبنى: ${selected.building}',
@@ -680,16 +811,42 @@ class UnifiedCartState extends State<UnifiedCart> {
     );
   }
 
-  void _showAddAddressDialog(CartProvider cart) {
-    final customer = cart.customer;
-    if (customer == null) return;
+  void _showAddAddressDialog(
+    CartProvider cart, {
+    Customer? customer,
+    bool isDraftCustomer = false,
+    List<Area>? availableAreas,
+    bool hasReloadedAreas = false,
+  }) {
+    final resolvedCustomer = customer ?? cart.customer;
+    if (resolvedCustomer == null) return;
+    final dialogAreas = availableAreas ?? widget.areas ?? const <Area>[];
+    if (!hasReloadedAreas &&
+        dialogAreas.isEmpty &&
+        widget.onLoadDeliveryAreas != null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('جاري تحميل مناطق التوصيل...'),
+        duration: Duration(seconds: 1),
+      ));
+      widget.onLoadDeliveryAreas!().then((loadedAreas) {
+        if (!mounted) return;
+        _showAddAddressDialog(
+          cart,
+          customer: resolvedCustomer,
+          isDraftCustomer: isDraftCustomer,
+          availableAreas: loadedAreas,
+          hasReloadedAreas: true,
+        );
+      });
+      return;
+    }
 
     final addressCtrl = TextEditingController();
     final floorCtrl = TextEditingController();
     final apartmentCtrl = TextEditingController();
     final landmarkCtrl = TextEditingController();
     String? selectedAreaId = cart.areaId;
-    bool isDefault = customer.addresses.isEmpty;
+    bool isDefault = resolvedCustomer.addresses.isEmpty;
 
     showModalBottomSheet(
       context: context,
@@ -725,9 +882,9 @@ class UnifiedCartState extends State<UnifiedCart> {
                 ]),
                 const SizedBox(height: 4),
                 Text(
-                  customer.name != null
-                      ? 'للعميل: ${customer.name}'
-                      : customer.phone,
+                  resolvedCustomer.name != null
+                      ? 'للعميل: ${resolvedCustomer.name}'
+                      : resolvedCustomer.phone,
                   style: TextStyle(
                     fontSize: 12,
                     color: Theme.of(ctx).colorScheme.onSurface.withAlpha(150),
@@ -745,28 +902,59 @@ class UnifiedCartState extends State<UnifiedCart> {
                   style: const TextStyle(fontSize: 13),
                 ),
                 const SizedBox(height: 8),
-                if (widget.areas != null && widget.areas!.isNotEmpty)
-                  DropdownButtonFormField<String>(
-                    value: selectedAreaId,
-                    decoration: const InputDecoration(
-                      labelText: 'المنطقة',
-                      isDense: true,
-                      border: OutlineInputBorder(),
+                DropdownButtonFormField<String>(
+                  value: dialogAreas.any((area) => area.id == selectedAreaId)
+                      ? selectedAreaId
+                      : null,
+                  decoration: InputDecoration(
+                    labelText: 'منطقة التوصيل *',
+                    helperText: dialogAreas.isEmpty
+                        ? 'لا توجد مناطق محمّلة الآن — أعد التحميل'
+                        : 'اختر المنطقة لحساب رسوم التوصيل',
+                    helperStyle: TextStyle(
+                      color: dialogAreas.isEmpty ? Colors.red : null,
+                      fontSize: 11,
                     ),
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(ctx).colorScheme.onSurface,
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(ctx).colorScheme.onSurface,
+                  ),
+                  hint: Text(
+                    dialogAreas.isEmpty
+                        ? 'لا توجد مناطق توصيل متاحة'
+                        : 'اختر منطقة التوصيل',
+                  ),
+                  items: dialogAreas
+                      .map((a) => DropdownMenuItem(
+                            value: a.id,
+                            child: Text(
+                              '${a.nameAr} (${a.deliveryFee.toStringAsFixed(0)} ج.م)',
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: dialogAreas.isEmpty
+                      ? null
+                      : (v) => setModalState(() => selectedAreaId = v),
+                ),
+                if (dialogAreas.isEmpty && widget.onLoadDeliveryAreas != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _showAddAddressDialog(
+                          cart,
+                          customer: resolvedCustomer,
+                          isDraftCustomer: isDraftCustomer,
+                        );
+                      },
+                      icon: const Icon(Icons.refresh, size: 17),
+                      label: const Text('إعادة تحميل المناطق'),
                     ),
-                    items: widget.areas!
-                        .map((a) => DropdownMenuItem(
-                              value: a.id,
-                              child: Text(
-                                '${a.nameAr} (${a.deliveryFee.toStringAsFixed(0)} ج.م)',
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                            ))
-                        .toList(),
-                    onChanged: (v) => setModalState(() => selectedAreaId = v),
                   ),
                 const SizedBox(height: 8),
                 Row(children: [
@@ -835,21 +1023,40 @@ class UnifiedCartState extends State<UnifiedCart> {
                       onPressed: () async {
                         final addrText = addressCtrl.text.trim();
                         if (addrText.isEmpty) return;
+                        if (dialogAreas.isEmpty) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(
+                              content: Text('لا توجد مناطق توصيل متاحة'),
+                            ),
+                          );
+                          return;
+                        }
+                        if (selectedAreaId == null) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(
+                              content: Text('يرجى اختيار منطقة التوصيل'),
+                            ),
+                          );
+                          return;
+                        }
 
                         String? areaName;
                         double areaFee = 0;
-                        if (selectedAreaId != null && widget.areas != null) {
+                        if (selectedAreaId != null) {
                           try {
-                            final area = widget.areas!
+                            final area = dialogAreas
                                 .firstWhere((a) => a.id == selectedAreaId);
                             areaName = area.nameAr;
                             areaFee = area.deliveryFee;
-                          } catch (_) {}
+                          } catch (e) {
+                            Log.w('UnifiedCart', '_showAddAddressDialog failed',
+                                e);
+                          }
                         }
 
                         final newAddr = CustomerAddress(
-                          id: '${DateTime.now().millisecondsSinceEpoch}_${customer.id.length > 4 ? customer.id.substring(0, 4) : customer.id}',
-                          customerId: customer.id,
+                          id: '${DateTime.now().millisecondsSinceEpoch}_${resolvedCustomer.id.length > 4 ? resolvedCustomer.id.substring(0, 4) : resolvedCustomer.id}',
+                          customerId: resolvedCustomer.id,
                           address: addrText,
                           areaId: selectedAreaId,
                           areaName: areaName,
@@ -867,30 +1074,37 @@ class UnifiedCartState extends State<UnifiedCart> {
                         );
 
                         // Persist to local SQLite (fire-and-forget)
-                        OfflineDatabaseService.saveCustomerAddress(
-                                newAddr.toJson())
-                            .catchError((_) {});
+                        if (!isDraftCustomer) {
+                          OfflineDatabaseService.saveCustomerAddress(
+                                  newAddr.toJson())
+                              .catchError((_) {});
+                        }
 
                         // Update cart customer with the new address appended
-                        final updatedCustomer = Customer(
-                          id: customer.id,
-                          phone: customer.phone,
-                          name: customer.name,
-                          totalOrders: customer.totalOrders,
-                          totalSpent: customer.totalSpent,
-                          addresses: [...customer.addresses, newAddr],
-                        );
-                        cart.setCustomer(updatedCustomer);
+                        if (!isDraftCustomer) {
+                          final updatedCustomer = Customer(
+                            id: resolvedCustomer.id,
+                            phone: resolvedCustomer.phone,
+                            name: resolvedCustomer.name,
+                            totalOrders: resolvedCustomer.totalOrders,
+                            totalSpent: resolvedCustomer.totalSpent,
+                            addresses: [...resolvedCustomer.addresses, newAddr],
+                          );
+                          cart.setCustomer(updatedCustomer);
+                        }
                         cart.setSelectedAddress(newAddr);
 
                         // Auto-apply area + delivery fee
-                        if (selectedAreaId != null && widget.areas != null) {
+                        if (selectedAreaId != null) {
                           try {
-                            final area = widget.areas!
+                            final area = dialogAreas
                                 .firstWhere((a) => a.id == selectedAreaId);
                             cart.setAreaId(area.id,
                                 deliveryFee: area.deliveryFee);
-                          } catch (_) {}
+                          } catch (e) {
+                            Log.w('UnifiedCart', '_showAddAddressDialog failed',
+                                e);
+                          }
                         }
 
                         if (ctx.mounted) Navigator.pop(ctx);
@@ -1213,6 +1427,14 @@ class UnifiedCartState extends State<UnifiedCart> {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('الرجاء إدخال العنوان'),
           ));
+        return;
+      }
+      if (cart.areaId == null || cart.areaId!.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('يرجى اختيار منطقة التوصيل'),
+          ));
+        }
         return;
       }
     }

@@ -1,11 +1,23 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:quickserve_shared/models/display_product.dart';
+import 'package:quickserve_shared/utils/log.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
+
 import '../utils/customer_theme.dart';
 
+/// A compact, image-led card that works equally well in a one-column phone
+/// list and a multi-column web menu.
 class HorizontalProductCard extends StatelessWidget {
+  /// Card height. Kept as a constant because the image is sized to match it and
+  /// the menu grid needs it to compute row extents.
+  static const double height = 102;
+
+  /// The image is square — same width as the card is tall.
+  static const double _imageWidth = height;
+
   final DisplayProduct product;
   final bool canOrder;
   final VoidCallback onAdd;
@@ -24,133 +36,164 @@ class HorizontalProductCard extends StatelessWidget {
     final price = product.branchPrices.isNotEmpty
         ? product.branchPrices.first.price
         : 0.0;
-    final hasImage = product.imageUrl != null && product.imageUrl!.isNotEmpty;
-    final showEnglishName =
-        product.name.isNotEmpty && product.name != product.nameAr;
+    final hasImage = product.imageUrl?.trim().isNotEmpty ?? false;
+    final available = product.isAvailable;
+    final orderable = canOrder && available;
 
-    return GestureDetector(
-      onTap: canOrder ? onTap : null,
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-        decoration: BoxDecoration(
-          color: CustomerColors.surfaceContainer,
-          borderRadius: BorderRadius.circular(CustomerSpacing.radiusMd),
-          border: Border.all(
-            color: CustomerColors.outline.withAlpha(30),
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Row(
-          children: [
-            // LEFT: Product details
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      product.nameAr.isNotEmpty
-                          ? product.nameAr
-                          : product.name,
-                      style: GoogleFonts.getFont(
-                        CustomerFonts.bodyFont,
-                        fontSize: CustomerFonts.bodyMd,
-                        fontWeight: FontWeight.w600,
-                        color: CustomerColors.onSurface,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (showEnglishName)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          product.name,
-                          style: GoogleFonts.getFont(
-                            CustomerFonts.bodyFont,
-                            fontSize: CustomerFonts.bodySm,
-                            color: CustomerColors.onSurfaceVariant,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    if (product.descriptionAr != null &&
-                        product.descriptionAr!.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          product.descriptionAr!,
-                          style: GoogleFonts.getFont(
-                            CustomerFonts.bodyFont,
-                            fontSize: CustomerFonts.labelSm,
-                            color: CustomerColors.onSurfaceVariant
-                                .withAlpha(160),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Text(
-                          '${price.toStringAsFixed(0)} ج.م',
-                          style: GoogleFonts.getFont(
-                            CustomerFonts.displayFont,
-                            fontSize: CustomerFonts.bodyMd,
-                            fontWeight: FontWeight.w700,
-                            color: CustomerColors.tertiary,
-                          ),
-                        ),
-                        const Spacer(),
-                        GestureDetector(
-                          onTap: canOrder ? onAdd : null,
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: canOrder
-                                  ? CustomerColors.primary
-                                  : CustomerColors.outlineVariant
-                                      .withAlpha(80),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Icon(
-                              canOrder
-                                  ? Icons.add_rounded
-                                  : Icons.block_rounded,
-                              color: canOrder
-                                  ? CustomerColors.onPrimary
-                                  : CustomerColors.onSurfaceVariant
-                                      .withAlpha(100),
-                              size: 20,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            // RIGHT: Product image
-            Container(
-              width: 84,
-              height: 84,
-              margin: const EdgeInsets.all(8),
+    return Semantics(
+      button: orderable,
+      label: product.nameAr.isNotEmpty ? product.nameAr : product.name,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: orderable ? onTap : null,
+          borderRadius: BorderRadius.circular(CustomerSpacing.radiusLg),
+          child: Opacity(
+            opacity: available ? 1 : .52,
+            child: Ink(
+              height: height,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
-                color: CustomerColors.primary.withAlpha(15),
+                gradient: const LinearGradient(
+                  colors: [
+                    CustomerColors.surfaceContainerHigh,
+                    CustomerColors.surfaceContainer
+                  ],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                ),
+                borderRadius: BorderRadius.circular(CustomerSpacing.radiusLg),
+                border: Border.all(color: CustomerColors.outline.withAlpha(38)),
+                boxShadow: [
+                  BoxShadow(
+                      color: Colors.black.withAlpha(34),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8))
+                ],
               ),
-              clipBehavior: Clip.antiAlias,
-              child: Center(
-                child: hasImage ? _buildImage() : _buildPlaceholder(),
+              child: Row(
+                children: [
+                  Container(
+                    width: _imageWidth,
+                    height: double.infinity,
+                    decoration: BoxDecoration(
+                      color: CustomerColors.primary.withAlpha(18),
+                      border: Border(
+                          left: BorderSide(
+                              color: CustomerColors.outline.withAlpha(25))),
+                    ),
+                    child: hasImage ? _buildImage() : _buildPlaceholder(),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding:
+                          const EdgeInsetsDirectional.fromSTEB(11, 8, 9, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            product.nameAr.isNotEmpty
+                                ? product.nameAr
+                                : product.name,
+                            style: GoogleFonts.getFont(CustomerFonts.bodyFont,
+                                fontSize: CustomerFonts.bodyMd,
+                                fontWeight: FontWeight.w800,
+                                height: 1.2,
+                                color: CustomerColors.onSurface),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          // The description is dropped when the item can't be
+                          // ordered so the "غير متاح" badge takes its row
+                          // instead — at this height only one of the two fits.
+                          if (available &&
+                              (product.descriptionAr?.isNotEmpty ?? false))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text(product.descriptionAr!,
+                                  style: GoogleFonts.getFont(
+                                      CustomerFonts.bodyFont,
+                                      fontSize: CustomerFonts.labelSm,
+                                      height: 1.3,
+                                      color: CustomerColors.onSurfaceVariant
+                                          .withAlpha(170)),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                          if (!available)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text('غير متاح حالياً',
+                                  style: GoogleFonts.getFont(
+                                      CustomerFonts.bodyFont,
+                                      fontSize: CustomerFonts.labelSm,
+                                      fontWeight: FontWeight.w700,
+                                      color: CustomerColors.error)),
+                            ),
+                          const Spacer(),
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                    color:
+                                        CustomerColors.tertiary.withAlpha(22),
+                                    borderRadius: BorderRadius.circular(20)),
+                                child: Text('${price.toStringAsFixed(0)} ج.م',
+                                    style: GoogleFonts.getFont(
+                                        CustomerFonts.displayFont,
+                                        fontSize: CustomerFonts.bodyMd,
+                                        fontWeight: FontWeight.w800,
+                                        color: CustomerColors.tertiary)),
+                              ),
+                              const Spacer(),
+                              Semantics(
+                                button: true,
+                                label: 'إضافة إلى السلة',
+                                child: InkResponse(
+                                  onTap: orderable ? onAdd : null,
+                                  radius: 28,
+                                  child: Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      color: orderable
+                                          ? CustomerColors.primary
+                                          : CustomerColors.outlineVariant
+                                              .withAlpha(80),
+                                      shape: BoxShape.circle,
+                                      boxShadow: orderable
+                                          ? [
+                                              BoxShadow(
+                                                  color: CustomerColors.primary
+                                                      .withAlpha(80),
+                                                  blurRadius: 12,
+                                                  offset: const Offset(0, 4))
+                                            ]
+                                          : null,
+                                    ),
+                                    child: Icon(
+                                        orderable
+                                            ? Icons.add_rounded
+                                            : Icons.block_rounded,
+                                        color: orderable
+                                            ? CustomerColors.onPrimary
+                                            : CustomerColors.onSurfaceVariant
+                                                .withAlpha(100),
+                                        size: 21),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -162,46 +205,44 @@ class HorizontalProductCard extends StatelessWidget {
       return Image.network(
         url,
         fit: BoxFit.cover,
-        width: 84,
-        height: 84,
-        headers: const {'Cache-Control': 'no-cache'},
-        loadingBuilder: (context, child, progress) {
-          if (progress == null) return child;
-          return Container(
-            width: 84,
-            height: 84,
-            color: CustomerColors.surfaceContainer,
-            child: const Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-          );
-        },
-        errorBuilder: (ctx, err, stk) => _buildPlaceholder(),
+        width: _imageWidth,
+        height: height,
+        cacheWidth: 255,
+        cacheHeight: 255,
+        filterQuality: FilterQuality.low,
+        gaplessPlayback: true,
+        loadingBuilder: (_, child, progress) =>
+            progress == null ? child : _buildImageLoading(),
+        errorBuilder: (_, __, ___) => _buildPlaceholder(),
       );
     }
     if (url.contains(',')) {
       try {
-        final bytes = base64Decode(url.split(',').last);
-        return Image.memory(
-          bytes,
-          fit: BoxFit.cover,
-          width: 84,
-          height: 84,
-        );
-      } catch (_) {}
+        return Image.memory(base64Decode(url.split(',').last),
+            fit: BoxFit.cover, width: _imageWidth, height: height);
+      } catch (error) {
+        Log.w('HorizontalProductCard', 'Could not decode image', error);
+      }
     }
     return _buildPlaceholder();
   }
 
-  Widget _buildPlaceholder() {
-    return Icon(
-      Icons.restaurant_rounded,
-      size: 36,
-      color: CustomerColors.primary.withAlpha(60),
-    );
-  }
+  Widget _buildImageLoading() => Container(
+        color: CustomerColors.surfaceContainerHigh,
+        child: Center(
+          child: SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: CustomerColors.primary.withAlpha(180))),
+        ),
+      );
+
+  Widget _buildPlaceholder() => Container(
+        color: CustomerColors.surfaceContainerHigh,
+        child: Center(
+            child: Icon(Icons.restaurant_menu_rounded,
+                size: 34, color: CustomerColors.primary.withAlpha(105))),
+      );
 }

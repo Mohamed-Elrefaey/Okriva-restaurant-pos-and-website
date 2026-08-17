@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_model.dart';
+import '../models/user_role.dart';
+import '../utils/log.dart';
 
 /// Stores the last logged-in CASHIER for auto-login across app restarts.
 /// Only CASHIER role is saved; ADMIN and DEVELOPER must always enter PIN.
@@ -19,7 +21,7 @@ class SessionService {
 
   /// Save user session for auto-login (only works for CASHIER).
   Future<void> saveSession(User user) async {
-    if (user.role.toUpperCase() != 'CASHIER') return;
+    if (!UserRole.isCashier(user.role)) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kKeyUser, jsonEncode(user.toJson()));
     await prefs.setString(_kKeyRole, 'CASHIER');
@@ -27,7 +29,7 @@ class SessionService {
       _kKeyExpiresAt,
       DateTime.now().millisecondsSinceEpoch + (_kExpiryHours * 3600000),
     );
-    debugPrint('SessionService: CASHIER session saved for ${user.name}');
+    Log.d('Session', 'SessionService: CASHIER session saved for ${user.name}');
   }
 
   /// Get the last saved CASHIER user if session is still valid.
@@ -38,7 +40,7 @@ class SessionService {
 
     final expiresAt = prefs.getInt(_kKeyExpiresAt);
     if (expiresAt != null && DateTime.now().millisecondsSinceEpoch > expiresAt) {
-      debugPrint('SessionService: CASHIER session expired');
+      Log.d('Session', 'SessionService: CASHIER session expired');
       await clearSession();
       return null;
     }
@@ -49,7 +51,7 @@ class SessionService {
       final map = jsonDecode(json) as Map<String, dynamic>;
       return User.fromJson(map);
     } catch (e) {
-      debugPrint('SessionService: failed to decode user: $e');
+      Log.e('Session', 'SessionService: failed to decode user: $e');
       return null;
     }
   }
@@ -74,6 +76,6 @@ class SessionService {
     await prefs.remove(_kKeyUser);
     await prefs.remove(_kKeyRole);
     await prefs.remove(_kKeyExpiresAt);
-    debugPrint('SessionService: CASHIER session cleared');
+    Log.d('Session', 'SessionService: CASHIER session cleared');
   }
 }

@@ -16,6 +16,8 @@ import 'package:restaurant_system/services/report_excel_service.dart';
 import 'package:restaurant_system/services/report_receipt_builder.dart';
 import 'package:restaurant_system/providers/branch_provider.dart';
 import 'package:restaurant_system/widgets/branch_tab_wrapper.dart';
+import 'package:quickserve_shared/widgets/branch_aware_state.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 enum _ExportTimeFilter {
   currentShift,
@@ -40,7 +42,7 @@ class ReportsScreen extends StatefulWidget {
 }
 
 class _ReportsScreenState extends State<ReportsScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, BranchAwareState<ReportsScreen> {
   late final TabController _tabController;
   DateTime _startDate = DateTime.now().subtract(const Duration(days: 30));
   DateTime _endDate = DateTime.now();
@@ -60,9 +62,6 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   final List<String> _reportTypes = ['المبيعات', 'المنتجات', 'العملاء', 'المناطق'];
 
-  BranchProvider? _branchProvider;
-  String? _lastBranchId;
-
   @override
   void initState() {
     super.initState();
@@ -73,36 +72,25 @@ class _ReportsScreenState extends State<ReportsScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadCurrentTab());
   }
 
+  // Note: the previous code seeded its saved value with the raw branch id but
+  // compared it against this composite key, so the first notification in
+  // "All branches" mode always looked like a change and forced a reload.
+  // Using one key function for both seed and compare fixes that.
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final bp = Provider.of<BranchProvider>(context, listen: false);
-    if (_branchProvider != bp) {
-      _branchProvider?.removeListener(_onBranchChanged);
-      _branchProvider = bp;
-      _branchProvider!.addListener(_onBranchChanged);
-      _lastBranchId = bp.currentBranchId;
-    }
-  }
+  String branchKeyOf(BranchProvider bp) =>
+      bp.isAllSelected ? '__all__' : (bp.currentBranchId ?? '');
 
-  void _onBranchChanged() {
-    final bp = _branchProvider;
-    if (bp == null) return;
-    final key = bp.isAllSelected ? '__all__' : (bp.currentBranchId ?? '');
-    if (key == _lastBranchId) return;
-    _lastBranchId = key;
-    if (mounted) _loadCurrentTab();
-  }
+  @override
+  void onBranchChanged(String branchId) => _loadCurrentTab();
 
   @override
   void dispose() {
-    _branchProvider?.removeListener(_onBranchChanged);
     _tabController.dispose();
     super.dispose();
   }
 
-  String get _branchId => _branchProvider?.currentBranchId ?? '';
-  bool get _allBranches => _branchProvider?.isAllSelected ?? false;
+  String get _branchId => branchProvider?.currentBranchId ?? '';
+  bool get _allBranches => branchProvider?.isAllSelected ?? false;
 
   Future<void> _loadCurrentTab() async {
     setState(() { _isLoading = true; _error = null; });
@@ -136,9 +124,9 @@ class _ReportsScreenState extends State<ReportsScreen>
       for (final o in serverOrders) {
         await OfflineDatabaseService.saveOrder(o.toJson());
       }
-      debugPrint('[REPORTS] synced ${serverOrders.length} orders from server');
+      Log.d('REPORTS', 'synced ${serverOrders.length} orders from server');
     } catch (e) {
-      debugPrint('[REPORTS] server sync failed (non-fatal): $e');
+      Log.e('REPORTS', 'server sync failed (non-fatal): $e');
     }
   }
 
@@ -187,13 +175,14 @@ class _ReportsScreenState extends State<ReportsScreen>
           allOrders.add(so);
         }
       }
-      debugPrint('[REPORTS] loaded ${allOrders.length} orders (${orderRows.length} local + ${serverOrders.length} server)');
+      Log.d('REPORTS', 'loaded ${allOrders.length} orders (${orderRows.length} local + ${serverOrders.length} server)');
     } catch (e) {
-      debugPrint('[REPORTS] server supplement failed (non-fatal): $e');
+      Log.e('REPORTS', 'server supplement failed (non-fatal): $e');
     }
 
     // Filter by status to revenue-generating only
-    final completedOrders = allOrders.where((o) => o.status != 'CANCELLED' && o.status != 'REJECTED').toList();
+    final completedOrders =
+        allOrders.where((o) => o.contributesToRevenue).toList();
     final totalRevenue = completedOrders.fold<double>(0, (sum, o) => sum + o.total);
     final totalDeliveryFees = completedOrders.fold<double>(0, (sum, o) => sum + o.deliveryFee);
     final totalPaid = completedOrders.where((o) => o.isPaid).fold<double>(0, (sum, o) => sum + o.total);
@@ -432,7 +421,8 @@ class _ReportsScreenState extends State<ReportsScreen>
                 if (items != null && items.isNotEmpty) map['items'] = items;
                 allOrders.add(Order.fromJson(map));
               }
-              final completedOrders = allOrders.where((o) => o.status != 'CANCELLED' && o.status != 'REJECTED').toList();
+              final completedOrders =
+                  allOrders.where((o) => o.contributesToRevenue).toList();
               final totalRevenue = completedOrders.fold<double>(0, (sum, o) => sum + o.total);
               final totalDeliveryFees = completedOrders.fold<double>(0, (sum, o) => sum + o.deliveryFee);
               final totalPaid = completedOrders.where((o) => o.isPaid).fold<double>(0, (sum, o) => sum + o.total);

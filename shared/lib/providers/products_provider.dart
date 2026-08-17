@@ -5,25 +5,33 @@ import 'package:quickserve_shared/models/area_model.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
+import '../utils/log.dart';
 
 class ProductsProvider extends ChangeNotifier {
   final ApiService _apiService;
-  final AuthProvider _authProvider;
+  AuthProvider _authProvider;
   List<Product> _products = [];
   List<Category> _categories = [];
   bool _isLoading = false;
   bool _isOffline = false;
   String? _error;
+  Future<void>? _loadFuture;
 
   ProductsProvider(this._apiService, this._authProvider) {
     _authProvider.addListener(_onAuthChanged);
-    loadData();
   }
 
   void _onAuthChanged() {
     if (_authProvider.isLoggedIn) {
-      loadData();
+      loadData(preferLocal: true);
     }
+  }
+
+  void updateAuthProvider(AuthProvider authProvider) {
+    if (identical(_authProvider, authProvider)) return;
+    _authProvider.removeListener(_onAuthChanged);
+    _authProvider = authProvider;
+    _authProvider.addListener(_onAuthChanged);
   }
 
   @override
@@ -38,37 +46,84 @@ class ProductsProvider extends ChangeNotifier {
   bool get isOffline => _isOffline;
   String? get error => _error;
 
-  Future<void> loadData() async {
+  Future<void> loadData({bool preferLocal = false}) async {
+    final running = _loadFuture;
+    if (running != null) return running;
+
+    final operation = _loadData(preferLocal: preferLocal);
+    _loadFuture = operation;
+    try {
+      await operation;
+    } finally {
+      if (identical(_loadFuture, operation)) {
+        _loadFuture = null;
+      }
+    }
+  }
+
+  Future<void> _loadData({required bool preferLocal}) async {
     _isLoading = true;
     _error = null;
     _isOffline = false;
     notifyListeners();
 
+    // The POS must remain usable while the server is slow but the device still
+    // reports an internet connection. Always publish SQLite data first.
+    await _loadFromLocalCache();
+    final hasLocalCatalog = _categories.isNotEmpty || _products.isNotEmpty;
+    if (hasLocalCatalog) {
+      _isLoading = false;
+      notifyListeners();
+    }
+
     try {
-      final serverCategories = await _apiService.getCategories();
-      final serverProducts = await _apiService.getProducts();
+      final results = await Future.wait([
+        _apiService.getCategories(),
+        _apiService.getProducts(),
+      ]).timeout(const Duration(seconds: 8));
+      final serverCategories = results[0] as List<Category>;
+      final serverProducts = results[1] as List<Product>;
+
+      // Never let a transient empty/partial response erase a usable catalog.
+      if (serverCategories.isEmpty && serverProducts.isEmpty) {
+        throw StateError('Received an empty catalog from the server');
+      }
+      if (serverProducts.isNotEmpty && serverCategories.isEmpty) {
+        throw StateError('Received products without their categories');
+      }
 
       _categories = serverCategories;
-      debugPrint('ProductsProvider: loaded ${_categories.length} categories from server');
+      Log.d('Products',
+          'ProductsProvider: loaded ${_categories.length} categories from server');
       final validCategoryIds = _categories.map((c) => c.id).toSet();
-      _products = serverProducts.where((p) => validCategoryIds.contains(p.categoryId)).toList();
-      debugPrint('ProductsProvider: loaded ${_products.length} products from server');
+      _products = serverProducts
+          .where((p) => validCategoryIds.contains(p.categoryId))
+          .toList();
+      // SQLite data is published first for an instant startup. Once the server
+      // answers successfully, clear that temporary offline state.
+      _isOffline = false;
+      Log.d('Products',
+          'ProductsProvider: loaded ${_products.length} products from server');
 
       // Persist to local cache for offline use
       await _saveToLocalCache(serverCategories, serverProducts);
     } catch (e) {
       _error = e.toString();
-      debugPrint('ProductsProvider: server failed, falling back to local cache: $e');
-      await _loadFromLocalCache();
+      Log.e('Products',
+          'ProductsProvider: server failed, falling back to local cache: $e');
+      if (!hasLocalCatalog) {
+        await _loadFromLocalCache();
+      }
     }
 
     _isLoading = false;
     notifyListeners();
   }
 
-  Future<void> _saveToLocalCache(List<Category> categories, List<Product> products) async {
+  Future<void> _saveToLocalCache(
+      List<Category> categories, List<Product> products) async {
     try {
-      final rid = await _resolveRestaurantId();
+      final rid = await _resolveCatalogId();
       if (rid == null || rid.isEmpty) return;
 
       final catMaps = categories.map((c) => c.toJson()).toList();
@@ -77,25 +132,36 @@ class ProductsProvider extends ChangeNotifier {
       await OfflineDatabaseService.syncCategories(catMaps, rid);
       await OfflineDatabaseService.syncProducts(prodMaps, rid);
 
-      debugPrint('ProductsProvider: cached ${categories.length} categories, ${products.length} products');
+      Log.d('Products',
+          'ProductsProvider: cached ${categories.length} categories, ${products.length} products');
     } catch (e) {
-      debugPrint('ProductsProvider: cache save failed: $e');
+      Log.e('Products', 'ProductsProvider: cache save failed: $e');
     }
   }
 
   Future<void> _loadFromLocalCache() async {
     try {
-      final rid = await _resolveRestaurantId();
-      if (rid == null || rid.isEmpty) {
-        debugPrint('ProductsProvider: cannot load from cache — no restaurantId');
+      final ids = await _resolveCatalogIds();
+      if (ids.isEmpty) {
+        Log.d('Products',
+            'ProductsProvider: cannot load from cache — no restaurantId');
         return;
       }
 
-      final dbCatRows = await OfflineDatabaseService.getCategories(rid);
-      final dbProdRows = await OfflineDatabaseService.getProducts(rid);
+      List<Map<String, dynamic>> dbCatRows = const [];
+      List<Map<String, dynamic>> dbProdRows = const [];
+      for (final id in ids) {
+        final categories = await OfflineDatabaseService.getCategories(id);
+        final products = await OfflineDatabaseService.getProducts(id);
+        if (categories.isNotEmpty || products.isNotEmpty) {
+          dbCatRows = categories;
+          dbProdRows = products;
+          break;
+        }
+      }
 
       if (dbCatRows.isEmpty && dbProdRows.isEmpty) {
-        debugPrint('ProductsProvider: local cache is empty');
+        Log.d('Products', 'ProductsProvider: local cache is empty');
         return;
       }
 
@@ -113,7 +179,9 @@ class ProductsProvider extends ChangeNotifier {
           productIds,
         );
         for (final row in sizeRows) {
-          sizesByProduct.putIfAbsent(row['product_id'] as String, () => []).add(row);
+          sizesByProduct
+              .putIfAbsent(row['product_id'] as String, () => [])
+              .add(row);
         }
 
         final extraRows = await db.rawQuery('''
@@ -122,23 +190,31 @@ class ProductsProvider extends ChangeNotifier {
           WHERE r.product_id IN ($placeholders)
         ''', productIds);
         for (final row in extraRows) {
-          extrasByProduct.putIfAbsent(row['product_id'] as String, () => []).add(row);
+          extrasByProduct
+              .putIfAbsent(row['product_id'] as String, () => [])
+              .add(row);
         }
       }
 
       // Convert DB rows back to model instances
-      _categories = dbCatRows.map((row) => Category.fromJson({
-        'id': row['id'],
-        'name': row['name'],
-        'nameAr': row['name_ar'] ?? row['name'],
-        'description': row['description'],
-        'orderIndex': row['order_index'] ?? 0,
-        'isActive': (row['is_active'] as int?) == 1,
-        'createdAt': DateTime.now().toIso8601String(),
-        'updatedAt': row['updated_at'] != null
-            ? DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int).toIso8601String()
-            : DateTime.now().toIso8601String(),
-      })).toList();
+      _categories = dbCatRows
+          .map((row) => Category.fromJson({
+                'id': row['id'],
+                'name': row['name'],
+                'nameAr': row['name_ar'] ?? row['name'],
+                'description': row['description'],
+                'imageUrl': row['image_url'],
+                'orderIndex': row['order_index'] ?? 0,
+                'isActive': (row['is_active'] as int?) == 1,
+                'showOnWeb': (row['show_on_web'] as int? ?? 1) == 1,
+                'createdAt': DateTime.now().toIso8601String(),
+                'updatedAt': row['updated_at'] != null
+                    ? DateTime.fromMillisecondsSinceEpoch(
+                            row['updated_at'] as int)
+                        .toIso8601String()
+                    : DateTime.now().toIso8601String(),
+              }))
+          .toList();
 
       _products = dbProdRows.map((row) {
         final pid = row['id'] as String;
@@ -151,42 +227,53 @@ class ProductsProvider extends ChangeNotifier {
           'nameAr': row['name_ar'] ?? row['name'],
           'description': row['description'],
           'imageUrl': row['image_url'],
-          'type': (row['type'] as String?)?.toUpperCase() == 'WEIGHT' ? 'weight' : 'fixed',
+          'type': (row['type'] as String?)?.toUpperCase() == 'WEIGHT'
+              ? 'weight'
+              : 'fixed',
           'categoryId': row['category_id'],
           'isActive': (row['is_active'] as int?) == 1,
           'isAvailable': (row['is_available'] as int?) == 1,
+          'showOnWeb': (row['show_on_web'] as int? ?? 1) == 1,
           'price': (row['price'] as num?)?.toDouble() ?? 0.0,
           'cost': 0.0,
           'prepTime': 15,
-          'sizes': sizes.map((s) => <String, dynamic>{
-            'id': s['id'],
-            'productId': s['product_id'],
-            'name': s['name'],
-            'nameAr': s['name_ar'] ?? s['name'],
-            'price': (s['price'] as num?)?.toDouble() ?? 0.0,
-            'sku': s['sku'],
-            'prepTime': s['prep_time'] ?? 15,
-            'isAvailable': (s['is_available'] as int?) == 1,
-          }).toList(),
-          'extras': extras.map((e) => <String, dynamic>{
-            'id': e['id'],
-            'name': e['name'],
-            'nameAr': e['name_ar'] ?? e['name'],
-            'description': e['description'],
-            'price': (e['price'] as num?)?.toDouble() ?? 0.0,
-            'isActive': (e['is_active'] as int?) == 1,
-          }).toList(),
+          'sizes': sizes
+              .map((s) => <String, dynamic>{
+                    'id': s['id'],
+                    'productId': s['product_id'],
+                    'name': s['name'],
+                    'nameAr': s['name_ar'] ?? s['name'],
+                    'price': (s['price'] as num?)?.toDouble() ?? 0.0,
+                    'sku': s['sku'],
+                    'prepTime': s['prep_time'] ?? 15,
+                    'isAvailable': (s['is_available'] as int?) == 1,
+                    'showOnWeb': (s['show_on_web'] as int? ?? 1) == 1,
+                  })
+              .toList(),
+          'extras': extras
+              .map((e) => <String, dynamic>{
+                    'id': e['id'],
+                    'name': e['name'],
+                    'nameAr': e['name_ar'] ?? e['name'],
+                    'description': e['description'],
+                    'price': (e['price'] as num?)?.toDouble() ?? 0.0,
+                    'isActive': (e['is_active'] as int?) == 1,
+                    'showOnWeb': (e['show_on_web'] as int? ?? 1) == 1,
+                  })
+              .toList(),
           'createdAt': DateTime.now().toIso8601String(),
           'updatedAt': row['updated_at'] != null
-              ? DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int).toIso8601String()
+              ? DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int)
+                  .toIso8601String()
               : DateTime.now().toIso8601String(),
         });
       }).toList();
 
       _isOffline = true;
-      debugPrint('ProductsProvider: loaded ${_categories.length} categories, ${_products.length} products from local cache (offline)');
+      Log.d('Products',
+          'ProductsProvider: loaded ${_categories.length} categories, ${_products.length} products from local cache (offline)');
     } catch (e) {
-      debugPrint('ProductsProvider: local cache load failed: $e');
+      Log.e('Products', 'ProductsProvider: local cache load failed: $e');
       _error = 'فشل تحميل البيانات من التخزين المحلي';
     }
   }
@@ -198,16 +285,44 @@ class ProductsProvider extends ChangeNotifier {
       final db = await OfflineDatabaseService.database;
       final rows = await db.query('restaurant', columns: ['id'], limit: 1);
       if (rows.isNotEmpty) return rows.first['id'] as String?;
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Products', '_resolveRestaurantId failed', e);
+    }
     return null;
   }
 
+  Future<String?> _resolveCatalogId() async {
+    final ids = await _resolveCatalogIds();
+    return ids.isEmpty ? null : ids.first;
+  }
+
+  /// Catalog rows are branch-scoped. Keep restaurant ID as a fallback for
+  /// caches created by older POS builds.
+  Future<List<String>> _resolveCatalogIds() async {
+    final ids = <String>[];
+    final branchId = _authProvider.currentUser?.branchId;
+    if (branchId != null && branchId.isNotEmpty) ids.add(branchId);
+    final restaurantId = await _resolveRestaurantId();
+    if (restaurantId != null &&
+        restaurantId.isNotEmpty &&
+        !ids.contains(restaurantId)) {
+      ids.add(restaurantId);
+    }
+    return ids;
+  }
+
   List<Product> getProductsByCategory(String categoryId) {
-    return _products.where((p) => p.categoryId == categoryId && p.isAvailable).toList();
+    return _products
+        .where((p) => p.categoryId == categoryId && p.isAvailable)
+        .toList();
   }
 
   Product? getProduct(String id) {
-    try { return _products.firstWhere((p) => p.id == id); } catch (e) { return null; }
+    try {
+      return _products.firstWhere((p) => p.id == id);
+    } catch (e) {
+      return null;
+    }
   }
 
   Future<bool> addProduct(Map<String, dynamic> data) async {

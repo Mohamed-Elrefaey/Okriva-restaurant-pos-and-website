@@ -6,6 +6,7 @@ import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
 import '../services/customer_api_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class OfferCarousel extends StatefulWidget {
   const OfferCarousel({super.key});
@@ -66,7 +67,9 @@ class _OfferCarouselState extends State<OfferCarousel>
       final api = context.read<CustomerApiService>();
       final offers = await api.getCustomerOffers();
       if (mounted) setState(() => _offers = offers);
-    } catch (_) {}
+    } catch (e) {
+      Log.w('OfferCarousel', '_loadOffers failed', e);
+    }
   }
 
   void _addOfferToCart(Offer offer) {

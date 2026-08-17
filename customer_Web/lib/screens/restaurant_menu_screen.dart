@@ -1,17 +1,13 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:quickserve_shared/models/display_product.dart';
-import 'package:quickserve_shared/services/api_service.dart';
-import 'package:quickserve_shared/models/product_size_model.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
-import 'package:quickserve_shared/widgets/menu/extras_selection_sheet.dart';
-import 'package:quickserve_shared/widgets/menu/size_selection_dialog.dart';
-import 'package:quickserve_shared/widgets/menu/weight_selection_dialog.dart';
 import '../providers/restaurant_menu_provider.dart';
 import '../services/customer_api_service.dart';
 import '../utils/customer_theme.dart';
@@ -20,7 +16,10 @@ import '../widgets/offer_carousel.dart';
 import '../widgets/horizontal_product_card.dart';
 import '../widgets/floating_image.dart';
 import '../widgets/decorative_blob.dart';
+import '../widgets/announcement_ticker.dart';
 import '../widgets/glassmorphic_image.dart';
+import '../widgets/product_customization_sheet.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class RestaurantMenuScreen extends StatefulWidget {
   const RestaurantMenuScreen({super.key});
@@ -34,8 +33,10 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
   final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _categoryScrollController = ScrollController();
   final ScrollController _mainScrollController = ScrollController();
+  final Set<String> _warmedImageUrls = <String>{};
+  final Map<String, GlobalKey> _categorySectionKeys = <String, GlobalKey>{};
+  final Map<String, GlobalKey> _categoryChipKeys = <String, GlobalKey>{};
   String? _selectedCategoryId;
-  RestaurantInfo? _restaurantSettings;
   bool _hasActiveOffers = false;
   bool _searchOpen = false;
 
@@ -54,12 +55,12 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
   @override
   void initState() {
     super.initState();
+    _mainScrollController.addListener(_syncCategoryWithScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<RestaurantMenuProvider>().loadRestaurantMenu();
       final cart = context.read<CartProvider>();
       cart.setStorageKey('default');
       cart.loadSavedCart();
-      _loadRestaurantSettings();
       _checkOffers();
     });
   }
@@ -73,28 +74,98 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     super.dispose();
   }
 
-  void _scrollToProducts() {
+  GlobalKey _sectionKeyFor(String categoryId) =>
+      _categorySectionKeys.putIfAbsent(categoryId, GlobalKey.new);
+
+  /// Key for a category's chip in the sticky strip, so the strip can scroll
+  /// itself to reveal whichever chip becomes active.
+  GlobalKey _chipKeyFor(String categoryId) =>
+      _categoryChipKeys.putIfAbsent(categoryId, GlobalKey.new);
+
+  /// The id of the last category currently rendered, used for the
+  /// bottom-of-list case below.
+  String? _lastVisibleCategoryId;
+
+  void _syncCategoryWithScroll() {
     if (!_mainScrollController.hasClients) return;
-    const estimatedCarouselPlusSearchHeight = 280.0;
-    if (_mainScrollController.offset < estimatedCarouselPlusSearchHeight) {
-      _mainScrollController.animateTo(
-        estimatedCarouselPlusSearchHeight,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      );
+
+    final position = _mainScrollController.position;
+    final currentOffset = position.pixels;
+
+    String? visibleCategoryId;
+
+    // Reaching the end of the list must always land on the final category.
+    // Picking "the last section that starts above the fold" can never select
+    // it when that section is shorter than the viewport — its header sits
+    // below the threshold even at maximum scroll, so the strip used to stay
+    // stuck on the previous category no matter how far down you went.
+    if (position.maxScrollExtent > 0 &&
+        currentOffset >= position.maxScrollExtent - 8) {
+      visibleCategoryId = _lastVisibleCategoryId;
+    }
+
+    if (visibleCategoryId == null) {
+      double closestOffset = double.negativeInfinity;
+      for (final entry in _categorySectionKeys.entries) {
+        final renderObject = entry.value.currentContext?.findRenderObject();
+        final viewport = renderObject == null
+            ? null
+            : RenderAbstractViewport.maybeOf(renderObject);
+        if (renderObject == null || viewport == null) continue;
+        final sectionOffset = viewport.getOffsetToReveal(renderObject, 0).offset;
+        if (sectionOffset <= currentOffset + 74 &&
+            sectionOffset > closestOffset) {
+          closestOffset = sectionOffset;
+          visibleCategoryId = entry.key;
+        }
+      }
+    }
+
+    if (visibleCategoryId != null && visibleCategoryId != _selectedCategoryId) {
+      setState(() => _selectedCategoryId = visibleCategoryId);
+      _revealCategoryChip(visibleCategoryId);
     }
   }
 
-  Future<void> _loadRestaurantSettings() async {
-    try {
-      final api = context.read<CustomerApiService>();
-      final settings = await api.getRestaurantSettings();
-      if (mounted) {
-        setState(() => _restaurantSettings = settings);
-      }
-    } catch (_) {
-      // Server unavailable — name from provider.restaurant?.displayName suffices.
-    }
+  /// Brings the active chip into view inside the horizontal strip.
+  ///
+  /// Without this the strip highlighted a chip that could be entirely offscreen
+  /// — scrolling down past a few categories left the marker invisible and the
+  /// strip looking unresponsive.
+  ///
+  /// This drives [_categoryScrollController] directly instead of calling
+  /// `Scrollable.ensureVisible` on the chip. That helper scrolls *every*
+  /// enclosing scrollable, and the strip lives inside the vertical
+  /// [CustomScrollView] — so revealing a chip also yanked the whole menu back
+  /// toward the pinned header, which read as "scrolling snaps me to the first
+  /// category and won't go further".
+  void _revealCategoryChip(String categoryId) {
+    // Defer so the chip has been laid out at its new selected width.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_categoryScrollController.hasClients) return;
+
+      final chipContext = _categoryChipKeys[categoryId]?.currentContext;
+      final chipBox = chipContext?.findRenderObject();
+      if (chipBox == null) return;
+
+      // The nearest viewport is the strip itself, so this offset is in the
+      // strip's own coordinate space — nothing vertical is touched.
+      final viewport = RenderAbstractViewport.maybeOf(chipBox);
+      if (viewport == null) return;
+
+      final position = _categoryScrollController.position;
+      final target = viewport
+          .getOffsetToReveal(chipBox, 0.5) // 0.5 = centre it
+          .offset
+          .clamp(position.minScrollExtent, position.maxScrollExtent);
+
+      if ((target - position.pixels).abs() < 1) return;
+      _categoryScrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
   Future<void> _checkOffers() async {
@@ -109,15 +180,18 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     }
   }
 
-  /// Category filter for the main list. Text search lives in the header
-  /// search dropdown, so it no longer narrows the list below.
-  List<DisplayProduct> _filterProducts(List<DisplayProduct> products) {
-    return products.where((p) {
-      if (_selectedCategoryId != null && p.categoryId != _selectedCategoryId) {
-        return false;
-      }
-      return true;
-    }).toList();
+  Future<void> _goToCategory(String? categoryId) async {
+    if (categoryId == null || categoryId.isEmpty) return;
+    final target = _sectionKeyFor(categoryId).currentContext;
+    if (target == null) return;
+    setState(() => _selectedCategoryId = categoryId);
+    _revealCategoryChip(categoryId);
+    await Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 380),
+      curve: Curves.easeOutCubic,
+      alignment: 0.08,
+    );
   }
 
   List<DisplayProduct> _searchMatches(List<DisplayProduct> products) {
@@ -131,6 +205,31 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
         .toList();
   }
 
+  /// Fetch the first visible thumbnails before the customer scrolls to them.
+  /// The matching 240px cache key is then reused by the product cards.
+  void _warmVisibleImageCache(List<DisplayProduct> products) {
+    final urls = products
+        .map((product) => product.imageUrl?.trim() ?? '')
+        .where((url) => url.startsWith('http://') || url.startsWith('https://'))
+        .take(6)
+        .where(_warmedImageUrls.add)
+        .toList(growable: false);
+    if (urls.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final url in urls) {
+        precacheImage(
+          ResizeImage(
+            NetworkImage(UrlHelper.fixImageUrl(url)),
+            width: 240,
+            height: 240,
+          ),
+          context,
+        ).catchError((_) {});
+      }
+    });
+  }
+
   Future<void> _onAddToCart(
       BuildContext context, DisplayProduct product) async {
     final provider = context.read<RestaurantMenuProvider>();
@@ -139,7 +238,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
       return;
     }
     if (!product.isAvailable || product.branchPrices.isEmpty) {
-      _showSnack(context, 'المنتج غير متوفر');
+      _showSnack(context, 'المنتج غير متاح حالياً');
       return;
     }
 
@@ -147,71 +246,46 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
 
     if (product.isWeightProduct) {
       if (!context.mounted) return;
-      final result = await WeightSelectionDialog.show(context, product);
-      if (result == null || !context.mounted) return;
-      final size = ProductSize(
-        id: '${product.id}_w${result.grams.toInt()}',
-        productId: product.id,
-        name: '${result.grams.toInt()}g',
-        nameAr: '${result.grams.toInt()} جرام',
-        price: result.price,
+      final customization = await ProductCustomizationSheet.show(
+        context,
+        product,
       );
-      cart.addItemDirect(
-        productId: product.id,
-        productName: product.nameAr,
-        size: size,
-        weightGrams: result.grams,
-      );
-      return;
-    }
+      if (customization == null || !context.mounted) return;
 
-    if (product.isSizedProduct) {
-      if (!context.mounted) return;
-      final selectedSize = await SizeSelectionDialog.show(context, product);
-      if (selectedSize == null || !context.mounted) return;
-      cart.addItemDirect(
-        productId: product.id,
-        productName: product.nameAr,
-        size: selectedSize,
-      );
-      return;
-    }
-
-    if (product.hasExtras) {
-      if (!context.mounted) return;
-      final selectedExtras = await ExtrasSelectionSheet.show(context, product);
-      if (selectedExtras == null || !context.mounted) return;
-      final basePrice = product.branchPrices.first.price;
       final extrasTotal =
-          selectedExtras.fold(0.0, (sum, e) => sum + e.unitPrice);
-      final size = ProductSize(
-        id: '${product.id}_default',
-        productId: product.id,
-        name: 'standard',
-        nameAr: '',
-        price: basePrice + extrasTotal,
+          customization.extras.fold(0.0, (sum, extra) => sum + extra.unitPrice);
+      final pricedSize = customization.size.copyWith(
+        price: customization.size.price + extrasTotal,
+        maxPrice: customization.size.maxPrice + extrasTotal,
       );
       cart.addItemDirect(
         productId: product.id,
         productName: product.nameAr,
-        size: size,
-        extras: selectedExtras,
+        size: pricedSize,
+        extras: customization.extras,
+        quantity: customization.quantity,
+        weightGrams: customization.weightGrams,
       );
       return;
     }
 
-    final price = product.branchPrices.first.price;
-    final size = ProductSize(
-      id: '${product.id}_default',
-      productId: product.id,
-      name: 'standard',
-      nameAr: '',
-      price: price,
+    if (!context.mounted) return;
+    final customization =
+        await ProductCustomizationSheet.show(context, product);
+    if (customization == null || !context.mounted) return;
+    final extrasTotal =
+        customization.extras.fold(0.0, (sum, extra) => sum + extra.unitPrice);
+    final pricedSize = customization.size.copyWith(
+      price: customization.size.price + extrasTotal,
+      maxPrice: customization.size.maxPrice + extrasTotal,
     );
     cart.addItemDirect(
       productId: product.id,
       productName: product.nameAr,
-      size: size,
+      size: pricedSize,
+      extras: customization.extras,
+      quantity: customization.quantity,
+      weightGrams: customization.weightGrams,
     );
   }
 
@@ -255,15 +329,19 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
             builder: (_, p, __) {
               final lUrl = p.restaurant?.logoUrl;
               if (lUrl == null || lUrl.isEmpty) return const SizedBox.shrink();
-              final isNetwork = lUrl.startsWith('http://') || lUrl.startsWith('https://');
+              final isNetwork =
+                  lUrl.startsWith('http://') || lUrl.startsWith('https://');
               if (!isNetwork) return const SizedBox.shrink();
               return Positioned(
-                top: 8,
+                // Sits behind the header bar. Kept short enough that it stays
+                // hidden now the bar is slim — at its old 8+44 it poked out
+                // below the bar and read as a stray duplicate logo.
+                top: 4,
                 right: 8,
                 child: FloatingImage(
                   imageUrl: lUrl,
-                  width: 44,
-                  height: 44,
+                  width: 34,
+                  height: 34,
                   rotation: 5,
                   borderRadius: 14,
                   shadowBlur: 12,
@@ -279,12 +357,25 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
               children: [
                 Consumer<RestaurantMenuProvider>(
                   builder: (_, p, __) {
-                    final name = _restaurantSettings?.displayName ??
-                        p.restaurant?.displayName ??
-                        'القائمة';
+                    final name = p.restaurant?.displayName ?? 'القائمة';
                     return Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                      // Slim bar: just tall enough for the logo, the name and
+                      // the search button, with no incidental chrome height.
+                      padding: const EdgeInsetsDirectional.fromSTEB(14, 5, 6, 5),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [
+                            CustomerColors.surfaceContainerLow,
+                            CustomerColors.surfaceContainer,
+                          ],
+                        ),
+                        border: Border(
+                          bottom: BorderSide(
+                            color: CustomerColors.outline.withAlpha(32),
+                          ),
+                        ),
+                      ),
                       child: Row(
                         children: [
                           _buildLogo(p.restaurant?.logoUrl),
@@ -330,15 +421,25 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                             ),
                           ),
                           const SizedBox(width: 4),
+                          // A default IconButton reserves a 48px box, which was
+                          // setting the bar's height on its own. Constrain it to
+                          // a 36px tap target — still comfortable, no longer the
+                          // tallest thing in the row.
                           IconButton(
                             onPressed: _toggleSearch,
+                            padding: EdgeInsets.zero,
                             visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 36,
+                              minHeight: 36,
+                            ),
+                            tooltip: _searchOpen ? 'إغلاق البحث' : 'بحث',
                             icon: Icon(
                               _searchOpen
                                   ? Icons.close_rounded
                                   : Icons.search_rounded,
                               color: CustomerColors.onSurface,
-                              size: 24,
+                              size: 22,
                             ),
                           ),
                         ],
@@ -346,53 +447,53 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                     );
                   },
                 ),
-            Expanded(
-              child: Stack(
-                children: [
-                  Consumer<RestaurantMenuProvider>(
-                    builder: (context, provider, _) {
-                      if (provider.isLoading) {
-                        return const Center(
-                          child: CircularProgressIndicator(
-                            color: CustomerColors.primary,
-                          ),
-                        );
-                      }
-                      if (provider.error != null) {
-                        return _buildError(provider);
-                      }
-                      final restaurant = provider.restaurant;
-                      if (restaurant == null) {
-                        return const Center(child: Text('جار التحميل...'));
-                      }
-                      return _buildMenuContent(context, provider);
-                    },
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Consumer<RestaurantMenuProvider>(
+                        builder: (context, provider, _) {
+                          if (provider.isLoading) {
+                            return const Center(
+                              child: CircularProgressIndicator(
+                                color: CustomerColors.primary,
+                              ),
+                            );
+                          }
+                          if (provider.error != null) {
+                            return _buildError(provider);
+                          }
+                          final restaurant = provider.restaurant;
+                          if (restaurant == null) {
+                            return const Center(child: Text('جار التحميل...'));
+                          }
+                          return _buildMenuContent(context, provider);
+                        },
+                      ),
+                      // Live search results — dropdown under the header field
+                      if (_searchOpen &&
+                          _searchController.text.trim().isNotEmpty)
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: _buildSearchDropdown(),
+                        ),
+                    ],
                   ),
-                  // Live search results — dropdown under the header field
-                  if (_searchOpen &&
-                      _searchController.text.trim().isNotEmpty)
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: _buildSearchDropdown(),
-                    ),
-                ],
-              ),
+                ),
+                Consumer2<RestaurantMenuProvider, CartProvider>(
+                  builder: (_, provider, cart, __) {
+                    if (cart.isEmpty || !provider.canOrder) {
+                      return const SizedBox.shrink();
+                    }
+                    return _buildFloatingCartBar(context, cart);
+                  },
+                ),
+              ],
             ),
-            Consumer2<RestaurantMenuProvider, CartProvider>(
-              builder: (_, provider, cart, __) {
-                if (cart.isEmpty || !provider.canOrder) {
-                  return const SizedBox.shrink();
-                }
-                return _buildFloatingCartBar(context, cart);
-              },
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
-      ],
-    ),
     );
   }
 
@@ -407,7 +508,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
     if (logoUrl.startsWith('http://') || logoUrl.startsWith('https://')) {
       return GlassmorphicImage(
         imageUrl: logoUrl,
-        size: 36,
+        size: 32,
       );
     }
     if (logoUrl.contains(',')) {
@@ -415,7 +516,7 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
         final bytes = base64Decode(logoUrl.split(',').last);
         return Image.memory(
           bytes,
-          height: 36,
+          height: 32,
           fit: BoxFit.contain,
           errorBuilder: (_, __, ___) => Icon(
             Icons.restaurant_rounded,
@@ -423,7 +524,9 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
             color: CustomerColors.primary.withAlpha(120),
           ),
         );
-      } catch (_) {}
+      } catch (e) {
+        Log.w('RestaurantMenu', '_buildLogo failed', e);
+      }
     }
     return Icon(
       Icons.restaurant_rounded,
@@ -562,11 +665,24 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                           CustomerFonts.bodyFont,
                           fontSize: CustomerFonts.bodyMd,
                           fontWeight: FontWeight.w600,
-                          color: CustomerColors.onSurface,
+                          color: product.isAvailable
+                              ? CustomerColors.onSurface
+                              : CustomerColors.onSurfaceVariant,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
+                      subtitle: product.isAvailable
+                          ? null
+                          : Text(
+                              'غير متاح حالياً',
+                              style: GoogleFonts.getFont(
+                                CustomerFonts.bodyFont,
+                                fontSize: CustomerFonts.labelSm,
+                                fontWeight: FontWeight.w700,
+                                color: CustomerColors.error,
+                              ),
+                            ),
                       trailing: Text(
                         '${price.toStringAsFixed(0)} ج.م',
                         style: GoogleFonts.getFont(
@@ -592,38 +708,65 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
               'id': c['id'] ?? '',
               'name': c['name'] ?? '',
               'nameAr': c['nameAr'] ?? c['name'] ?? '',
+              'imageUrl': c['imageUrl'] ?? '',
             })
         .toList();
 
-    final filtered = _filterProducts(provider.products);
+    final productsByCategory = <String, List<DisplayProduct>>{};
+    for (final product in provider.products) {
+      productsByCategory.putIfAbsent(product.categoryId, () => []).add(product);
+    }
+    final visibleCategories = categories
+        .where((category) =>
+            (productsByCategory[category['id'] as String] ?? []).isNotEmpty)
+        .toList(growable: false);
+    final visibleProducts = visibleCategories
+        .expand((category) =>
+            productsByCategory[category['id'] as String] ?? const <DisplayProduct>[])
+        .toList(growable: false);
+    _warmVisibleImageCache(visibleProducts);
+    final selectedId = _selectedCategoryId ??
+        (visibleCategories.isEmpty
+            ? null
+            : visibleCategories.first['id'] as String);
+    _lastVisibleCategoryId = visibleCategories.isEmpty
+        ? null
+        : visibleCategories.last['id'] as String;
 
     return CustomScrollView(
       controller: _mainScrollController,
       slivers: [
+        if (provider.restaurant?.announcementEnabled == true &&
+            (provider.restaurant?.announcementText?.trim().isNotEmpty ?? false))
+          SliverToBoxAdapter(
+            child: AnnouncementTicker(
+              text: provider.restaurant!.announcementText!.trim(),
+              direction: provider.restaurant!.announcementDirection,
+            ),
+          ),
         // NOTE: the "orders paused" notice lives in the header row now
         // (compact pill beside the logo/name) — no banner sliver here.
 
         // Carousel — scrolls away
         SliverToBoxAdapter(
-          child: _hasActiveOffers ? const OfferCarousel() : const ImageCarousel(),
+          child:
+              _hasActiveOffers ? const OfferCarousel() : const ImageCarousel(),
         ),
 
         // Category bar — sticky (pinned to top after scrolling past carousel)
         SliverPersistentHeader(
           delegate: _CategoryBarDelegate(
-            categories: categories,
-            selectedId: _selectedCategoryId,
+            categories: visibleCategories,
+            selectedId: selectedId,
             scrollController: _categoryScrollController,
-            onSelect: (catId) {
-              setState(() => _selectedCategoryId = catId);
-              _scrollToProducts();
-            },
+            onSelect: _goToCategory,
+            chipKeyFor: _chipKeyFor,
           ),
           pinned: true,
         ),
 
         // Products
-        if (filtered.isEmpty)
+        if (visibleCategories.isEmpty)
           SliverToBoxAdapter(
             child: Center(
               child: Padding(
@@ -639,24 +782,109 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
               ),
             ),
           )
-        else
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (ctx, i) => HorizontalProductCard(
-                  product: filtered[i],
-                  canOrder: canOrder,
-                  onAdd: () => _onAddToCart(context, filtered[i]),
-                  onTap: () => _onAddToCart(context, filtered[i]),
-                ),
-                childCount: filtered.length,
+        else ...[
+          // The global "اختار اللي على مزاجك" strip was removed: every category
+          // now carries its own header with name, icon and count, so a second
+          // banner above them was pure vertical cost with nothing to say.
+          const SliverToBoxAdapter(child: SizedBox(height: 6)),
+          for (final category in visibleCategories) ...[
+            SliverToBoxAdapter(
+              child: _buildCategorySectionHeader(
+                key: _sectionKeyFor(category['id'] as String),
+                category: category,
               ),
             ),
-          ),
+            SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            sliver: SliverLayoutBuilder(
+              builder: (context, constraints) {
+                final products =
+                    productsByCategory[category['id'] as String] ?? const <DisplayProduct>[];
+                final crossAxisCount = constraints.crossAxisExtent >= 1500
+                    ? 5
+                    : constraints.crossAxisExtent >= 1100
+                        ? 4
+                        : constraints.crossAxisExtent >= 760
+                            ? 3
+                            : constraints.crossAxisExtent >= 500
+                                ? 2
+                                : 1;
+                return SliverGrid(
+                  delegate: SliverChildBuilderDelegate(
+                    (ctx, i) => HorizontalProductCard(
+                      product: products[i],
+                      canOrder: canOrder,
+                      onAdd: () => _onAddToCart(context, products[i]),
+                      onTap: () => _onAddToCart(context, products[i]),
+                    ),
+                    childCount: products.length,
+                  ),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    mainAxisExtent: HorizontalProductCard.height,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                  ),
+                );
+              },
+            ),
+            ),
+          ],
+        ],
 
         const SliverToBoxAdapter(child: SizedBox(height: 80)),
       ],
+    );
+  }
+
+  Widget _buildCategorySectionHeader({
+    required Key key,
+    required Map<String, dynamic> category,
+  }) {
+    final imageUrl = (category['imageUrl'] as String? ?? '').trim();
+    final label =
+        (category['nameAr'] as String? ?? category['name'] as String? ?? '').trim();
+    return Container(
+      key: key,
+      padding: const EdgeInsetsDirectional.fromSTEB(18, 20, 18, 10),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: CustomerColors.primary.withAlpha(18),
+              shape: BoxShape.circle,
+              border: Border.all(color: CustomerColors.primary.withAlpha(60)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: imageUrl.isEmpty
+                ? const Icon(Icons.restaurant_menu_rounded,
+                    size: 20, color: CustomerColors.primary)
+                : Image.network(
+                    UrlHelper.fixImageUrl(imageUrl),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const Icon(
+                      Icons.restaurant_menu_rounded,
+                      size: 20,
+                      color: CustomerColors.primary,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: GoogleFonts.getFont(
+                CustomerFonts.displayFont,
+                fontSize: CustomerFonts.titleSm,
+                fontWeight: FontWeight.w800,
+                color: CustomerColors.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -975,15 +1203,17 @@ class _CategoryBarDelegate extends SliverPersistentHeaderDelegate {
   final String? selectedId;
   final ScrollController scrollController;
   final ValueChanged<String?> onSelect;
+  final GlobalKey Function(String categoryId) chipKeyFor;
 
   const _CategoryBarDelegate({
     required this.categories,
     required this.selectedId,
     required this.scrollController,
     required this.onSelect,
+    required this.chipKeyFor,
   });
 
-  static const double _height = 52.0;
+  static const double _height = 62.0;
 
   @override
   double get minExtent => _height;
@@ -992,61 +1222,124 @@ class _CategoryBarDelegate extends SliverPersistentHeaderDelegate {
   double get maxExtent => _height;
 
   @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+  Widget build(
+      BuildContext context, double shrinkOffset, bool overlapsContent) {
     return Container(
       height: _height,
-      color: CustomerColors.bg,
-      child: ListView.separated(
-        controller: scrollController,
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-        itemCount: categories.length + 1,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (ctx, index) {
-          final isAll = index == 0;
-          final catId = isAll ? null : categories[index - 1]['id'] as String?;
-          final isSelected = isAll ? selectedId == null : selectedId == catId;
-          final label = isAll
-              ? 'الكل'
-              : (categories[index - 1]['nameAr'] as String? ??
-                  categories[index - 1]['name'] as String? ??
-                  '');
-          return GestureDetector(
-            onTap: () => onSelect(catId),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? CustomerColors.primary
-                    : CustomerColors.surfaceContainerHigh,
-                borderRadius:
-                    BorderRadius.circular(CustomerSpacing.radiusXl),
-                border: Border.all(
-                  color: isSelected
-                      ? CustomerColors.primary
-                      : CustomerColors.outline.withAlpha(40),
-                ),
-              ),
-              child: Center(
-                child: Text(
+      decoration: BoxDecoration(
+        color: CustomerColors.bg.withAlpha(245),
+        border: Border(
+          bottom: BorderSide(color: CustomerColors.outline.withAlpha(25)),
+        ),
+      ),
+      // Fade the leading/trailing edges so a strip that continues past the
+      // screen looks like it continues, instead of ending in a hard cut.
+      child: ShaderMask(
+        shaderCallback: (rect) => const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            Colors.transparent,
+            Colors.black,
+            Colors.black,
+            Colors.transparent,
+          ],
+          stops: [0.0, 0.035, 0.965, 1.0],
+        ).createShader(rect),
+        blendMode: BlendMode.dstIn,
+        child: SingleChildScrollView(
+          controller: scrollController,
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          // A Row rather than ListView.builder: the builder recycles chips that
+          // scroll out of view, and a recycled chip has no BuildContext for
+          // Scrollable.ensureVisible to target — which is precisely the chip we
+          // need to reach when the reader has scrolled far down the menu.
+          // Category counts are small, so building them all is cheap.
+          child: Row(
+            children: [
+              for (var i = 0; i < categories.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                _buildChip(categories[i]),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChip(Map<String, dynamic> category) {
+    final catId = category['id'] as String? ?? '';
+    final isSelected = selectedId == catId;
+    final imageUrl = (category['imageUrl'] as String? ?? '').trim();
+    final label =
+        (category['nameAr'] as String? ?? category['name'] as String? ?? '');
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      child: GestureDetector(
+        key: catId.isEmpty ? null : chipKeyFor(catId),
+        onTap: () => onSelect(catId),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? CustomerColors.primary
+                : CustomerColors.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(CustomerSpacing.radiusXl),
+            border: Border.all(
+              color: isSelected
+                  ? CustomerColors.primary
+                  : CustomerColors.outline.withAlpha(40),
+            ),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: CustomerColors.primary.withAlpha(70),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (imageUrl.isNotEmpty) ...[
+                  ClipOval(
+                    child: Image.network(
+                      UrlHelper.fixImageUrl(imageUrl),
+                      width: 26,
+                      height: 26,
+                      fit: BoxFit.cover,
+                      // Collapse the gap too when the image fails, otherwise the
+                      // label sits 6px off-centre from its neighbours.
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Text(
                   label,
                   style: GoogleFonts.getFont(
                     CustomerFonts.bodyFont,
-                    fontSize: CustomerFonts.bodySm,
-                    fontWeight: isSelected
-                        ? FontWeight.w600
-                        : FontWeight.w500,
+                    fontSize: CustomerFonts.bodyMd,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                     color: isSelected
                         ? CustomerColors.onPrimary
                         : CustomerColors.onSurfaceVariant,
                   ),
                 ),
-              ),
+              ],
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
@@ -1054,7 +1347,9 @@ class _CategoryBarDelegate extends SliverPersistentHeaderDelegate {
   @override
   bool shouldRebuild(covariant _CategoryBarDelegate oldDelegate) =>
       oldDelegate.selectedId != selectedId ||
-      oldDelegate.categories.length != categories.length;
+      // Compare identity, not just length: renaming a category or swapping its
+      // image leaves the count unchanged but must still repaint the strip.
+      !identical(oldDelegate.categories, categories);
 }
 
 class _CartDrawerItem extends StatelessWidget {

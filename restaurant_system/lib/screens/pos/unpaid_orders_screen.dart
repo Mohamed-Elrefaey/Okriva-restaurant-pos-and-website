@@ -14,6 +14,7 @@ import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/print_service.dart';
 import 'package:restaurant_system/services/local_auth_service.dart';
 import 'package:restaurant_system/services/socket_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 enum _TabType { all, pickup, delivery, dineIn }
 
@@ -45,10 +46,10 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
   late TabController _tabController;
 
   static final _kTabs = [
-    (label: 'الكل',   type: _TabType.all),
+    (label: 'الكل', type: _TabType.all),
     (label: 'استلام', type: _TabType.pickup),
     (label: 'توصيل', type: _TabType.delivery),
-    (label: 'صالة',  type: _TabType.dineIn),
+    (label: 'صالة', type: _TabType.dineIn),
   ];
 
   @override
@@ -85,7 +86,9 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
         _lastLocalOrdersVersion = version;
         _fetchOrders();
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('UnpaidOrders', '_onPosProviderChanged failed', e);
+    }
   }
 
   void _listenSocket() {
@@ -192,39 +195,48 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
     try {
       // BranchProvider is the primary source (matches migrated restaurant_id).
       // Fall back through auth fields for the initial startup window.
-      final branchId = context.read<BranchProvider>().currentBranchId
-          ?? context.read<AuthProvider>().currentUser?.branchId
-          ?? context.read<AuthProvider>().currentUser?.restaurantId
-          ?? LocalAuthService.currentUser?.restaurantId
-          ?? '';
+      final branchId =
+          context.read<BranchProvider>().currentBranchId ??
+          context.read<AuthProvider>().currentUser?.branchId ??
+          context.read<AuthProvider>().currentUser?.restaurantId ??
+          LocalAuthService.currentUser?.restaurantId ??
+          '';
       if (branchId.isEmpty) {
         if (mounted) setState(() => _isLoading = false);
         return;
       }
-      final localRows =
-          await OfflineDatabaseService.getUnpaidOrdersWithItems(branchId);
+      final localRows = await OfflineDatabaseService.getUnpaidOrdersWithItems(
+        branchId,
+      );
       if (!mounted) return;
       final parsed = <Order>[];
       for (final row in localRows) {
         try {
           parsed.add(Order.fromJson(row));
-        } catch (_) {}
+        } catch (e) {
+          Log.w('UnpaidOrders', '_fetchOrders failed', e);
+        }
       }
       setState(() {
-        _dineInOrders =
-            parsed.where((o) => o.type.toUpperCase().contains('DINE_IN')).toList();
-        _deliveryOrders =
-            parsed.where((o) => o.type.toUpperCase().contains('DELIVERY')).toList();
-        _pickupOrders =
-            parsed.where((o) => o.type.toUpperCase().contains('PICKUP')).toList();
+        _dineInOrders = parsed
+            .where((o) => o.type.toUpperCase().contains('DINE_IN'))
+            .toList();
+        _deliveryOrders = parsed
+            .where((o) => o.type.toUpperCase().contains('DELIVERY'))
+            .toList();
+        _pickupOrders = parsed
+            .where((o) => o.type.toUpperCase().contains('PICKUP'))
+            .toList();
         _totalUnpaidCount =
-            _dineInOrders.length + _deliveryOrders.length + _pickupOrders.length;
+            _dineInOrders.length +
+            _deliveryOrders.length +
+            _pickupOrders.length;
         _isLoading = false;
         _lastFetchAt = DateTime.now();
       });
       _updateBadgeInParent();
     } catch (e) {
-      debugPrint('⚠️ UnpaidOrders: local load error: $e');
+      Log.e('UnpaidOrders', '⚠️ UnpaidOrders: local load error: $e');
       if (mounted) setState(() => _isLoading = false);
     }
   }
@@ -270,26 +282,31 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
     final api = context.read<RestaurantApiService>();
     try {
       // Step 1: Update local DB FIRST
-      await OfflineDatabaseService.markOrderCompletedAndPaid(order.id, order.orderNumber);
+      await OfflineDatabaseService.markOrderCompletedAndPaid(
+        order.id,
+        order.orderNumber,
+      );
 
       // Step 2: Remove from UI immediately (optimistic)
       if (!_isMounted) return;
       setState(() {
         _dineInOrders.removeWhere((o) => o.id == order.id);
         _totalUnpaidCount =
-            _dineInOrders.length + _deliveryOrders.length + _pickupOrders.length;
+            _dineInOrders.length +
+            _deliveryOrders.length +
+            _pickupOrders.length;
       });
       _updateBadgeInParent();
 
-      // Step 3: Print (DB already committed above so navigation is safe)
+      // Receipt already printed when the order was confirmed.
+      // Payment only updates state and opens the cash drawer.
       try {
-        await printService.printDineInInvoice(order);
         await printService.openCashDrawer();
       } catch (e) {
-        debugPrint('⚠️ Dine-in print error: $e');
+        Log.e('UnpaidOrders', '⚠️ Cash drawer error: $e');
         if (_isMounted) {
           _showSnackbar(
-            'تم الطلب ولكن فشلت الطباعة:\n${e.toString().replaceFirst("Exception: ", "")}',
+            'تم الدفع ولكن تعذر فتح درج الكاش:\n${e.toString().replaceFirst("Exception: ", "")}',
             color: Colors.orange,
           );
         }
@@ -309,26 +326,30 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
     final api = context.read<RestaurantApiService>();
     try {
       // Step 1: Update local DB FIRST
-      await OfflineDatabaseService.markOrderCompletedAndPaid(order.id, order.orderNumber);
+      await OfflineDatabaseService.markOrderCompletedAndPaid(
+        order.id,
+        order.orderNumber,
+      );
 
       // Step 2: Remove from UI immediately
       if (!_isMounted) return;
       setState(() {
         _pickupOrders.removeWhere((o) => o.id == order.id);
         _totalUnpaidCount =
-            _dineInOrders.length + _deliveryOrders.length + _pickupOrders.length;
+            _dineInOrders.length +
+            _deliveryOrders.length +
+            _pickupOrders.length;
       });
       _updateBadgeInParent();
 
-      // Step 3: Print (DB already committed)
+      // Receipt already printed when the order was confirmed.
       try {
-        await printService.printCustomerInvoice(order);
         await printService.openCashDrawer();
       } catch (e) {
-        debugPrint('⚠️ Pickup print error: $e');
+        Log.e('UnpaidOrders', '⚠️ Cash drawer error: $e');
         if (_isMounted) {
           _showSnackbar(
-            'تم الدفع ولكن فشلت الطباعة:\n${e.toString().replaceFirst("Exception: ", "")}',
+            'تم الدفع ولكن تعذر فتح درج الكاش:\n${e.toString().replaceFirst("Exception: ", "")}',
             color: Colors.orange,
           );
         }
@@ -346,13 +367,18 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
     final api = context.read<RestaurantApiService>();
     try {
       // Step 1: Update local DB FIRST
-      await OfflineDatabaseService.markOrderCompletedAndPaid(order.id, order.orderNumber);
+      await OfflineDatabaseService.markOrderCompletedAndPaid(
+        order.id,
+        order.orderNumber,
+      );
       // Step 2: Remove from UI immediately
       if (!_isMounted) return;
       setState(() {
         _deliveryOrders.removeWhere((o) => o.id == order.id);
         _totalUnpaidCount =
-            _dineInOrders.length + _deliveryOrders.length + _pickupOrders.length;
+            _dineInOrders.length +
+            _deliveryOrders.length +
+            _pickupOrders.length;
       });
       _updateBadgeInParent();
     } finally {
@@ -365,19 +391,17 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
   Future<void> _assignDriverAndPrint(Order order) async {
     try {
       final api = context.read<RestaurantApiService>();
-      final printService = context.read<PrintService>();
-      final branchId = context.read<BranchProvider>().currentBranchId
-          ?? context.read<AuthProvider>().currentUser?.restaurantId
-          ?? LocalAuthService.currentUser?.restaurantId
-          ?? '';
+      final branchId =
+          context.read<BranchProvider>().currentBranchId ??
+          context.read<AuthProvider>().currentUser?.restaurantId ??
+          LocalAuthService.currentUser?.restaurantId ??
+          '';
 
       if (!_isMounted) return;
 
       final driverId = await showDialog<String>(
         context: context,
-        builder: (ctx) => _DriverSelectionDialog(
-          branchId: branchId,
-        ),
+        builder: (ctx) => _DriverSelectionDialog(branchId: branchId),
       );
       if (driverId == null) return;
 
@@ -385,10 +409,8 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
       await OfflineDatabaseService.updateOrderDriver(order.id, driverId);
 
       if (!_isMounted) return;
-      // 2. Print from local data immediately — no server round-trip needed.
-      await printService.printDeliveryReceiptFromOrder(order, copies: 1);
-
-      // 3. Sync driver assignment to server in background.
+      // 2. Receipt was already printed at order confirmation.
+      // Sync driver assignment without printing another copy.
       _syncDriverAssignmentBackground(order.id, driverId, api);
       await _fetchOrders();
     } catch (e) {
@@ -403,7 +425,10 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
   void _syncPaymentBackground(String orderId, RestaurantApiService api) {
     () async {
       try {
-        final serverId = await LocalDatabase.getServerIdForLocalId('orders', orderId);
+        final serverId = await LocalDatabase.getServerIdForLocalId(
+          'orders',
+          orderId,
+        );
         final apiId = serverId ?? orderId;
         final result = await api
             .markOrderPaid(apiId, paymentMethod: 'cash')
@@ -414,8 +439,12 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
           await LocalDatabase.updateQueueAsPaid(orderId, 'cash');
         }
       } catch (e) {
-        debugPrint('Background payment sync (ok): $e');
-        try { await LocalDatabase.updateQueueAsPaid(orderId, 'cash'); } catch (_) {}
+        Log.d('UnpaidOrders', 'Background payment sync (ok): $e');
+        try {
+          await LocalDatabase.updateQueueAsPaid(orderId, 'cash');
+        } catch (e) {
+          Log.w('UnpaidOrders', '_syncPaymentBackground failed', e);
+        }
       }
     }();
   }
@@ -423,7 +452,10 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
   void _syncCashCollectedBackground(String orderId, RestaurantApiService api) {
     () async {
       try {
-        final serverId = await LocalDatabase.getServerIdForLocalId('orders', orderId);
+        final serverId = await LocalDatabase.getServerIdForLocalId(
+          'orders',
+          orderId,
+        );
         final apiId = serverId ?? orderId;
         final ok = await api
             .markCashCollected(apiId)
@@ -434,21 +466,33 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
           await OfflineDatabaseService.markOrderAsSynced(orderId);
         }
       } catch (e) {
-        debugPrint('Background cash-collected sync (ok): $e');
-        try { await LocalDatabase.updateQueueAsPaid(orderId, 'cash'); } catch (_) {}
+        Log.d('UnpaidOrders', 'Background cash-collected sync (ok): $e');
+        try {
+          await LocalDatabase.updateQueueAsPaid(orderId, 'cash');
+        } catch (e) {
+          Log.w('UnpaidOrders', '_syncCashCollectedBackground failed', e);
+        }
       }
     }();
   }
 
   void _syncDriverAssignmentBackground(
-      String orderId, String driverId, RestaurantApiService api) {
+    String orderId,
+    String driverId,
+    RestaurantApiService api,
+  ) {
     () async {
       try {
-        final serverId = await LocalDatabase.getServerIdForLocalId('orders', orderId);
+        final serverId = await LocalDatabase.getServerIdForLocalId(
+          'orders',
+          orderId,
+        );
         final apiId = serverId ?? orderId;
-        await api.assignDriver(apiId, driverId).timeout(const Duration(seconds: 10));
+        await api
+            .assignDriver(apiId, driverId)
+            .timeout(const Duration(seconds: 10));
       } catch (e) {
-        debugPrint('Background driver assignment sync (ok): $e');
+        Log.d('UnpaidOrders', 'Background driver assignment sync (ok): $e');
         try {
           await LocalDatabase.enqueue(
             entity: 'orders',
@@ -456,7 +500,9 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
             action: 'UPDATE',
             data: {'driverId': driverId, 'status': 'handed_to_driver'},
           );
-        } catch (_) {}
+        } catch (e) {
+          Log.w('UnpaidOrders', '_syncDriverAssignmentBackground failed', e);
+        }
       }
     }();
   }
@@ -465,10 +511,10 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
 
   List<Order> _ordersForTab(_TabType type) {
     final List<Order> list = switch (type) {
-      _TabType.all      => [..._pickupOrders, ..._deliveryOrders, ..._dineInOrders],
-      _TabType.pickup   => List.of(_pickupOrders),
+      _TabType.all => [..._pickupOrders, ..._deliveryOrders, ..._dineInOrders],
+      _TabType.pickup => List.of(_pickupOrders),
       _TabType.delivery => List.of(_deliveryOrders),
-      _TabType.dineIn   => List.of(_dineInOrders),
+      _TabType.dineIn => List.of(_dineInOrders),
     };
     return list..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
@@ -478,7 +524,7 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
   @override
   Widget build(BuildContext context) {
     final currentTabType = _kTabs[_tabController.index].type;
-    final currentOrders  = _ordersForTab(currentTabType);
+    final currentOrders = _ordersForTab(currentTabType);
 
     return Scaffold(
       appBar: AppBar(
@@ -538,7 +584,10 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
           ),
           const SizedBox(height: 6),
           () {
-            final branchName = context.read<BranchProvider>().currentBranch?.name;
+            final branchName = context
+                .read<BranchProvider>()
+                .currentBranch
+                ?.name;
             return branchName != null && branchName.isNotEmpty
                 ? Text(
                     'الفرع الحالي: $branchName',
@@ -561,7 +610,9 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
             child: ConstrainedBox(
               constraints: BoxConstraints(minWidth: constraints.maxWidth),
               child: DataTable(
-                headingRowColor: WidgetStateProperty.all(Colors.blueGrey.shade800),
+                headingRowColor: WidgetStateProperty.all(
+                  Colors.blueGrey.shade800,
+                ),
                 headingRowHeight: 42,
                 dataRowMinHeight: 40,
                 dataRowMaxHeight: double.infinity,
@@ -581,194 +632,238 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
   List<DataColumn> _buildColumns(_TabType type) => switch (type) {
     // total ≈ 750px + 24 margin = 774px
     _TabType.all => const [
-      DataColumn(label: SizedBox(width: 50,  child: _HeaderCell('رقم'))),
-      DataColumn(label: SizedBox(width: 80,  child: _HeaderCell('النوع'))),
+      DataColumn(label: SizedBox(width: 50, child: _HeaderCell('رقم'))),
+      DataColumn(label: SizedBox(width: 80, child: _HeaderCell('النوع'))),
       DataColumn(label: SizedBox(width: 120, child: _HeaderCell('العميل'))),
       DataColumn(label: SizedBox(width: 220, child: _HeaderCell('المنتجات'))),
       DataColumn(label: SizedBox(width: 100, child: _HeaderCell('الإجمالي'))),
-      DataColumn(label: SizedBox(width: 70,  child: _HeaderCell('الوقت'))),
+      DataColumn(label: SizedBox(width: 70, child: _HeaderCell('الوقت'))),
       DataColumn(label: SizedBox(width: 110, child: _HeaderCell('إجراء'))),
     ],
     // no النوع — redistribute to المنتجات (130+290=420)
     _TabType.pickup => const [
-      DataColumn(label: SizedBox(width: 50,  child: _HeaderCell('رقم'))),
+      DataColumn(label: SizedBox(width: 50, child: _HeaderCell('رقم'))),
       DataColumn(label: SizedBox(width: 130, child: _HeaderCell('العميل'))),
       DataColumn(label: SizedBox(width: 290, child: _HeaderCell('المنتجات'))),
       DataColumn(label: SizedBox(width: 100, child: _HeaderCell('الإجمالي'))),
-      DataColumn(label: SizedBox(width: 70,  child: _HeaderCell('الوقت'))),
+      DataColumn(label: SizedBox(width: 70, child: _HeaderCell('الوقت'))),
       DataColumn(label: SizedBox(width: 110, child: _HeaderCell('إجراء'))),
     ],
     // no النوع, add السائق — action wider for long button text
     _TabType.delivery => const [
-      DataColumn(label: SizedBox(width: 50,  child: _HeaderCell('رقم'))),
+      DataColumn(label: SizedBox(width: 50, child: _HeaderCell('رقم'))),
       DataColumn(label: SizedBox(width: 120, child: _HeaderCell('العميل'))),
       DataColumn(label: SizedBox(width: 200, child: _HeaderCell('المنتجات'))),
-      DataColumn(label: SizedBox(width: 90,  child: _HeaderCell('السائق'))),
+      DataColumn(label: SizedBox(width: 90, child: _HeaderCell('السائق'))),
       DataColumn(label: SizedBox(width: 100, child: _HeaderCell('الإجمالي'))),
-      DataColumn(label: SizedBox(width: 70,  child: _HeaderCell('الوقت'))),
+      DataColumn(label: SizedBox(width: 70, child: _HeaderCell('الوقت'))),
       DataColumn(label: SizedBox(width: 120, child: _HeaderCell('إجراء'))),
     ],
     // no النوع, no العميل — all extra width to المنتجات
     _TabType.dineIn => const [
-      DataColumn(label: SizedBox(width: 50,  child: _HeaderCell('رقم'))),
+      DataColumn(label: SizedBox(width: 50, child: _HeaderCell('رقم'))),
       DataColumn(label: SizedBox(width: 370, child: _HeaderCell('المنتجات'))),
       DataColumn(label: SizedBox(width: 100, child: _HeaderCell('الإجمالي'))),
-      DataColumn(label: SizedBox(width: 70,  child: _HeaderCell('الوقت'))),
+      DataColumn(label: SizedBox(width: 70, child: _HeaderCell('الوقت'))),
       DataColumn(label: SizedBox(width: 110, child: _HeaderCell('إجراء'))),
     ],
   };
 
   DataRow _buildRow(Order order, _TabType tabType) {
-    final type      = order.type.toUpperCase();
+    final type = order.type.toUpperCase();
     final hasDriver = order.driverDelivery != null;
-    final name      = order.customerName ?? '';
-    final customerDisplay = (name.isEmpty ||
+    final name = order.customerName ?? '';
+    final customerDisplay =
+        (name.isEmpty ||
             name == 'عميل نقد' ||
             name == 'cash customer' ||
             name == 'اوردر صاله')
         ? '—'
         : name;
 
-    final t   = order.createdAt;
-    final hh  = t.hour.toString().padLeft(2, '0');
-    final mm  = t.minute.toString().padLeft(2, '0');
+    final t = order.createdAt;
+    final hh = t.hour.toString().padLeft(2, '0');
+    final mm = t.minute.toString().padLeft(2, '0');
 
     // Tight padding applied uniformly to every cell
     const vPad = EdgeInsets.symmetric(vertical: 6, horizontal: 4);
 
     // ── Fixed-width shared cells ───────────────────────────────────────────
-    final numberCell = DataCell(Padding(
-      padding: vPad,
-      child: SizedBox(
-        width: 50,
-        child: Text(
-          order.simpleOrderNumber,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+    final numberCell = DataCell(
+      Padding(
+        padding: vPad,
+        child: SizedBox(
+          width: 50,
+          child: Text(
+            order.simpleOrderNumber,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+          ),
         ),
       ),
-    ));
-    final totalCell = DataCell(Padding(
-      padding: vPad,
-      child: SizedBox(
-        width: 100,
-        child: Text(
-          '${order.total.toStringAsFixed(0)} ج.م',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red, fontSize: 12),
-        ),
-      ),
-    ));
-    final timeCell = DataCell(Padding(
-      padding: vPad,
-      child: SizedBox(
-        width: 70,
-        child: Text('$hh:$mm',
+    );
+    final totalCell = DataCell(
+      Padding(
+        padding: vPad,
+        child: SizedBox(
+          width: 100,
+          child: Text(
+            '${order.total.toStringAsFixed(0)} ج.م',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12)),
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.red,
+              fontSize: 12,
+            ),
+          ),
+        ),
       ),
-    ));
+    );
+    final timeCell = DataCell(
+      Padding(
+        padding: vPad,
+        child: SizedBox(
+          width: 70,
+          child: Text(
+            '$hh:$mm',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12),
+          ),
+        ),
+      ),
+    );
 
     // ── Variable-width helpers ─────────────────────────────────────────────
 
     // Items list — width differs per tab; column shrinks to content height.
-    DataCell items(double w) => DataCell(Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: SizedBox(
-        width: w,
-        child: order.items.isEmpty
-            ? const Text('—', style: TextStyle(color: Colors.grey, fontSize: 12))
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: order.items.expand((item) => [
-                  Text(
-                    '${item.productName} ×${item.quantity}',
-                    textAlign: TextAlign.right,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  ...item.extras.map((extra) => Text(
-                    '+ ${extra.extraName}',
-                    textAlign: TextAlign.right,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10, color: Colors.orange[700]),
-                  )),
-                ]).toList(),
-              ),
-      ),
-    ));
-
-    DataCell customer(double w) => DataCell(Padding(
-      padding: vPad,
-      child: SizedBox(
-        width: w,
-        child: Text(
-          customerDisplay,
-          textAlign: TextAlign.right,
-          overflow: TextOverflow.ellipsis,
-          maxLines: 2,
-          style: const TextStyle(fontSize: 12),
+    DataCell items(double w) => DataCell(
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: SizedBox(
+          width: w,
+          child: order.items.isEmpty
+              ? const Text(
+                  '—',
+                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                )
+              : Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: order.items
+                      .expand(
+                        (item) => [
+                          Text(
+                            '${item.productName} ×${item.quantity}',
+                            textAlign: TextAlign.right,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          ...item.extras.map(
+                            (extra) => Text(
+                              '+ ${extra.extraName}',
+                              textAlign: TextAlign.right,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.orange[700],
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                      .toList(),
+                ),
         ),
       ),
-    ));
+    );
 
-    DataCell action(double w) => DataCell(Padding(
-      padding: vPad,
-      child: SizedBox(width: w, child: _buildActionCell(order, type, hasDriver)),
-    ));
+    DataCell customer(double w) => DataCell(
+      Padding(
+        padding: vPad,
+        child: SizedBox(
+          width: w,
+          child: Text(
+            customerDisplay,
+            textAlign: TextAlign.right,
+            overflow: TextOverflow.ellipsis,
+            maxLines: 2,
+            style: const TextStyle(fontSize: 12),
+          ),
+        ),
+      ),
+    );
+
+    DataCell action(double w) => DataCell(
+      Padding(
+        padding: vPad,
+        child: SizedBox(
+          width: w,
+          child: _buildActionCell(order, type, hasDriver),
+        ),
+      ),
+    );
 
     // ── Assemble per-tab ──────────────────────────────────────────────────
     return switch (tabType) {
-      _TabType.all => DataRow(cells: [
+      _TabType.all => DataRow(
+        cells: [
           numberCell,
-          DataCell(Padding(
-            padding: vPad,
-            child: SizedBox(width: 80, child: _TypeBadge(_getTypeLabel(type))),
-          )),
+          DataCell(
+            Padding(
+              padding: vPad,
+              child: SizedBox(
+                width: 80,
+                child: _TypeBadge(_getTypeLabel(type)),
+              ),
+            ),
+          ),
           customer(120),
           items(220),
           totalCell,
           timeCell,
           action(110),
-        ]),
-      _TabType.pickup => DataRow(cells: [
+        ],
+      ),
+      _TabType.pickup => DataRow(
+        cells: [
           numberCell,
           customer(130),
           items(290),
           totalCell,
           timeCell,
           action(110),
-        ]),
-      _TabType.delivery => DataRow(cells: [
+        ],
+      ),
+      _TabType.delivery => DataRow(
+        cells: [
           numberCell,
           customer(120),
           items(200),
-          DataCell(Padding(
-            padding: vPad,
-            child: SizedBox(
-              width: 90,
-              child: Text(
-                order.driverDelivery != null
-                    ? ((order.driverDelivery!['driver'] as Map?)?['name'] as String?)
-                        ?? (order.driverDelivery!['driverName'] as String?)
-                        ?? 'مُعيَّن'
-                    : '—',
-                style: const TextStyle(fontSize: 12),
+          DataCell(
+            Padding(
+              padding: vPad,
+              child: SizedBox(
+                width: 90,
+                child: Text(
+                  order.driverDelivery != null
+                      ? ((order.driverDelivery!['driver'] as Map?)?['name']
+                                as String?) ??
+                            (order.driverDelivery!['driverName'] as String?) ??
+                            'مُعيَّن'
+                      : '—',
+                  style: const TextStyle(fontSize: 12),
+                ),
               ),
             ),
-          )),
+          ),
           totalCell,
           timeCell,
           action(120),
-        ]),
-      _TabType.dineIn => DataRow(cells: [
-          numberCell,
-          items(370),
-          totalCell,
-          timeCell,
-          action(110),
-        ]),
+        ],
+      ),
+      _TabType.dineIn => DataRow(
+        cells: [numberCell, items(370), totalCell, timeCell, action(110)],
+      ),
     };
   }
 
@@ -782,8 +877,10 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
             minimumSize: const Size(90, 32),
           ),
           onPressed: () => _assignDriverAndPrint(order),
-          child: const Text('تسليم لدليفري',
-              style: TextStyle(fontSize: 11, color: Colors.white)),
+          child: const Text(
+            'تسليم لدليفري',
+            style: TextStyle(fontSize: 11, color: Colors.white),
+          ),
         );
       }
       return ElevatedButton(
@@ -793,8 +890,10 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
           minimumSize: const Size(90, 32),
         ),
         onPressed: () => _markCashCollected(order),
-        child: const Text('تحصيل من الدليفري',
-            style: TextStyle(fontSize: 11, color: Colors.white)),
+        child: const Text(
+          'تحصيل من الدليفري',
+          style: TextStyle(fontSize: 11, color: Colors.white),
+        ),
       );
     }
     if (type.contains('DINE_IN')) {
@@ -805,8 +904,10 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
           minimumSize: const Size(90, 32),
         ),
         onPressed: () => _markPaid(order),
-        child: const Text('تم الدفع',
-            style: TextStyle(fontSize: 11, color: Colors.white)),
+        child: const Text(
+          'تم الدفع',
+          style: TextStyle(fontSize: 11, color: Colors.white),
+        ),
       );
     }
     // PICKUP / PICKUP_UNPAID
@@ -817,19 +918,21 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
         minimumSize: const Size(90, 32),
       ),
       onPressed: () => _processPickupPayment(order),
-      child: const Text('تم الدفع',
-          style: TextStyle(fontSize: 11, color: Colors.white)),
+      child: const Text(
+        'تم الدفع',
+        style: TextStyle(fontSize: 11, color: Colors.white),
+      ),
     );
   }
 
   Widget _buildTotalBar(List<Order> orders) {
     final total = orders.fold(0.0, (s, o) => s + o.total);
-    final ts    = _lastFetchAt;
+    final ts = _lastFetchAt;
     final fetchedAgo = ts == null
         ? '—'
         : '${ts.hour.toString().padLeft(2, '0')}:'
-          '${ts.minute.toString().padLeft(2, '0')}:'
-          '${ts.second.toString().padLeft(2, '0')}';
+              '${ts.minute.toString().padLeft(2, '0')}:'
+              '${ts.second.toString().padLeft(2, '0')}';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -866,8 +969,8 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
 
   String _getTypeLabel(String type) {
     if (type.contains('DELIVERY')) return 'توصيل';
-    if (type.contains('DINE_IN'))  return 'صالة';
-    if (type.contains('PICKUP'))   return 'استلام';
+    if (type.contains('DINE_IN')) return 'صالة';
+    if (type.contains('PICKUP')) return 'استلام';
     return type;
   }
 }
@@ -880,14 +983,14 @@ class _HeaderCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-        text,
-        textAlign: TextAlign.right,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.bold,
-          fontSize: 14,
-        ),
-      );
+    text,
+    textAlign: TextAlign.right,
+    style: const TextStyle(
+      color: Colors.white,
+      fontWeight: FontWeight.bold,
+      fontSize: 14,
+    ),
+  );
 }
 
 // ─── Order-type badge ─────────────────────────────────────────────────────────
@@ -897,11 +1000,11 @@ class _TypeBadge extends StatelessWidget {
   const _TypeBadge(this.label);
 
   Color get _color => switch (label) {
-        'توصيل'  => Colors.blue,
-        'صالة'   => Colors.purple,
-        'استلام' => Colors.orange,
-        _        => Colors.grey,
-      };
+    'توصيل' => Colors.blue,
+    'صالة' => Colors.purple,
+    'استلام' => Colors.orange,
+    _ => Colors.grey,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -981,7 +1084,11 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
     String rid = restaurantId;
     try {
       if (rid.isEmpty) {
-        rid = (await OfflineDatabaseService.getPreference('last_restaurant_slug')) ?? '';
+        rid =
+            (await OfflineDatabaseService.getPreference(
+              'last_restaurant_slug',
+            )) ??
+            '';
         if (rid.isNotEmpty) {
           final r = await OfflineDatabaseService.getRestaurant(rid);
           rid = r?['id'] as String? ?? '';
@@ -995,24 +1102,33 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
     } catch (_) {
       rid = '';
     }
-    debugPrint('DriverSelectionDialog: resolved restaurantId=$rid, branchId=${widget.branchId}');
+    Log.d('UnpaidOrders', 
+      'DriverSelectionDialog: resolved restaurantId=$rid, branchId=${widget.branchId}',
+    );
     if (rid.isNotEmpty) {
       final rows = await OfflineDatabaseService.getDrivers(rid);
-      drivers = rows.map((row) => Driver.fromJson({
-        'id': row['id'],
-        'restaurantId': row['restaurant_id'] ?? rid,
-        'name': row['name'] ?? '',
-        'nameAr': row['name_ar'] ?? row['name'] ?? '',
-        'phone': row['phone'] ?? '',
-        'isActive': (row['is_active'] as int?) == 1,
-        'totalDeliveries': row['total_deliveries'] ?? 0,
-        'totalCollected': (row['total_collected'] as num?)?.toDouble() ?? 0.0,
-        'createdAt': DateTime.now().toIso8601String(),
-        'updatedAt': DateTime.now().toIso8601String(),
-      })).toList();
-      debugPrint('DriverSelectionDialog: found ${drivers.length} drivers in local cache');
+      drivers = rows
+          .map(
+            (row) => Driver.fromJson({
+              'id': row['id'],
+              'restaurantId': row['restaurant_id'] ?? rid,
+              'name': row['name'] ?? '',
+              'nameAr': row['name_ar'] ?? row['name'] ?? '',
+              'phone': row['phone'] ?? '',
+              'isActive': (row['is_active'] as int?) == 1,
+              'totalDeliveries': row['total_deliveries'] ?? 0,
+              'totalCollected':
+                  (row['total_collected'] as num?)?.toDouble() ?? 0.0,
+              'createdAt': DateTime.now().toIso8601String(),
+              'updatedAt': DateTime.now().toIso8601String(),
+            }),
+          )
+          .toList();
+      Log.d('UnpaidOrders', 
+        'DriverSelectionDialog: found ${drivers.length} drivers in local cache',
+      );
     } else {
-      debugPrint('DriverSelectionDialog: could not resolve restaurantId');
+      Log.d('UnpaidOrders', 'DriverSelectionDialog: could not resolve restaurantId');
     }
     // In-memory dedup in case DB still has duplicates
     final seen = <String>{};
@@ -1044,18 +1160,25 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
           'phone': phone,
           'isActive': true,
         }, restaurantId: widget.branchId);
-      } catch (_) {}
+      } catch (e) {
+        Log.w('UnpaidOrders', '_saveNewDriver failed', e);
+      }
       _nameCtrl.clear();
       _phoneCtrl.clear();
       if (!mounted) return;
-      setState(() { _showAddForm = false; _saving = false; });
+      setState(() {
+        _showAddForm = false;
+        _saving = false;
+      });
       await _loadDrivers();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('فشل إضافة السواق: $e'),
-        backgroundColor: Colors.red,
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('فشل إضافة السواق: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
       setState(() => _saving = false);
     }
   }
@@ -1167,7 +1290,9 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
                   : const Icon(Icons.save),
               label: const Text('حفظ السواق'),

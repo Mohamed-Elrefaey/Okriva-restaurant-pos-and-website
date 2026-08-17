@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../config/app_config.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 /// Stores hashed PIN credentials in an AES-encrypted file in the app's
 /// private data directory so cashiers and admins can log in offline for
@@ -62,9 +63,9 @@ class SecureCredentialsStore {
       });
 
       await _writeEntries(entries);
-      debugPrint('SecureCredentialsStore: saved credential for $username ($role)');
+      Log.d('SecureCredentialsS', 'SecureCredentialsStore: saved credential for $username ($role)');
     } catch (e) {
-      debugPrint('SecureCredentialsStore.saveCredential error: $e');
+      Log.e('SecureCredentialsS', 'SecureCredentialsStore.saveCredential error: $e');
     }
   }
 
@@ -107,7 +108,7 @@ class SecureCredentialsStore {
       }
       return null;
     } catch (e) {
-      debugPrint('SecureCredentialsStore.verifyPin error: $e');
+      Log.e('SecureCredentialsS', 'SecureCredentialsStore.verifyPin error: $e');
       return null;
     }
   }

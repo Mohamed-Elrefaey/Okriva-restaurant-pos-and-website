@@ -8,6 +8,9 @@ class GlobalExtra {
   // Maximum price across branches. Equals [price] when all branches charge the same.
   final double maxPrice;
   final bool isActive;
+  /// Visibility on the customer website, independent of [isActive] (which
+  /// controls whether the POS cashier can see and add the extra).
+  final bool showOnWeb;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -19,6 +22,7 @@ class GlobalExtra {
     required double price,
     double? maxPrice,
     bool isActive = true,
+    bool showOnWeb = true,
     required DateTime createdAt,
     required DateTime updatedAt,
   })  : id = id,
@@ -28,6 +32,7 @@ class GlobalExtra {
         price = price,
         maxPrice = maxPrice ?? price,
         isActive = isActive,
+        showOnWeb = showOnWeb,
         createdAt = createdAt,
         updatedAt = updatedAt;
 
@@ -46,6 +51,7 @@ class GlobalExtra {
         price: ((json['minPrice'] ?? json['price'] ?? 0) as num).toDouble(),
         maxPrice: ((json['maxPrice'] ?? json['minPrice'] ?? json['price'] ?? 0) as num).toDouble(),
         isActive: json['isActive'] ?? true,
+        showOnWeb: json['showOnWeb'] ?? json['show_on_web'] ?? true,
         createdAt: json['createdAt'] != null
             ? DateTime.parse(json['createdAt'] as String)
             : DateTime.now(),
@@ -62,6 +68,7 @@ class GlobalExtra {
         'price': price,
         'maxPrice': maxPrice,
         'isActive': isActive,
+        'showOnWeb': showOnWeb,
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
       };

@@ -36,11 +36,11 @@ class PosTheme {
   static const Color posWarning = Color(0xFFFF9800);
   static const Color posError = Color(0xFFF44336);
 
-  static const Color lightBackground = Color(0xFFF8F9FA);
+  static const Color lightBackground = Color(0xFFF3F6FA);
   static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightText = Color(0xFF000000);
-  static const Color lightTextSecondary = Color(0xFF666666);
-  static const Color lightBorder = Color(0xFFE0E0E0);
+  static const Color lightText = Color(0xFF1D2939);
+  static const Color lightTextSecondary = Color(0xFF667085);
+  static const Color lightBorder = Color(0xFFD9E2EC);
 
   static const Color darkBackground = Color(0xFF121212);
   static const Color darkSurface = Color(0xFF2C2C2C);
@@ -65,25 +65,77 @@ class PosTheme {
       scaffoldBackgroundColor: lightBackground,
 
       appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFFFFFFFF),
-        foregroundColor: Color(0xFF000000),
+        backgroundColor: Color(0xFFFFFDFC),
+        foregroundColor: lightText,
         elevation: 0,
+        surfaceTintColor: Colors.transparent,
         centerTitle: true,
-        titleTextStyle: TextStyle(color: Color(0xFF000000), fontSize: 20, fontWeight: FontWeight.bold),
+        titleTextStyle: TextStyle(
+          color: lightText,
+          fontSize: 20,
+          fontWeight: FontWeight.bold,
+        ),
         systemOverlayStyle: SystemUiOverlayStyle.dark,
       ),
 
       textTheme: const TextTheme(
-        displayLarge: TextStyle(inherit: true, color: Color(0xFF000000), fontSize: 28, fontWeight: FontWeight.bold),
-        displayMedium: TextStyle(inherit: true, color: Color(0xFF000000), fontSize: 24, fontWeight: FontWeight.bold),
-        headlineLarge: TextStyle(inherit: true, color: Color(0xFF000000), fontSize: 22, fontWeight: FontWeight.w600),
-        headlineMedium: TextStyle(inherit: true, color: Color(0xFF000000), fontSize: 20, fontWeight: FontWeight.w600),
-        titleLarge: TextStyle(inherit: true, color: Color(0xFF000000), fontSize: 18, fontWeight: FontWeight.w600),
-        titleMedium: TextStyle(inherit: true, color: Color(0xFF000000), fontSize: 16, fontWeight: FontWeight.w500),
-        bodyLarge: TextStyle(inherit: true, color: Color(0xFF000000), fontSize: 16),
-        bodyMedium: TextStyle(inherit: true, color: Color(0xFF000000), fontSize: 14),
-        bodySmall: TextStyle(inherit: true, color: Color(0xFF666666), fontSize: 12),
-        labelLarge: TextStyle(inherit: true, color: Color(0xFF000000), fontSize: 14, fontWeight: FontWeight.w500),
+        displayLarge: TextStyle(
+          inherit: true,
+          color: Color(0xFF000000),
+          fontSize: 28,
+          fontWeight: FontWeight.bold,
+        ),
+        displayMedium: TextStyle(
+          inherit: true,
+          color: Color(0xFF000000),
+          fontSize: 24,
+          fontWeight: FontWeight.bold,
+        ),
+        headlineLarge: TextStyle(
+          inherit: true,
+          color: Color(0xFF000000),
+          fontSize: 22,
+          fontWeight: FontWeight.w600,
+        ),
+        headlineMedium: TextStyle(
+          inherit: true,
+          color: Color(0xFF000000),
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+        ),
+        titleLarge: TextStyle(
+          inherit: true,
+          color: Color(0xFF000000),
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+        ),
+        titleMedium: TextStyle(
+          inherit: true,
+          color: Color(0xFF000000),
+          fontSize: 16,
+          fontWeight: FontWeight.w500,
+        ),
+        bodyLarge: TextStyle(
+          inherit: true,
+          color: Color(0xFF000000),
+          fontSize: 16,
+        ),
+        bodyMedium: TextStyle(
+          inherit: true,
+          color: Color(0xFF000000),
+          fontSize: 14,
+        ),
+        bodySmall: TextStyle(
+          inherit: true,
+          color: Color(0xFF666666),
+          fontSize: 12,
+        ),
+        labelLarge: TextStyle(
+          inherit: true,
+          color: Color(0xFF000000),
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+        ),
       ),
 
       inputDecorationTheme: InputDecorationTheme(
@@ -105,14 +157,18 @@ class PosTheme {
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: Color(0xFFF44336)),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         labelStyle: const TextStyle(color: Color(0xFF333333)),
         hintStyle: const TextStyle(color: Color(0xFF9E9E9E)),
       ),
 
       cardTheme: CardThemeData(
-        color: const Color(0xFFFFFFFF),
-        elevation: 2,
+        color: lightSurface,
+        elevation: 0,
+        shadowColor: const Color(0xFF101828).withValues(alpha: 0.08),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         margin: const EdgeInsets.all(0),
       ),
@@ -122,7 +178,9 @@ class PosTheme {
           backgroundColor: posPrimary,
           foregroundColor: Colors.white,
           minimumSize: const Size(0, 48),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
@@ -130,7 +188,9 @@ class PosTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: posPrimary,
           minimumSize: const Size(0, 48),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           side: const BorderSide(color: posPrimary),
         ),
       ),
@@ -139,8 +199,8 @@ class PosTheme {
       ),
 
       chipTheme: ChipThemeData(
-        backgroundColor: const Color(0xFFF0F0F0),
-        labelStyle: const TextStyle(color: Color(0xFF000000), fontSize: 13),
+        backgroundColor: const Color(0xFFF7F9FC),
+        labelStyle: const TextStyle(color: lightText, fontSize: 13),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
@@ -155,7 +215,11 @@ class PosTheme {
         backgroundColor: Color(0xFFFFFFFF),
         selectedItemColor: Color(0xFFFF6B35),
         unselectedItemColor: Color(0xFF9E9E9E),
-        selectedLabelStyle: TextStyle(color: Color(0xFFFF6B35), fontSize: 12, fontWeight: FontWeight.w600),
+        selectedLabelStyle: TextStyle(
+          color: Color(0xFFFF6B35),
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
         unselectedLabelStyle: TextStyle(color: Color(0xFF9E9E9E), fontSize: 12),
         type: BottomNavigationBarType.fixed,
         elevation: 8,
@@ -165,13 +229,20 @@ class PosTheme {
         backgroundColor: const Color(0xFFFFFFFF),
         selectedIconTheme: const IconThemeData(color: Color(0xFFFF6B35)),
         unselectedIconTheme: const IconThemeData(color: Color(0xFF757575)),
-        selectedLabelTextStyle: const TextStyle(color: Color(0xFFFF6B35), fontSize: 12, fontWeight: FontWeight.w600),
-        unselectedLabelTextStyle: const TextStyle(color: Color(0xFF757575), fontSize: 12),
+        selectedLabelTextStyle: const TextStyle(
+          color: Color(0xFFFF6B35),
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+        unselectedLabelTextStyle: const TextStyle(
+          color: Color(0xFF757575),
+          fontSize: 12,
+        ),
         indicatorColor: Color(0xFFFF6B35).withAlpha(25),
       ),
 
       dividerTheme: const DividerThemeData(
-        color: Color(0xFFEEEEEE),
+        color: lightBorder,
         thickness: 1,
         space: 1,
       ),
@@ -183,7 +254,11 @@ class PosTheme {
 
       dialogTheme: const DialogThemeData(
         backgroundColor: Color(0xFFFFFFFF),
-        titleTextStyle: TextStyle(color: Color(0xFF000000), fontSize: 20, fontWeight: FontWeight.bold),
+        titleTextStyle: TextStyle(
+          color: Color(0xFF000000),
+          fontSize: 20,
+          fontWeight: FontWeight.bold,
+        ),
         contentTextStyle: TextStyle(color: Color(0xFF000000), fontSize: 14),
       ),
     );
@@ -210,21 +285,72 @@ class PosTheme {
         foregroundColor: Color(0xFFFFFFFF),
         elevation: 1,
         centerTitle: true,
-        titleTextStyle: TextStyle(color: Color(0xFFFFFFFF), fontSize: 20, fontWeight: FontWeight.bold),
+        titleTextStyle: TextStyle(
+          color: Color(0xFFFFFFFF),
+          fontSize: 20,
+          fontWeight: FontWeight.bold,
+        ),
         systemOverlayStyle: SystemUiOverlayStyle.light,
       ),
 
       textTheme: const TextTheme(
-        displayLarge: TextStyle(inherit: true, color: Color(0xFFFFFFFF), fontSize: 28, fontWeight: FontWeight.bold),
-        displayMedium: TextStyle(inherit: true, color: Color(0xFFFFFFFF), fontSize: 24, fontWeight: FontWeight.bold),
-        headlineLarge: TextStyle(inherit: true, color: Color(0xFFFFFFFF), fontSize: 22, fontWeight: FontWeight.w600),
-        headlineMedium: TextStyle(inherit: true, color: Color(0xFFFFFFFF), fontSize: 20, fontWeight: FontWeight.w600),
-        titleLarge: TextStyle(inherit: true, color: Color(0xFFFFFFFF), fontSize: 18, fontWeight: FontWeight.w600),
-        titleMedium: TextStyle(inherit: true, color: Color(0xFFFFFFFF), fontSize: 16, fontWeight: FontWeight.w500),
-        bodyLarge: TextStyle(inherit: true, color: Color(0xFFFFFFFF), fontSize: 16),
-        bodyMedium: TextStyle(inherit: true, color: Color(0xFFFFFFFF), fontSize: 14),
-        bodySmall: TextStyle(inherit: true, color: Color(0xFFA0A0A0), fontSize: 12),
-        labelLarge: TextStyle(inherit: true, color: Color(0xFFFFFFFF), fontSize: 14, fontWeight: FontWeight.w500),
+        displayLarge: TextStyle(
+          inherit: true,
+          color: Color(0xFFFFFFFF),
+          fontSize: 28,
+          fontWeight: FontWeight.bold,
+        ),
+        displayMedium: TextStyle(
+          inherit: true,
+          color: Color(0xFFFFFFFF),
+          fontSize: 24,
+          fontWeight: FontWeight.bold,
+        ),
+        headlineLarge: TextStyle(
+          inherit: true,
+          color: Color(0xFFFFFFFF),
+          fontSize: 22,
+          fontWeight: FontWeight.w600,
+        ),
+        headlineMedium: TextStyle(
+          inherit: true,
+          color: Color(0xFFFFFFFF),
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+        ),
+        titleLarge: TextStyle(
+          inherit: true,
+          color: Color(0xFFFFFFFF),
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+        ),
+        titleMedium: TextStyle(
+          inherit: true,
+          color: Color(0xFFFFFFFF),
+          fontSize: 16,
+          fontWeight: FontWeight.w500,
+        ),
+        bodyLarge: TextStyle(
+          inherit: true,
+          color: Color(0xFFFFFFFF),
+          fontSize: 16,
+        ),
+        bodyMedium: TextStyle(
+          inherit: true,
+          color: Color(0xFFFFFFFF),
+          fontSize: 14,
+        ),
+        bodySmall: TextStyle(
+          inherit: true,
+          color: Color(0xFFA0A0A0),
+          fontSize: 12,
+        ),
+        labelLarge: TextStyle(
+          inherit: true,
+          color: Color(0xFFFFFFFF),
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+        ),
       ),
 
       inputDecorationTheme: InputDecorationTheme(
@@ -246,7 +372,10 @@ class PosTheme {
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: Color(0xFFF44336)),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         labelStyle: const TextStyle(color: Color(0xFFE0E0E0)),
         hintStyle: const TextStyle(color: Color(0xFF757575)),
       ),
@@ -263,14 +392,18 @@ class PosTheme {
           backgroundColor: posPrimary,
           foregroundColor: Colors.white,
           minimumSize: const Size(0, 48),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: posPrimary,
           minimumSize: const Size(0, 48),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           side: const BorderSide(color: posPrimary),
         ),
       ),
@@ -295,7 +428,11 @@ class PosTheme {
         backgroundColor: Color(0xFF1E1E1E),
         selectedItemColor: Color(0xFFFF6B35),
         unselectedItemColor: Color(0xFF757575),
-        selectedLabelStyle: TextStyle(color: Color(0xFFFF6B35), fontSize: 12, fontWeight: FontWeight.w600),
+        selectedLabelStyle: TextStyle(
+          color: Color(0xFFFF6B35),
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
         unselectedLabelStyle: TextStyle(color: Color(0xFF757575), fontSize: 12),
         type: BottomNavigationBarType.fixed,
         elevation: 8,
@@ -305,8 +442,15 @@ class PosTheme {
         backgroundColor: const Color(0xFF1E1E1E),
         selectedIconTheme: const IconThemeData(color: Color(0xFFFF6B35)),
         unselectedIconTheme: const IconThemeData(color: Color(0xFFA0A0A0)),
-        selectedLabelTextStyle: const TextStyle(color: Color(0xFFFF6B35), fontSize: 12, fontWeight: FontWeight.w600),
-        unselectedLabelTextStyle: const TextStyle(color: Color(0xFFA0A0A0), fontSize: 12),
+        selectedLabelTextStyle: const TextStyle(
+          color: Color(0xFFFF6B35),
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+        unselectedLabelTextStyle: const TextStyle(
+          color: Color(0xFFA0A0A0),
+          fontSize: 12,
+        ),
         indicatorColor: Color(0xFFFF6B35).withAlpha(77),
       ),
 
@@ -323,7 +467,11 @@ class PosTheme {
 
       dialogTheme: const DialogThemeData(
         backgroundColor: Color(0xFF2C2C2C),
-        titleTextStyle: TextStyle(color: Color(0xFFFFFFFF), fontSize: 20, fontWeight: FontWeight.bold),
+        titleTextStyle: TextStyle(
+          color: Color(0xFFFFFFFF),
+          fontSize: 20,
+          fontWeight: FontWeight.bold,
+        ),
         contentTextStyle: TextStyle(color: Color(0xFFFFFFFF), fontSize: 14),
       ),
     );

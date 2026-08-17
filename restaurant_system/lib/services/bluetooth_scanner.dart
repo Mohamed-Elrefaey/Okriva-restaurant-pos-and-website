@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class BluetoothDevice {
   final String name;
@@ -59,7 +60,7 @@ $bt | ForEach-Object {
       }
       return [];
     } catch (e) {
-      debugPrint('BluetoothScanner error: $e');
+      Log.e('BluetoothScanner', 'BluetoothScanner error: $e');
       return [];
     }
   }
@@ -101,7 +102,7 @@ $devices | ForEach-Object {
       }
       return [];
     } catch (e) {
-      debugPrint('BluetoothScanner getPairedDevices error: $e');
+      Log.e('BluetoothScanner', 'BluetoothScanner getPairedDevices error: $e');
       return [];
     }
   }

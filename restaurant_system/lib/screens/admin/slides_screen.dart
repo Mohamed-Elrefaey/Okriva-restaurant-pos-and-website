@@ -10,6 +10,7 @@ import 'package:quickserve_shared/models/slide_model.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class SlidesScreen extends StatefulWidget {
   const SlidesScreen({super.key});
@@ -34,7 +35,9 @@ class _SlidesScreenState extends State<SlidesScreen> {
     try {
       final api = context.read<RestaurantApiService>();
       _slides = await api.getSlides();
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Slides', '_loadSlides failed', e);
+    }
     if (mounted) setState(() => _isLoading = false);
   }
 
@@ -50,7 +53,8 @@ class _SlidesScreenState extends State<SlidesScreen> {
 
     for (final file in result.files) {
       final filePath = file.path;
-      final bytes = file.bytes ??
+      final bytes =
+          file.bytes ??
           (filePath != null ? await File(filePath).readAsBytes() : null);
       if (bytes == null) continue;
 
@@ -75,20 +79,27 @@ class _SlidesScreenState extends State<SlidesScreen> {
     try {
       final uri = Uri.parse('${UrlHelper.getBaseUrl()}/api/uploads/image');
       final request = http.MultipartRequest('POST', uri)
-        ..files.add(http.MultipartFile.fromBytes(
-          'image',
-          bytes,
-          filename: filename,
-          contentType: MediaType.parse(_mimeFromFilename(filename)),
-        ));
-      final streamed = await request.send().timeout(const Duration(seconds: 30));
+        ..headers.addAll(context.read<RestaurantApiService>().uploadHeaders)
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'image',
+            bytes,
+            filename: filename,
+            contentType: MediaType.parse(_mimeFromFilename(filename)),
+          ),
+        );
+      final streamed = await request.send().timeout(
+        const Duration(seconds: 30),
+      );
       final body = await streamed.stream.bytesToString();
       if (streamed.statusCode == 200 || streamed.statusCode == 201) {
         final data = jsonDecode(body) as Map<String, dynamic>;
         final url = data['url'] as String? ?? '';
         return url.isNotEmpty ? url : null;
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('Slides', '_uploadImage failed', e);
+    }
     return null;
   }
 
@@ -114,7 +125,10 @@ class _SlidesScreenState extends State<SlidesScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشل التعديل: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text('فشل التعديل: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -128,7 +142,10 @@ class _SlidesScreenState extends State<SlidesScreen> {
         title: const Text('حذف الصورة'),
         content: const Text('هل أنت متأكد من حذف هذه الصورة؟'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
@@ -144,7 +161,10 @@ class _SlidesScreenState extends State<SlidesScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('فشل الحذف: $e'), backgroundColor: Colors.red),
+            SnackBar(
+              content: Text('فشل الحذف: $e'),
+              backgroundColor: Colors.red,
+            ),
           );
         }
       }
@@ -172,9 +192,7 @@ class _SlidesScreenState extends State<SlidesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BranchAwareScaffold(
-      bodyBuilder: (_) => _buildContent(),
-    );
+    return BranchAwareScaffold(bodyBuilder: (_) => _buildContent());
   }
 
   Widget _buildContent() {
@@ -210,7 +228,8 @@ class _SlidesScreenState extends State<SlidesScreen> {
               child: ReorderableListView.builder(
                 onReorderItem: _moveSlide,
                 itemCount: _slides.length,
-                itemBuilder: (context, index) => _buildSlideCard(_slides[index], index),
+                itemBuilder: (context, index) =>
+                    _buildSlideCard(_slides[index], index),
               ),
             ),
           ),
@@ -228,10 +247,9 @@ class _SlidesScreenState extends State<SlidesScreen> {
         children: [
           Text(
             'إدارة الصور (${_slides.length})',
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(fontWeight: FontWeight.bold),
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
           ),
           const Spacer(),
           FloatingActionButton.small(

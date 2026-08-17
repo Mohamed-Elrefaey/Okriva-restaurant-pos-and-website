@@ -10,6 +10,8 @@ import 'package:quickserve_shared/providers/branch_provider.dart';
 import 'package:quickserve_shared/widgets/branch_aware_scaffold.dart';
 import '../../services/local_data_service.dart';
 import '../../services/restaurant_api_service.dart';
+import 'package:quickserve_shared/widgets/branch_aware_state.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class GlobalExtrasScreen extends StatefulWidget {
   const GlobalExtrasScreen({super.key});
@@ -17,11 +19,13 @@ class GlobalExtrasScreen extends StatefulWidget {
   State<GlobalExtrasScreen> createState() => _GlobalExtrasScreenState();
 }
 
-class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
+class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
+    with BranchAwareState<GlobalExtrasScreen> {
+  @override
+  void onBranchChanged(String branchId) => context.read<GlobalExtrasProvider>().loadExtras();
+
   final _searchController = TextEditingController();
   String _searchFilter = '';
-  BranchProvider? _branchProvider;
-  String? _lastBranchId;
 
   @override
   void initState() {
@@ -35,27 +39,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final bp = Provider.of<BranchProvider>(context, listen: false);
-    if (_branchProvider != bp) {
-      _branchProvider?.removeListener(_onBranchChanged);
-      _branchProvider = bp;
-      _branchProvider!.addListener(_onBranchChanged);
-      _lastBranchId = bp.currentBranchId;
-    }
-  }
-
-  void _onBranchChanged() {
-    final id = _branchProvider?.currentBranchId;
-    if (id == null || id == _lastBranchId) return;
-    _lastBranchId = id;
-    if (mounted) context.read<GlobalExtrasProvider>().loadExtras();
-  }
-
-  @override
   void dispose() {
-    _branchProvider?.removeListener(_onBranchChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -520,7 +504,9 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
     if (confirmed == true) {
       try {
         await LocalDataService.deleteExtra(id);
-      } catch (_) {}
+      } catch (e) {
+        Log.w('GlobalExtras', '_deleteExtra failed', e);
+      }
       await api.deleteGlobalExtra(id);
       if (mounted) {
         extrasProvider.loadExtras();
@@ -611,7 +597,9 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
             }
             key = key.trim();
             if (key.isNotEmpty) headers[key.toLowerCase()] = i;
-          } catch (_) {}
+          } catch (e) {
+            Log.w('GlobalExtras', '_uploadExtrasExcel failed', e);
+          }
         }
 
         if (!headers.containsKey('namear') && !headers.containsKey('name')) {
@@ -653,7 +641,9 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen> {
               try {
                 if (v is DoubleCellValue) return v.value;
                 if (v is IntCellValue)    return v.value.toDouble();
-              } catch (_) {}
+              } catch (e) {
+                Log.w('GlobalExtras', 'readPrice failed', e);
+              }
               return double.tryParse(v.toString()) ?? 0.0;
             }
 

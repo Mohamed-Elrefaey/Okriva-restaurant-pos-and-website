@@ -6,6 +6,7 @@ export 'order_model.dart';
 export 'customer_model.dart';
 export 'cart_item_model.dart';
 export 'user_model.dart';
+export 'user_role.dart';
 export 'area_model.dart';
 export 'session_model.dart';
 export 'web_order_model.dart';

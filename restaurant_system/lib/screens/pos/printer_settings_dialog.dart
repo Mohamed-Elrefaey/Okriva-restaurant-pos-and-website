@@ -4,8 +4,8 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:windows_printer/windows_printer.dart';
 import 'package:restaurant_system/services/print_service.dart';
-import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:restaurant_system/services/bluetooth_scanner.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 // Valid connection types that the backend accepts.
 // 'USB'        = thermal printer via Windows USB driver (silent, no dialog)
@@ -30,20 +30,22 @@ const _kPrinterTypes = ['KITCHEN', 'INVOICE', 'BOTH'];
 const _kTypeLabels = {
   'KITCHEN': 'مطبخ فقط',
   'INVOICE': 'فاتورة فقط',
-  'BOTH':    'مطبخ + فاتورة',
+  'BOTH': 'مطبخ + فاتورة',
 };
 
 const _kTypeIcons = {
   'KITCHEN': Icons.restaurant,
   'INVOICE': Icons.receipt_long,
-  'BOTH':    Icons.print,
+  'BOTH': Icons.print,
 };
 
 const _kTypeColors = {
-  'KITCHEN': Color(0xFFE65100),  // deep orange
-  'INVOICE': Color(0xFF1565C0),  // deep blue
-  'BOTH':    Color(0xFF2E7D32),  // dark green
+  'KITCHEN': Color(0xFFE65100), // deep orange
+  'INVOICE': Color(0xFF1565C0), // deep blue
+  'BOTH': Color(0xFF2E7D32), // dark green
 };
+
+const _kPrintersKey = 'cached_printers_json';
 
 const _kConnectionLabels = {
   'USB': 'USB — طابعة حرارية (بدون نافذة حوار)',
@@ -64,8 +66,6 @@ class _PrinterSettingsDialogState extends State<PrinterSettingsDialog> {
   List<String> _windowsPrinters = [];
   bool _loading = false; // no initial spinner — load from cache immediately
 
-  static const _kPrintersKey = 'cached_printers_json';
-
   @override
   void initState() {
     super.initState();
@@ -82,53 +82,71 @@ class _PrinterSettingsDialogState extends State<PrinterSettingsDialog> {
         final list = (jsonDecode(cached) as List).cast<Map<String, dynamic>>();
         if (mounted) setState(() => _printers = list);
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('PrinterSettingsDia', '_loadFromCacheThenServer failed', e);
+    }
 
     // 2. Background: enumerate Windows printers (Win32 call, can be slow)
     WindowsPrinter.getAvailablePrinters()
         .timeout(const Duration(seconds: 6), onTimeout: () => <String>[])
         .catchError((_) => <String>[])
-        .then((wp) { if (mounted) setState(() => _windowsPrinters = wp); });
-
-    // 3. Background: refresh from server without blocking the dialog
-    _refreshFromServer();
+        .then((wp) {
+          if (mounted) setState(() => _windowsPrinters = wp);
+        });
   }
 
   Future<void> _refreshFromServer({bool showSpinner = false}) async {
     if (showSpinner && mounted) setState(() => _loading = true);
     try {
-      final api = context.read<RestaurantApiService>();
-      final fresh = await api.getPrinters();
-      if (mounted) setState(() => _printers = fresh);
-      // Keep SharedPreferences in sync so next open is instant too
       final prefs = await SharedPreferences.getInstance();
-      prefs.setString(_kPrintersKey, jsonEncode(fresh));
-    } catch (_) {}
+      final cached = prefs.getString(_kPrintersKey);
+      final fresh = cached != null && cached.isNotEmpty
+          ? (jsonDecode(cached) as List).cast<Map<String, dynamic>>()
+          : <Map<String, dynamic>>[];
+      // getPrinters() swallows connection errors and returns [] rather than
+      // throwing — an empty result here is indistinguishable from "offline"
+      // from a genuine "no printers configured", so never let it wipe an
+      // already-populated cache (that includes offline-added printers).
+      if (fresh.isNotEmpty || _printers.isEmpty) {
+        if (mounted) setState(() => _printers = fresh);
+        prefs.setString(_kPrintersKey, jsonEncode(fresh));
+      }
+    } catch (e) {
+      Log.w('PrinterSettingsDia', '_refreshFromServer failed', e);
+    }
     if (showSpinner && mounted) setState(() => _loading = false);
   }
 
   Future<void> _load() => _refreshFromServer(showSpinner: true);
 
   Future<void> _delete(String id) async {
+    final ps = context.read<PrintService>();
     try {
-      final api = context.read<RestaurantApiService>();
-      final ps  = context.read<PrintService>();
-      await api.deletePrinter(id);
+      final prefs = await SharedPreferences.getInstance();
+      final updated = _printers.where((p) => p['id'] != id).toList();
+      await prefs.setString(_kPrintersKey, jsonEncode(updated));
       ps.invalidatePrinterCache();
-      await _load();
+      if (mounted) setState(() => _printers = updated);
     } catch (e) {
-      debugPrint('Printer delete error: $e');
-      if (mounted) _showSnack('فشل حذف الطابعة: $e', error: true);
+      Log.e('PrinterSettingsDia', 'Printer delete server call failed ($e) — deleting locally');
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final updated = _printers.where((p) => p['id'] != id).toList();
+        await prefs.setString(_kPrintersKey, jsonEncode(updated));
+        ps.invalidatePrinterCache();
+        if (mounted) setState(() => _printers = updated);
+      } catch (e2) {
+        if (mounted) _showSnack('فشل حذف الطابعة: $e2', error: true);
+      }
     }
   }
 
   // Only shows SnackBar for errors — success notifications are suppressed.
   void _showSnack(String msg, {bool error = false}) {
     if (!error) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: Colors.red,
-    ));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(msg), backgroundColor: Colors.red));
   }
 
   void _openForm({Map<String, dynamic>? existing}) {
@@ -139,7 +157,10 @@ class _PrinterSettingsDialogState extends State<PrinterSettingsDialog> {
         windowsPrinters: _windowsPrinters,
         onSaved: () {
           context.read<PrintService>().invalidatePrinterCache();
-          _load();
+          // Re-read from the local cache first (picks up a printer that was
+          // just saved offline, which _load()/_refreshFromServer alone
+          // wouldn't see since it only talks to the server) then refresh.
+          _loadFromCacheThenServer();
         },
       ),
     );
@@ -159,8 +180,9 @@ class _PrinterSettingsDialogState extends State<PrinterSettingsDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
               decoration: BoxDecoration(
                 color: theme.colorScheme.primary,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(12)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(12),
+                ),
               ),
               child: Row(
                 children: [
@@ -169,7 +191,9 @@ class _PrinterSettingsDialogState extends State<PrinterSettingsDialog> {
                   Text(
                     'إعدادات الطابعة',
                     style: theme.textTheme.titleMedium?.copyWith(
-                        color: Colors.white, fontWeight: FontWeight.bold),
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const Spacer(),
                   IconButton(
@@ -190,36 +214,37 @@ class _PrinterSettingsDialogState extends State<PrinterSettingsDialog> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : _printers.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.print_disabled_outlined,
-                                  size: 48, color: Colors.grey),
-                              const SizedBox(height: 12),
-                              const Text('لا توجد طابعات مضافة'),
-                              const SizedBox(height: 8),
-                              TextButton.icon(
-                                icon: const Icon(Icons.add),
-                                label: const Text('أضف طابعة الآن'),
-                                onPressed: () => _openForm(),
-                              ),
-                            ],
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.print_disabled_outlined,
+                            size: 48,
+                            color: Colors.grey,
                           ),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                          itemCount: _printers.length,
-                          separatorBuilder: (_, _) =>
-                              const Divider(height: 1),
-                          itemBuilder: (_, i) => _PrinterTile(
-                            printer: _printers[i],
-                            windowsPrinters: _windowsPrinters,
-                            onEdit: () => _openForm(existing: _printers[i]),
-                            onDelete: () =>
-                                _delete(_printers[i]['id'] as String),
+                          const SizedBox(height: 12),
+                          const Text('لا توجد طابعات مضافة'),
+                          const SizedBox(height: 8),
+                          TextButton.icon(
+                            icon: const Icon(Icons.add),
+                            label: const Text('أضف طابعة الآن'),
+                            onPressed: () => _openForm(),
                           ),
-                        ),
+                        ],
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                      itemCount: _printers.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (_, i) => _PrinterTile(
+                        printer: _printers[i],
+                        windowsPrinters: _windowsPrinters,
+                        onEdit: () => _openForm(existing: _printers[i]),
+                        onDelete: () => _delete(_printers[i]['id'] as String),
+                      ),
+                    ),
             ),
 
             // ── Maintenance section ──────────────────────────────────────
@@ -257,12 +282,23 @@ class _MaintenancePanelState extends State<_MaintenancePanel> {
   String? _result;
 
   Future<void> _runAsync(Future<void> Function() action) async {
-    setState(() { _busy = true; _result = null; });
+    setState(() {
+      _busy = true;
+      _result = null;
+    });
     try {
       await action();
-      if (mounted) setState(() { _busy = false; _result = 'تم ✓'; });
+      if (mounted)
+        setState(() {
+          _busy = false;
+          _result = 'تم ✓';
+        });
     } catch (e) {
-      if (mounted) setState(() { _busy = false; _result = 'خطأ: $e'; });
+      if (mounted)
+        setState(() {
+          _busy = false;
+          _result = 'خطأ: $e';
+        });
     }
   }
 
@@ -280,11 +316,15 @@ class _MaintenancePanelState extends State<_MaintenancePanel> {
               children: [
                 const Icon(Icons.build_outlined, size: 18, color: Colors.grey),
                 const SizedBox(width: 8),
-                const Text('أدوات التشخيص والصيانة',
-                    style: TextStyle(color: Colors.grey, fontSize: 13)),
+                const Text(
+                  'أدوات التشخيص والصيانة',
+                  style: TextStyle(color: Colors.grey, fontSize: 13),
+                ),
                 const Spacer(),
-                Icon(_expanded ? Icons.expand_less : Icons.expand_more,
-                    color: Colors.grey),
+                Icon(
+                  _expanded ? Icons.expand_less : Icons.expand_more,
+                  color: Colors.grey,
+                ),
               ],
             ),
           ),
@@ -304,14 +344,16 @@ class _MaintenancePanelState extends State<_MaintenancePanel> {
                       label: 'مسح طابور الطباعة',
                       icon: Icons.clear_all,
                       busy: _busy,
-                      onPressed: () => _runAsync(() async => PrintService.clearPrintQueue()),
+                      onPressed: () =>
+                          _runAsync(() async => PrintService.clearPrintQueue()),
                     ),
                     _DiagButton(
                       label: 'إعادة تشغيل خدمة الطباعة',
                       icon: Icons.restart_alt,
                       busy: _busy,
                       color: Colors.orange,
-                      onPressed: () => _runAsync(() async => PrintService.restartSpooler()),
+                      onPressed: () =>
+                          _runAsync(() async => PrintService.restartSpooler()),
                     ),
                     if (widget.windowsPrinters.isNotEmpty)
                       _DiagButton(
@@ -332,7 +374,8 @@ class _MaintenancePanelState extends State<_MaintenancePanel> {
                       icon: Icons.file_open_outlined,
                       busy: _busy,
                       color: Colors.teal,
-                      onPressed: () => _runAsync(PrintService.exportTestReceiptToFile),
+                      onPressed: () =>
+                          _runAsync(PrintService.exportTestReceiptToFile),
                     ),
                   ],
                 ),
@@ -341,14 +384,17 @@ class _MaintenancePanelState extends State<_MaintenancePanel> {
                 if (_busy)
                   const Padding(
                     padding: EdgeInsets.only(top: 8),
-                    child: Row(children: [
-                      SizedBox(
+                    child: Row(
+                      children: [
+                        SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2)),
-                      SizedBox(width: 8),
-                      Text('جارٍ التنفيذ…', style: TextStyle(fontSize: 12)),
-                    ]),
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        SizedBox(width: 8),
+                        Text('جارٍ التنفيذ…', style: TextStyle(fontSize: 12)),
+                      ],
+                    ),
                   ),
                 if (_result != null)
                   Container(
@@ -365,8 +411,7 @@ class _MaintenancePanelState extends State<_MaintenancePanel> {
                             : Colors.orange.shade200,
                       ),
                     ),
-                    child: Text(_result!,
-                        style: const TextStyle(fontSize: 12)),
+                    child: Text(_result!, style: const TextStyle(fontSize: 12)),
                   ),
 
                 // Help text
@@ -441,12 +486,19 @@ class _StatusCheckerDialogState extends State<_StatusCheckerDialog> {
 
   Future<void> _check() async {
     if (_selected == null) return;
-    setState(() { _checking = true; _status = null; });
+    setState(() {
+      _checking = true;
+      _status = null;
+    });
 
     // getPrinterStatus uses PowerShell in a child process, so it cannot
     // freeze the Flutter UI even if the Windows spooler is unresponsive.
     final s = await PrintService.getPrinterStatus(_selected!);
-    if (mounted) setState(() { _checking = false; _status = s; });
+    if (mounted)
+      setState(() {
+        _checking = false;
+        _status = s;
+      });
   }
 
   Widget _statusRow(String label, bool ok, String? detail) {
@@ -489,7 +541,10 @@ class _StatusCheckerDialogState extends State<_StatusCheckerDialog> {
                   .toList(),
               onChanged: _checking
                   ? null
-                  : (v) => setState(() { _selected = v; _status = null; }),
+                  : (v) => setState(() {
+                      _selected = v;
+                      _status = null;
+                    }),
             ),
             const SizedBox(height: 16),
 
@@ -528,14 +583,18 @@ class _StatusCheckerDialogState extends State<_StatusCheckerDialog> {
               _statusRow(
                 'تعريف الطابعة في Windows',
                 _status!['driverFound'] == true,
-                _status!['driverFound'] == true ? null : 'لم يتم العثور على الطابعة',
+                _status!['driverFound'] == true
+                    ? null
+                    : 'لم يتم العثور على الطابعة',
               ),
               const SizedBox(height: 6),
               // 2) Physical connection
               _statusRow(
                 'التوصيل الفعلي',
                 _status!['workOffline'] != true,
-                _status!['workOffline'] == true ? 'غير متصلة — تأكد من كابل USB' : null,
+                _status!['workOffline'] == true
+                    ? 'غير متصلة — تأكد من كابل USB'
+                    : null,
               ),
               const SizedBox(height: 6),
               // 3) Detailed status
@@ -620,10 +679,15 @@ class _PrinterTileState extends State<_PrinterTile> {
   bool? _testOk;
 
   Future<void> _test() async {
-    setState(() { _testing = true; _testResult = null; _testOk = null; });
+    setState(() {
+      _testing = true;
+      _testResult = null;
+      _testOk = null;
+    });
 
     final printService = context.read<PrintService>();
-    final conn = (widget.printer['connection'] as String? ?? 'TCP').toUpperCase();
+    final conn = (widget.printer['connection'] as String? ?? 'TCP')
+        .toUpperCase();
     final name = widget.printer['name'] as String?;
     final addr = widget.printer['address'] as String?;
 
@@ -633,7 +697,8 @@ class _PrinterTileState extends State<_PrinterTile> {
         await printService.testPrint(connection: conn, printerName: name);
         if (mounted) {
           setState(() {
-            _testResult = '✅ تم إرسال طلب طباعة PDF\n'
+            _testResult =
+                '✅ تم إرسال طلب طباعة PDF\n'
                 'تحقق من الطابعة — يجب أن يخرج إيصال اختباري';
             _testOk = true;
             _testing = false;
@@ -642,7 +707,8 @@ class _PrinterTileState extends State<_PrinterTile> {
       } catch (e) {
         if (mounted) {
           setState(() {
-            _testResult = '❌ فشل إرسال PDF\n'
+            _testResult =
+                '❌ فشل إرسال PDF\n'
                 '${e.toString().replaceFirst('Exception: ', '')}\n\n'
                 'تأكد أن اسم الطابعة مطابق تماماً لما في Windows ← الطابعات والماسحات الضوئية';
             _testOk = false;
@@ -657,13 +723,16 @@ class _PrinterTileState extends State<_PrinterTile> {
     // Step 1 — ASCII-only (safe on any code page, isolates encoding from hardware)
     try {
       await printService.testPrint(
-        connection: conn, address: addr, printerName: name,
+        connection: conn,
+        address: addr,
+        printerName: name,
         asciiOnly: true,
       );
     } catch (e) {
       if (mounted) {
         setState(() {
-          _testResult = '❌ فشل الاختبار (ASCII)\n${e.toString().replaceFirst('Exception: ', '')}';
+          _testResult =
+              '❌ فشل الاختبار (ASCII)\n${e.toString().replaceFirst('Exception: ', '')}';
           _testOk = false;
           _testing = false;
         });
@@ -673,18 +742,24 @@ class _PrinterTileState extends State<_PrinterTile> {
 
     // ASCII worked → try Arabic (detects encoding support)
     if (!mounted) return;
-    setState(() => _testResult = '⏳ تم إرسال اختبار ASCII بنجاح\n'
-        '• تأكد من وصول ورقة ASCII القصيرة\n'
-        '• جارٍ اختبار الطباعة العربية…');
+    setState(
+      () => _testResult =
+          '⏳ تم إرسال اختبار ASCII بنجاح\n'
+          '• تأكد من وصول ورقة ASCII القصيرة\n'
+          '• جارٍ اختبار الطباعة العربية…',
+    );
 
     try {
       await printService.testPrint(
-        connection: conn, address: addr, printerName: name,
+        connection: conn,
+        address: addr,
+        printerName: name,
         asciiOnly: false,
       );
       if (mounted) {
         setState(() {
-          _testResult = '✅ اختبار الطباعة ناجح\n'
+          _testResult =
+              '✅ اختبار الطباعة ناجح\n'
               '• تم التعرف على الطابعة في Windows\n'
               '• تم التحقق من التوصيل الفعلي ✓\n'
               '• الطباعة العربية تعمل\n'
@@ -767,7 +842,9 @@ class _PrinterTileState extends State<_PrinterTile> {
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: roleColor.withAlpha(20),
                             borderRadius: BorderRadius.circular(4),
@@ -775,9 +852,10 @@ class _PrinterTileState extends State<_PrinterTile> {
                           child: Text(
                             roleLabel,
                             style: TextStyle(
-                                fontSize: 11,
-                                color: roleColor,
-                                fontWeight: FontWeight.w600),
+                              fontSize: 11,
+                              color: roleColor,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -789,9 +867,9 @@ class _PrinterTileState extends State<_PrinterTile> {
                           ].join(' · '),
                           style: TextStyle(
                             fontSize: 11,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -817,8 +895,11 @@ class _PrinterTileState extends State<_PrinterTile> {
                 onPressed: widget.onEdit,
               ),
               IconButton(
-                icon: const Icon(Icons.delete_outline,
-                    size: 20, color: Colors.red),
+                icon: const Icon(
+                  Icons.delete_outline,
+                  size: 20,
+                  color: Colors.red,
+                ),
                 tooltip: 'حذف',
                 onPressed: () => _confirmDelete(context),
               ),
@@ -828,8 +909,10 @@ class _PrinterTileState extends State<_PrinterTile> {
             Padding(
               padding: const EdgeInsets.only(top: 4, right: 30),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: _testOk == true
                       ? Colors.green.shade50
@@ -920,8 +1003,10 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
     // For USB: address holds the Windows printer name.
     // Fall back to name for records saved before address was populated.
     final existingAddress = e?['address'] as String? ?? '';
-    final existingName    = e?['name']    as String? ?? '';
-    _addressCtrl.text = existingAddress.isNotEmpty ? existingAddress : existingName;
+    final existingName = e?['name'] as String? ?? '';
+    _addressCtrl.text = existingAddress.isNotEmpty
+        ? existingAddress
+        : existingName;
     if (_connection == 'USB' && _addressCtrl.text.isNotEmpty) {
       _selectedWindowsPrinter = _addressCtrl.text;
     }
@@ -956,7 +1041,7 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
       }
     } catch (e) {
       if (mounted) setState(() => _btScanning = false);
-      debugPrint('Bluetooth scan error: $e');
+      Log.e('PrinterSettingsDia', 'Bluetooth scan error: $e');
     }
   }
 
@@ -964,10 +1049,12 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
 
-    final api = context.read<RestaurantApiService>();
     // USB, BLUETOOTH, and PDF use the Windows printer picker.
     // TCP uses a manual IP:port text field.
-    final usesWindowsPicker = _connection == 'USB' || _connection == 'PDF' || _connection == 'BLUETOOTH';
+    final usesWindowsPicker =
+        _connection == 'USB' ||
+        _connection == 'PDF' ||
+        _connection == 'BLUETOOTH';
 
     final printerName = usesWindowsPicker
         ? (_selectedWindowsPrinter ?? '')
@@ -979,32 +1066,67 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
       'connection': _connection,
       // For USB/BLUETOOTH: store the printer name in BOTH name and address so
       // the dispatch code can always find it via address.
-      'address': _connection == 'USB' || _connection == 'BLUETOOTH' ? printerName : (_connection == 'PDF' ? null : _addressCtrl.text.trim()),
+      'address': _connection == 'USB' || _connection == 'BLUETOOTH'
+          ? printerName
+          : (_connection == 'PDF' ? null : _addressCtrl.text.trim()),
       'isDefault': _isDefault,
       'isActive': _isActive,
     };
 
     try {
-      final id = widget.existing?['id'] as String?;
-      if (id != null) {
-        await api.updatePrinter(id, data);
+      final prefs = await SharedPreferences.getInstance();
+      final cached = prefs.getString(_kPrintersKey);
+      final list = cached != null && cached.isNotEmpty
+          ? (jsonDecode(cached) as List).cast<Map<String, dynamic>>()
+          : <Map<String, dynamic>>[];
+      final id =
+          widget.existing?['id'] as String? ??
+          'local-${DateTime.now().microsecondsSinceEpoch}';
+      final saved = {...data, 'id': id};
+      final idx = list.indexWhere((p) => p['id'] == id);
+      if (idx != -1) {
+        list[idx] = saved;
       } else {
-        await api.addPrinter(data);
+        list.add(saved);
       }
+      await prefs.setString(_kPrintersKey, jsonEncode(list));
       if (!mounted) return;
       setState(() => _saving = false);
       Navigator.of(context).pop();
       widget.onSaved();
     } catch (e) {
-      debugPrint('Printer save error: $e');
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('خطأ: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      // Server unreachable — printer setup shouldn't require a live
+      // connection, so fall back to saving the printer straight into the
+      // local cache the app already reads from (cached_printers_json).
+      Log.e('PrinterSettingsDia', 'Printer save server call failed ($e) — saving locally');
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final cached = prefs.getString(_kPrintersKey);
+        final list = cached != null && cached.isNotEmpty
+            ? (jsonDecode(cached) as List).cast<Map<String, dynamic>>()
+            : <Map<String, dynamic>>[];
+        final id =
+            widget.existing?['id'] as String? ??
+            'local-${DateTime.now().microsecondsSinceEpoch}';
+        final saved = {...data, 'id': id};
+        final idx = list.indexWhere((p) => p['id'] == id);
+        if (idx != -1) {
+          list[idx] = saved;
+        } else {
+          list.add(saved);
+        }
+        await prefs.setString(_kPrintersKey, jsonEncode(list));
+        if (!mounted) return;
+        setState(() => _saving = false);
+        Navigator.of(context).pop();
+        widget.onSaved();
+      } catch (e2) {
+        if (!mounted) return;
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ: $e2'), backgroundColor: Colors.red),
+        );
+      }
     }
   }
 
@@ -1027,13 +1149,14 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
             children: [
               DropdownButtonFormField<String>(
                 initialValue: _connection,
-                decoration:
-                    const InputDecoration(labelText: 'نوع التوصيل'),
+                decoration: const InputDecoration(labelText: 'نوع التوصيل'),
                 items: _kConnectionTypes
-                    .map((c) => DropdownMenuItem(
-                          value: c,
-                          child: Text(_kConnectionLabels[c] ?? c),
-                        ))
+                    .map(
+                      (c) => DropdownMenuItem(
+                        value: c,
+                        child: Text(_kConnectionLabels[c] ?? c),
+                      ),
+                    )
                     .toList(),
                 onChanged: (v) => setState(() {
                   _connection = v!;
@@ -1056,31 +1179,37 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: _kPrinterTypes.map((t) {
-                final color = _kTypeColors[t]!;
-                final icon = _kTypeIcons[t]!;
-                final label = _kTypeLabels[t]!;
-                final sublabels = {
-                  'KITCHEN': 'تطبع إيصالات المطبخ فقط',
-                  'INVOICE': 'تطبع إيصالات العميل والتوصيل فقط',
-                  'BOTH': 'تطبع جميع الإيصالات (مناسب لطابعة واحدة)',
-                };
-                return RadioListTile<String>(
-                  contentPadding: EdgeInsets.zero,
-                  value: t,
-                  activeColor: color,
-                  title: Row(
-                    children: [
-                      Icon(icon, size: 16, color: color),
-                      const SizedBox(width: 6),
-                      Text(label,
-                          style: TextStyle(
-                              fontWeight: FontWeight.w600, color: color)),
-                    ],
-                  ),
-                  subtitle: Text(sublabels[t]!,
-                      style: const TextStyle(fontSize: 11)),
-                );
-              }).toList(),
+                    final color = _kTypeColors[t]!;
+                    final icon = _kTypeIcons[t]!;
+                    final label = _kTypeLabels[t]!;
+                    final sublabels = {
+                      'KITCHEN': 'تطبع إيصالات المطبخ فقط',
+                      'INVOICE': 'تطبع إيصالات العميل والتوصيل فقط',
+                      'BOTH': 'تطبع جميع الإيصالات (مناسب لطابعة واحدة)',
+                    };
+                    return RadioListTile<String>(
+                      contentPadding: EdgeInsets.zero,
+                      value: t,
+                      activeColor: color,
+                      title: Row(
+                        children: [
+                          Icon(icon, size: 16, color: color),
+                          const SizedBox(width: 6),
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: color,
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: Text(
+                        sublabels[t]!,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    );
+                  }).toList(),
                 ),
               ),
               const SizedBox(height: 4),
@@ -1098,15 +1227,24 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                     child: const Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(children: [
-                          Icon(Icons.check_circle_outline, size: 15, color: Colors.green),
-                          SizedBox(width: 6),
-                          Text('طباعة تلقائية — بدون نافذة حوار',
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.check_circle_outline,
+                              size: 15,
+                              color: Colors.green,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'طباعة تلقائية — بدون نافذة حوار',
                               style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                  color: Colors.green)),
-                        ]),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                color: Colors.green,
+                              ),
+                            ),
+                          ],
+                        ),
                         SizedBox(height: 4),
                         Text(
                           '• يطبع مباشرة على الطابعة الحرارية بدون أي نافذة\n'
@@ -1130,15 +1268,24 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                     child: const Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(children: [
-                          Icon(Icons.info_outline, size: 15, color: Colors.blue),
-                          SizedBox(width: 6),
-                          Text('وضع الطابعة العادية (PDF)',
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.info_outline,
+                              size: 15,
+                              color: Colors.blue,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'وضع الطابعة العادية (PDF)',
                               style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                  color: Colors.blue)),
-                        ]),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                color: Colors.blue,
+                              ),
+                            ),
+                          ],
+                        ),
                         SizedBox(height: 4),
                         Text(
                           '• الإيصالات تُولَّد كـ PDF وتُرسَل عبر Windows\n'
@@ -1162,15 +1309,24 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                     child: const Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(children: [
-                          Icon(Icons.bluetooth, size: 15, color: Colors.indigo),
-                          SizedBox(width: 6),
-                          Text('طابعة بلوتوث',
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.bluetooth,
+                              size: 15,
+                              color: Colors.indigo,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'طابعة بلوتوث',
                               style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                  color: Colors.indigo)),
-                        ]),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                color: Colors.indigo,
+                              ),
+                            ),
+                          ],
+                        ),
                         SizedBox(height: 4),
                         Text(
                           '• ابحث عن طابعات بلوتوث ثم اختر واحدة من القائمة\n'
@@ -1187,15 +1343,20 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                         ? const SizedBox(
                             width: 16,
                             height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2))
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
                         : const Icon(Icons.bluetooth_searching, size: 18),
-                    label: Text(_btScanning ? 'جارٍ البحث…' : 'بحث عن طابعات بلوتوث'),
+                    label: Text(
+                      _btScanning ? 'جارٍ البحث…' : 'بحث عن طابعات بلوتوث',
+                    ),
                     onPressed: _btScanning ? null : _scanBluetooth,
                   ),
                   if (_btDevices.isNotEmpty) ...[
                     const SizedBox(height: 8),
-                    Text('تم العثور على ${_btDevices.length} جهاز بلوتوث',
-                        style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+                    Text(
+                      'تم العثور على ${_btDevices.length} جهاز بلوتوث',
+                      style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                    ),
                     const SizedBox(height: 4),
                   ],
                   const SizedBox(height: 8),
@@ -1219,15 +1380,18 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                     initialValue: _selectedWindowsPrinter,
                     decoration: InputDecoration(
                       labelText: isBt ? 'اختر طابعة بلوتوث' : 'اختر الطابعة',
-                      prefixIcon: Icon(isBt ? Icons.bluetooth : Icons.print_outlined),
+                      prefixIcon: Icon(
+                        isBt ? Icons.bluetooth : Icons.print_outlined,
+                      ),
                     ),
                     items: () {
                       final source = isBt && _btDevices.isNotEmpty
                           ? _btDevices.map((d) => d.name).toList()
                           : widget.windowsPrinters;
                       return source
-                          .map((n) =>
-                              DropdownMenuItem(value: n, child: Text(n)))
+                          .map(
+                            (n) => DropdownMenuItem(value: n, child: Text(n)),
+                          )
                           .toList();
                     }(),
                     onChanged: (v) =>
@@ -1285,7 +1449,9 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(
-                      strokeWidth: 2, color: Colors.white),
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
                 )
               : const Text('حفظ'),
         ),

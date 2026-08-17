@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class UserStatusService {
   static UserStatusService? _instance;
@@ -22,7 +23,7 @@ class UserStatusService {
     _checkTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
       await _checkUserStatus();
     });
-    debugPrint('UserStatusService: monitoring started for user $userId');
+    Log.d('UserStatus', 'UserStatusService: monitoring started for user $userId');
   }
 
   Future<void> _checkUserStatus() async {
@@ -41,12 +42,12 @@ class UserStatusService {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final isActive = data['isActive'] as bool? ?? true;
         if (!isActive) {
-          debugPrint('UserStatusService: user $_currentUserId is now inactive — logging out');
+          Log.d('UserStatus', 'UserStatusService: user $_currentUserId is now inactive — logging out');
           await _handleUserDisabled();
         }
       }
     } catch (e) {
-      debugPrint('UserStatusService: status check failed: $e');
+      Log.e('UserStatus', 'UserStatusService: status check failed: $e');
     }
   }
 
@@ -60,7 +61,7 @@ class UserStatusService {
       await prefs.remove('device_branch_token');
       await prefs.remove('current_user');
     } catch (e) {
-      debugPrint('UserStatusService: clear session error: $e');
+      Log.e('UserStatus', 'UserStatusService: clear session error: $e');
     }
   }
 
@@ -68,6 +69,6 @@ class UserStatusService {
     _checkTimer?.cancel();
     _checkTimer = null;
     _currentUserId = null;
-    debugPrint('UserStatusService: monitoring stopped');
+    Log.d('UserStatus', 'UserStatusService: monitoring stopped');
   }
 }

@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
+import 'package:quickserve_shared/utils/log.dart';
+
 class BranchSummary {
   final String id;
   final String name;
@@ -45,6 +47,9 @@ class RestaurantDetail {
   final List<BranchSummary> branches;
   final int branchCount;
   final String? logoUrl;
+  final bool announcementEnabled;
+  final String? announcementText;
+  final String announcementDirection;
 
   const RestaurantDetail({
     required this.id,
@@ -56,6 +61,9 @@ class RestaurantDetail {
     this.branches = const [],
     this.branchCount = 0,
     this.logoUrl,
+    this.announcementEnabled = false,
+    this.announcementText,
+    this.announcementDirection = 'rtl',
   });
 
   factory RestaurantDetail.fromJson(Map<String, dynamic> j) => RestaurantDetail(
@@ -71,6 +79,10 @@ class RestaurantDetail {
             [],
         branchCount: j['branchCount'] ?? 0,
         logoUrl: j['logoUrl'],
+        announcementEnabled: j['announcementEnabled'] == true,
+        announcementText: j['announcementText'],
+        announcementDirection:
+            j['announcementDirection'] == 'ltr' ? 'ltr' : 'rtl',
       );
 
   String get displayName => nameAr?.isNotEmpty == true ? nameAr! : name;
@@ -220,6 +232,14 @@ class CustomerApiService implements ApiService {
         options: Options(headers: _headers));
     final data = resp.data as Map<String, dynamic>;
     final rawProducts = (data['products'] as List?) ?? [];
+    final categoryImageById = <String, String>{
+      for (final raw in (data['categories'] as List?) ?? [])
+        if (raw is Map &&
+            raw['id'] is String &&
+            raw['imageUrl'] is String &&
+            (raw['imageUrl'] as String).trim().isNotEmpty)
+          raw['id'] as String: (raw['imageUrl'] as String).trim(),
+    };
 
     // Normalise a string for grouping: trim, collapse whitespace, lowercase.
     String norm(String s) =>
@@ -316,10 +336,19 @@ class CustomerApiService implements ApiService {
         name: p['name'] ?? '',
         nameAr: p['nameAr'] ?? '',
         description: p['description'] as String?,
-        imageUrl: p['imageUrl'] as String?,
+        // A product's own photo always wins. Its category picture is only a
+        // default and is resolved using that product's exact category id.
+        imageUrl: ((p['imageUrl'] as String?)?.trim().isNotEmpty ?? false)
+            ? (p['imageUrl'] as String).trim()
+            : ((p['categoryImageUrl'] as String?)?.trim().isNotEmpty ?? false)
+                ? (p['categoryImageUrl'] as String).trim()
+                : categoryImageById[p['categoryId'] as String? ?? ''],
         categoryId: p['categoryId'] ?? '',
         categoryName: p['categoryName'] ?? '',
-        isAvailable: true,
+        // The backend keeps web-hidden products on the menu and flags them here,
+        // so they render as "غير متاح حالياً" instead of disappearing.
+        // Absent on older backends → treat as available.
+        isAvailable: p['showOnWeb'] as bool? ?? true,
         productType: productType,
         sizes: sizes,
         extras: extras,
@@ -328,7 +357,7 @@ class CustomerApiService implements ApiService {
                   branchId: b['branchId'] ?? '',
                   branchName: b['branchName'] ?? '',
                   price: (b['price'] ?? 0).toDouble(),
-                  isAvailable: true,
+                  isAvailable: p['showOnWeb'] as bool? ?? true,
                 ))
             .toList(),
         rawData: Map<String, dynamic>.from(p as Map),
@@ -337,10 +366,14 @@ class CustomerApiService implements ApiService {
 
     // ── Product-level dedup guard: merges products that survived backend
     //    normalisation with subtle Unicode differences in nameAr.
+    //    The key includes categoryId to match the backend's own merge key
+    //    (name__nameAr__categoryId); without it, two genuinely different
+    //    products that happen to share a name — "سلطة" under Appetizers and
+    //    under Main Dishes — collapsed into one entry on the site.
     final mergedMap = <String, DisplayProduct>{};
     for (final product in parsed) {
-      final key =
-          norm(product.nameAr.isNotEmpty ? product.nameAr : product.name);
+      final key = '${product.categoryId}__'
+          '${norm(product.nameAr.isNotEmpty ? product.nameAr : product.name)}';
       final existing = mergedMap[key];
       if (existing == null) {
         mergedMap[key] = product;
@@ -440,7 +473,8 @@ class CustomerApiService implements ApiService {
   // ── ApiService interface — auth / restaurant (minimal stubs) ─────────────
 
   @override
-  Future<AuthResponse?> login(String pin, {String? username, String? appType}) =>
+  Future<AuthResponse?> login(String pin,
+          {String? username, String? appType}) =>
       throw UnsupportedError('Not supported in customer web');
 
   @override
@@ -462,8 +496,8 @@ class CustomerApiService implements ApiService {
 
   @override
   Future<RestaurantInfo> getRestaurantSettings() async {
-    final resp = await _dio.get('/public/settings',
-        options: Options(headers: _headers));
+    final resp =
+        await _dio.get('/public/settings', options: Options(headers: _headers));
     return RestaurantInfo.fromJson(resp.data as Map<String, dynamic>);
   }
 
@@ -544,7 +578,8 @@ class CustomerApiService implements ApiService {
   @override
   Future<Customer?> getCustomer(String id) => throw UnsupportedError('');
   @override
-  Future<Customer> findOrCreateCustomer(String phone, {String? name, Map<String, dynamic>? address}) =>
+  Future<Customer> findOrCreateCustomer(String phone,
+          {String? name, Map<String, dynamic>? address}) =>
       throw UnsupportedError('');
   @override
   Future<List<Order>> getCustomerOrders(String customerId) =>
@@ -752,9 +787,6 @@ class CustomerApiService implements ApiService {
   Future<Map<String, dynamic>> deleteBranchArea(
           String branchId, String areaId) =>
       throw UnsupportedError('');
-  @override
-  Future<Area> reactivateBranchArea(String branchId, String areaId) =>
-      throw UnsupportedError('');
 
   // ── Branch-scoped drivers ─────────────────────────────────────────────
 
@@ -772,9 +804,6 @@ class CustomerApiService implements ApiService {
   @override
   Future<Map<String, dynamic>> deleteBranchDriver(
           String branchId, String driverId) =>
-      throw UnsupportedError('');
-  @override
-  Future<Driver> reactivateBranchDriver(String branchId, String driverId) =>
       throw UnsupportedError('');
 
   // ── Branch-scoped categories ──────────────────────────────────────────
@@ -794,10 +823,6 @@ class CustomerApiService implements ApiService {
   Future<Map<String, dynamic>> deleteBranchCategory(
           String branchId, String categoryId) =>
       throw UnsupportedError('');
-  @override
-  Future<Category> reactivateBranchCategory(
-          String branchId, String categoryId) =>
-      throw UnsupportedError('');
 
   // ── Branch-scoped products ────────────────────────────────────────────
 
@@ -815,9 +840,6 @@ class CustomerApiService implements ApiService {
   @override
   Future<Map<String, dynamic>> deleteBranchProduct(
           String branchId, String productId) =>
-      throw UnsupportedError('');
-  @override
-  Future<Product> reactivateBranchProduct(String branchId, String productId) =>
       throw UnsupportedError('');
 
   // ── Branch-scoped customers ───────────────────────────────────────────
@@ -842,10 +864,6 @@ class CustomerApiService implements ApiService {
   Future<List<Order>> getBranchCustomerOrders(
           String branchId, String customerId) =>
       throw UnsupportedError('');
-  @override
-  Future<Customer> reactivateBranchCustomer(
-          String branchId, String customerId) =>
-      throw UnsupportedError('');
 
   // ── Branch-scoped extras ─────────────────────────────────────────────
 
@@ -863,9 +881,6 @@ class CustomerApiService implements ApiService {
   @override
   Future<Map<String, dynamic>> deleteBranchExtra(
           String branchId, String extraId) =>
-      throw UnsupportedError('');
-  @override
-  Future<GlobalExtra> reactivateBranchExtra(String branchId, String extraId) =>
       throw UnsupportedError('');
 
   // ── Force delete stubs ────────────────────────────────────────────────
@@ -905,7 +920,13 @@ class CustomerApiService implements ApiService {
   Future<bool> deleteLogo() => throw UnsupportedError('');
   @override
   Future<bool> updateRestaurantNameAndPhones(
-          {String? nameAr, String? nameEn, String? phoneNumbers, String? slug}) =>
+          {String? nameAr,
+          String? nameEn,
+          String? phoneNumbers,
+          String? slug,
+          bool? announcementEnabled,
+          String? announcementText,
+          String? announcementDirection}) =>
       throw UnsupportedError('');
   @override
   Future<Map<String, dynamic>?> getTimeSettings() => throw UnsupportedError('');
@@ -942,7 +963,9 @@ class CustomerApiService implements ApiService {
             .map((s) => Slide.fromJson(s))
             .toList();
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('CustomerApi', 'toggleOffer failed', e);
+    }
     return [];
   }
 
@@ -956,7 +979,9 @@ class CustomerApiService implements ApiService {
         final data = jsonDecode(response.body);
         return (data['offers'] as List).map((o) => Offer.fromJson(o)).toList();
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.w('CustomerApi', 'toggleOffer failed', e);
+    }
     return [];
   }
 }

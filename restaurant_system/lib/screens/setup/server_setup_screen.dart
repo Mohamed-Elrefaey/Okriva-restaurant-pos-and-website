@@ -5,6 +5,7 @@ import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
 
 import '../../services/local_database.dart';
+import 'package:quickserve_shared/utils/log.dart';
 
 class ServerSetupScreen extends StatefulWidget {
   final VoidCallback onConfigured;
@@ -71,9 +72,9 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
 
       // Sync users from server so PINs work on login screen
       final synced = await LocalDatabase.syncUsersFromServerDirect(url);
-      debugPrint('ServerSetupScreen: sync result=$synced, url=$url');
+      Log.d('ServerSetup', 'ServerSetupScreen: sync result=$synced, url=$url');
     } catch (e) {
-      debugPrint('ServerSetupScreen: save error: $e');
+      Log.e('ServerSetup', 'ServerSetupScreen: save error: $e');
     }
 
     if (!mounted) return;
@@ -104,7 +105,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
                   const Center(child: Icon(Icons.restaurant, color: Colors.orange, size: 48)),
                   const SizedBox(height: 8),
                   const Center(
-                    child: Text('QuickServe POS',
+                    child: Text('RestoPOS',
                       style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
                   ),
                   const SizedBox(height: 4),

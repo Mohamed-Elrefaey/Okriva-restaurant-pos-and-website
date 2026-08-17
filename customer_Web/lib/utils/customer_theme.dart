@@ -4,32 +4,34 @@ import 'package:google_fonts/google_fonts.dart';
 class CustomerColors {
   CustomerColors._();
 
-  static const Color bg = Color(0xFF131313);
-  static const Color surfaceContainerLowest = Color(0xFF0E0E0E);
-  static const Color surfaceContainerLow = Color(0xFF1C1B1B);
-  static const Color surfaceContainer = Color(0xFF201F1F);
-  static const Color surfaceContainerHigh = Color(0xFF2A2A2A);
-  static const Color surfaceContainerHighest = Color(0xFF353534);
-  static const Color onSurface = Color(0xFFE5E2E1);
-  static const Color onSurfaceVariant = Color(0xFFE4BEBA);
+  // Warm charcoal rather than flat black keeps food photos and orange-red
+  // actions vivid while preserving a premium, late-night restaurant mood.
+  static const Color bg = Color(0xFF12100F);
+  static const Color surfaceContainerLowest = Color(0xFF0D0C0B);
+  static const Color surfaceContainerLow = Color(0xFF191513);
+  static const Color surfaceContainer = Color(0xFF211C19);
+  static const Color surfaceContainerHigh = Color(0xFF2B2522);
+  static const Color surfaceContainerHighest = Color(0xFF39312D);
+  static const Color onSurface = Color(0xFFFFF8F3);
+  static const Color onSurfaceVariant = Color(0xFFE7C9BE);
 
-  static const Color primary = Color(0xFFD32F2F);
+  static const Color primary = Color(0xFFE34B35);
   static const Color onPrimary = Color(0xFFFFFFFF);
-  static const Color primaryContainer = Color(0xFFD32F2F);
+  static const Color primaryContainer = Color(0xFFE34B35);
   static const Color onPrimaryContainer = Color(0xFFFFF2F0);
 
-  static const Color tertiary = Color(0xFFE9C349);
+  static const Color tertiary = Color(0xFFFFC857);
   static const Color onTertiary = Color(0xFF1C1B1B);
   static const Color tertiaryContainer = Color(0xFFE9C349);
   static const Color onTertiaryContainer = Color(0xFF1C1B1B);
 
-  static const Color secondary = Color(0xFF88D982);
+  static const Color secondary = Color(0xFF8BDB91);
   static const Color onSecondary = Color(0xFF1C1B1B);
 
   static const Color error = Color(0xFFE53935);
 
-  static const Color outline = Color(0xFFAB8985);
-  static const Color outlineVariant = Color(0xFF5B403D);
+  static const Color outline = Color(0xFFC9A79A);
+  static const Color outlineVariant = Color(0xFF5B4640);
 
   static const Color shimmerBase = Color(0xFF2A2A2A);
   static const Color shimmerHighlight = Color(0xFF353534);
@@ -144,14 +146,14 @@ class CustomerTheme {
             CustomerFonts.bodyLg, FontWeight.w400, CustomerColors.onSurface),
         bodyMedium: _plusJakartaSans(
             CustomerFonts.bodyMd, FontWeight.w400, CustomerColors.onSurface),
-        bodySmall: _plusJakartaSans(
-            CustomerFonts.bodySm, FontWeight.w400, CustomerColors.onSurfaceVariant),
+        bodySmall: _plusJakartaSans(CustomerFonts.bodySm, FontWeight.w400,
+            CustomerColors.onSurfaceVariant),
         labelLarge: _plusJakartaSans(
             CustomerFonts.labelLg, FontWeight.w600, CustomerColors.onSurface),
-        labelMedium: _plusJakartaSans(
-            CustomerFonts.labelMd, FontWeight.w500, CustomerColors.onSurfaceVariant),
-        labelSmall: _plusJakartaSans(
-            CustomerFonts.labelSm, FontWeight.w500, CustomerColors.onSurfaceVariant),
+        labelMedium: _plusJakartaSans(CustomerFonts.labelMd, FontWeight.w500,
+            CustomerColors.onSurfaceVariant),
+        labelSmall: _plusJakartaSans(CustomerFonts.labelSm, FontWeight.w500,
+            CustomerColors.onSurfaceVariant),
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: CustomerColors.surfaceContainerLow,
@@ -170,8 +172,8 @@ class CustomerTheme {
         elevation: 0,
         selectedLabelStyle: _plusJakartaSans(
             CustomerFonts.labelSm, FontWeight.w600, CustomerColors.primary),
-        unselectedLabelStyle: _plusJakartaSans(
-            CustomerFonts.labelSm, FontWeight.w500, CustomerColors.onSurfaceVariant),
+        unselectedLabelStyle: _plusJakartaSans(CustomerFonts.labelSm,
+            FontWeight.w500, CustomerColors.onSurfaceVariant),
       ),
       cardTheme: CardThemeData(
         elevation: 0,
@@ -184,10 +186,10 @@ class CustomerTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: CustomerColors.surfaceContainerHigh,
-        hintStyle: _plusJakartaSans(
-            CustomerFonts.bodyMd, FontWeight.w400, CustomerColors.onSurfaceVariant.withAlpha(140)),
-        labelStyle: _plusJakartaSans(
-            CustomerFonts.bodyMd, FontWeight.w400, CustomerColors.onSurfaceVariant),
+        hintStyle: _plusJakartaSans(CustomerFonts.bodyMd, FontWeight.w400,
+            CustomerColors.onSurfaceVariant.withAlpha(140)),
+        labelStyle: _plusJakartaSans(CustomerFonts.bodyMd, FontWeight.w400,
+            CustomerColors.onSurfaceVariant),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(CustomerSpacing.radiusSm),
           borderSide: BorderSide(color: CustomerColors.outline.withAlpha(80)),

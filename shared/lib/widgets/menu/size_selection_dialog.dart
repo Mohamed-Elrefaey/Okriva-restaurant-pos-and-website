@@ -5,11 +5,27 @@ import 'package:quickserve_shared/models/product_size_model.dart';
 class SizeSelectionDialog extends StatefulWidget {
   final DisplayProduct product;
   final ProductSize? initialSize;
+  final bool showQuantity;
+  final int initialQuantity;
+  final ValueChanged<int>? onQuantityChanged;
 
-  const SizeSelectionDialog({super.key, required this.product, this.initialSize});
+  const SizeSelectionDialog({
+    super.key,
+    required this.product,
+    this.initialSize,
+    this.showQuantity = false,
+    this.initialQuantity = 1,
+    this.onQuantityChanged,
+  });
 
   static Future<ProductSize?> show(
-      BuildContext context, DisplayProduct product, {ProductSize? initialSize}) {
+    BuildContext context,
+    DisplayProduct product, {
+    ProductSize? initialSize,
+    bool showQuantity = false,
+    int initialQuantity = 1,
+    ValueChanged<int>? onQuantityChanged,
+  }) {
     return showModalBottomSheet<ProductSize>(
       context: context,
       isScrollControlled: true,
@@ -17,7 +33,13 @@ class SizeSelectionDialog extends StatefulWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => SizeSelectionDialog(product: product, initialSize: initialSize),
+      builder: (_) => SizeSelectionDialog(
+        product: product,
+        initialSize: initialSize,
+        showQuantity: showQuantity,
+        initialQuantity: initialQuantity,
+        onQuantityChanged: onQuantityChanged,
+      ),
     );
   }
 
@@ -27,10 +49,12 @@ class SizeSelectionDialog extends StatefulWidget {
 
 class _SizeSelectionDialogState extends State<SizeSelectionDialog> {
   ProductSize? _selected;
+  late int _quantity;
 
   @override
   void initState() {
     super.initState();
+    _quantity = widget.initialQuantity.clamp(1, 99);
     final available = widget.product.sizes.where((s) => s.isAvailable);
     if (widget.initialSize != null &&
         available.any((s) => s.id == widget.initialSize!.id)) {
@@ -40,12 +64,18 @@ class _SizeSelectionDialogState extends State<SizeSelectionDialog> {
     }
   }
 
+  void _changeQuantity(int delta) {
+    final next = (_quantity + delta).clamp(1, 99);
+    if (next == _quantity) return;
+    setState(() => _quantity = next);
+    widget.onQuantityChanged?.call(next);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final productName =
-        isRtl ? widget.product.nameAr : widget.product.name;
+    final productName = isRtl ? widget.product.nameAr : widget.product.name;
     final hasRange = widget.product.sizes.any((s) => s.hasPriceRange);
 
     return Padding(
@@ -99,6 +129,40 @@ class _SizeSelectionDialogState extends State<SizeSelectionDialog> {
                     : null,
               )),
 
+          if (widget.showQuantity) ...[
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'الكمية',
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(width: 16),
+                IconButton.filledTonal(
+                  tooltip: 'تقليل الكمية',
+                  onPressed: _quantity > 1 ? () => _changeQuantity(-1) : null,
+                  icon: const Icon(Icons.remove),
+                ),
+                SizedBox(
+                  width: 52,
+                  child: Text(
+                    '$_quantity',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                IconButton.filled(
+                  tooltip: 'زيادة الكمية',
+                  onPressed: _quantity < 99 ? () => _changeQuantity(1) : null,
+                  icon: const Icon(Icons.add),
+                ),
+              ],
+            ),
+          ],
+
           const SizedBox(height: 16),
 
           // Add button — shows price range when applicable
@@ -145,8 +209,7 @@ class _SizeOption extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
             border: Border.all(
               color: selected
@@ -181,8 +244,7 @@ class _SizeOption extends StatelessWidget {
                 child: Text(
                   isRtl ? size.nameAr : size.name,
                   style: TextStyle(
-                    fontWeight:
-                        selected ? FontWeight.bold : FontWeight.normal,
+                    fontWeight: selected ? FontWeight.bold : FontWeight.normal,
                     fontSize: 15,
                     color: available ? null : Colors.grey[500],
                   ),
@@ -194,9 +256,8 @@ class _SizeOption extends StatelessWidget {
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: size.hasPriceRange ? 13 : 15,
-                  color: available
-                      ? theme.colorScheme.primary
-                      : Colors.grey[400],
+                  color:
+                      available ? theme.colorScheme.primary : Colors.grey[400],
                 ),
               ),
               if (!available) ...[
