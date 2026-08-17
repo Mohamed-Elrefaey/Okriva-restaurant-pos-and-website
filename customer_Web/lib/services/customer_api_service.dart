@@ -780,9 +780,6 @@ class CustomerApiService implements ApiService {
   // ── Branch-scoped drivers ─────────────────────────────────────────────
 
   @override
-  Future<List<Driver>> getBranchDrivers(String branchId, {bool? isActive}) =>
-      throw UnsupportedError('');
-  @override
   Future<Driver> createBranchDriver(
           String branchId, String name, String phone) =>
       throw UnsupportedError('');

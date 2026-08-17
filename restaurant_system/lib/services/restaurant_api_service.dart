@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:image/image.dart' as image;
 import 'package:http/http.dart' as http;
-import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
@@ -14,9 +13,6 @@ import 'package:quickserve_shared/utils/log.dart';
 class RestaurantApiService implements ApiService {
   String? _token;
   String? _apiKey;
-  final Dio _dio;
-
-  Dio get dio => _dio;
 
   @override
   String? get token => _token;
@@ -76,31 +72,11 @@ class RestaurantApiService implements ApiService {
     return url;
   }
 
-  RestaurantApiService()
-    : _dio = Dio(
-        BaseOptions(
-          baseUrl: UrlHelper.getPosApiUrl(),
-          connectTimeout: const Duration(seconds: 30),
-          receiveTimeout: const Duration(seconds: 30),
-        ),
-      ) {
-    _dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          if (_apiKey != null) {
-            options.headers['X-Api-Key'] = _apiKey!;
-          }
-          if (_activeBranchId != null) {
-            options.headers['X-Branch-ID'] = _activeBranchId!;
-          }
-          if (_token != null) {
-            options.headers['Authorization'] = 'Bearer $_token';
-          }
-          return handler.next(options);
-        },
-      ),
-    );
-  }
+  // No constructor body needed any more: the Dio instance and its
+  // header-injecting interceptor were the only thing here, and every request
+  // now goes through package:http with the shared [_headers] getter — which
+  // sets the same X-Api-Key / X-Branch-ID / Authorization triple in one place.
+  RestaurantApiService();
 
   /// Requests that change or expose restaurant operations require a session.
   void _ensureToken(String endpoint) {
@@ -2388,19 +2364,6 @@ class RestaurantApiService implements ApiService {
   // ── Branch-scoped drivers ──────────────────────────────────────────────────
 
   @override
-  Future<List<Driver>> getBranchDrivers(
-    String branchId, {
-    bool? isActive,
-  }) async {
-    final params = isActive != null ? {'isActive': isActive.toString()} : null;
-    final r = await _dio.get(
-      '/branches/$branchId/drivers',
-      queryParameters: params,
-    );
-    return (r.data as List).map((d) => Driver.fromJson(d)).toList();
-  }
-
-  @override
   Future<Driver> createBranchDriver(
     String branchId,
     String name,
@@ -2462,19 +2425,27 @@ class RestaurantApiService implements ApiService {
 
   // ── Branch-scoped customers ────────────────────────────────────────────────
 
+  // These were the last calls in the class still going through Dio. Everything
+  // else already used package:http, and carrying two HTTP clients meant two
+  // header paths, two timeout policies and two error shapes for no benefit.
+
   @override
   Future<List<Customer>> getBranchCustomers(
     String branchId, {
     String? search,
   }) async {
-    final params = search != null && search.isNotEmpty
-        ? {'search': search}
-        : null;
-    final r = await _dio.get(
-      '/branches/$branchId/customers',
-      queryParameters: params,
-    );
-    return (r.data as List).map((c) => Customer.fromJson(c)).toList();
+    final uri = Uri.parse('${UrlHelper.getPosApiUrl()}/branches/$branchId/customers')
+        .replace(queryParameters: {
+      if (search != null && search.isNotEmpty) 'search': search,
+    });
+    final response = await http.get(uri, headers: _headers);
+    if (response.statusCode != 200) {
+      throw http.ClientException(
+        'Branch customers request failed (${response.statusCode})', uri);
+    }
+    return (jsonDecode(response.body) as List)
+        .map((c) => Customer.fromJson(c))
+        .toList();
   }
 
   @override
@@ -2482,9 +2453,16 @@ class RestaurantApiService implements ApiService {
     String branchId,
     Map<String, dynamic> data,
   ) async {
-    final r = await _dio.post('/branches/$branchId/customers', data: data);
-    if (r.statusCode == 201) return Customer.fromJson(r.data);
-    throw Exception(r.data['error'] ?? 'فشل إنشاء العميل');
+    final response = await http.post(
+      Uri.parse('${UrlHelper.getPosApiUrl()}/branches/$branchId/customers'),
+      headers: _headers,
+      body: jsonEncode(data),
+    );
+    final decoded = jsonDecode(response.body);
+    if (response.statusCode == 201) return Customer.fromJson(decoded);
+    throw Exception(
+      (decoded is Map ? decoded['error'] : null) ?? 'فشل إنشاء العميل',
+    );
   }
 
   @override
@@ -2493,11 +2471,15 @@ class RestaurantApiService implements ApiService {
     String customerId,
     Map<String, dynamic> data,
   ) async {
-    final r = await _dio.put(
-      '/branches/$branchId/customers/$customerId',
-      data: data,
-    );
-    return Customer.fromJson(r.data);
+    final uri = Uri.parse(
+        '${UrlHelper.getPosApiUrl()}/branches/$branchId/customers/$customerId');
+    final response =
+        await http.put(uri, headers: _headers, body: jsonEncode(data));
+    if (response.statusCode != 200) {
+      throw http.ClientException(
+        'Update customer failed (${response.statusCode})', uri);
+    }
+    return Customer.fromJson(jsonDecode(response.body));
   }
 
   @override
@@ -2505,8 +2487,14 @@ class RestaurantApiService implements ApiService {
     String branchId,
     String customerId,
   ) async {
-    final r = await _dio.delete('/branches/$branchId/customers/$customerId');
-    return r.data as Map<String, dynamic>;
+    final uri = Uri.parse(
+        '${UrlHelper.getPosApiUrl()}/branches/$branchId/customers/$customerId');
+    final response = await http.delete(uri, headers: _headers);
+    if (response.statusCode != 200) {
+      throw http.ClientException(
+        'Delete customer failed (${response.statusCode})', uri);
+    }
+    return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
   @override
@@ -2514,10 +2502,16 @@ class RestaurantApiService implements ApiService {
     String branchId,
     String customerId,
   ) async {
-    final r = await _dio.get(
-      '/branches/$branchId/customers/$customerId/orders',
-    );
-    return (r.data as List).map((o) => Order.fromJson(o)).toList();
+    final uri = Uri.parse(
+        '${UrlHelper.getPosApiUrl()}/branches/$branchId/customers/$customerId/orders');
+    final response = await http.get(uri, headers: _headers);
+    if (response.statusCode != 200) {
+      throw http.ClientException(
+        'Customer orders request failed (${response.statusCode})', uri);
+    }
+    return (jsonDecode(response.body) as List)
+        .map((o) => Order.fromJson(o))
+        .toList();
   }
 
   // ── Branch-scoped extras ───────────────────────────────────────────────────
@@ -2620,53 +2614,6 @@ class RestaurantApiService implements ApiService {
   }
 
   // ─── Sync API ───────────────────────────────────────────────
-
-  /// دفع التغييرات المحلية للسيرفر — POST /api/sync/push
-  Future<List<Map<String, dynamic>>> syncPush(
-    String table,
-    List<Map<String, dynamic>> records,
-  ) async {
-    _ensureToken('syncPush');
-    try {
-      final response = await _dio
-          .post('/sync/push', data: {'table': table, 'records': records})
-          .timeout(const Duration(seconds: 30));
-      if (response.statusCode == 200) {
-        final data = response.data as Map<String, dynamic>? ?? {};
-        final results = data['results'];
-        if (results is List) {
-          return results.whereType<Map<String, dynamic>>().toList();
-        }
-      }
-    } catch (e) {
-      Log.e('RestaurantApi', 'syncPush error ($table): $e');
-      rethrow;
-    }
-    return [];
-  }
-
-  /// سحب التغييرات من السيرفر منذ آخر مزامنة — GET /api/sync/pull
-  Future<List<Map<String, dynamic>>> syncPull(
-    String table,
-    String since,
-  ) async {
-    _ensureToken('syncPull');
-    try {
-      final response = await _dio
-          .get('/sync/pull', queryParameters: {'table': table, 'after': since})
-          .timeout(const Duration(seconds: 30));
-      if (response.statusCode == 200) {
-        final data = response.data as Map<String, dynamic>? ?? {};
-        final records = data['records'];
-        if (records is List) {
-          return records.whereType<Map<String, dynamic>>().toList();
-        }
-      }
-    } catch (e) {
-      Log.e('RestaurantApi', 'syncPull error ($table): $e');
-    }
-    return [];
-  }
 
   // ── Hybrid-auth device endpoints ────────────────────────────────────────
 

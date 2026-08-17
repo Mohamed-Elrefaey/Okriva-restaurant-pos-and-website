@@ -271,7 +271,6 @@ abstract class ApiService {
 
   // Branch-scoped areas (URL: /api/branches/:branchId/areas)
   // Branch-scoped drivers
-  Future<List<Driver>> getBranchDrivers(String branchId, {bool? isActive});
   Future<Driver> createBranchDriver(String branchId, String name, String phone);
   Future<Driver> updateBranchDriver(String branchId, String driverId,
       {String? name, String? phone, bool? isActive});
