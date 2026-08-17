@@ -134,8 +134,16 @@ export function buildApp(): express.Express {
   app.use('/api/pos/areas',    posAreasRoutes);
   app.use('/api/pos/drivers',  posDriversRoutes);
   app.use('/api/pos/web-orders', posWebOrdersRoutes);
-  // Branch-scoped catalog visibility is also managed from the cashier screen.
-  app.use('/api/pos/web-visibility', adminWebVisibilityRoutes);
+  // Branch-scoped catalog visibility is also reachable from the cashier screen,
+  // but it is still an administrative action: it decides what customers can
+  // order on the public site. /api/pos carries no role gate of its own, so
+  // without this line any signed-in cashier could hide or expose products —
+  // the button being hidden in their UI stops nothing at the API.
+  app.use(
+    '/api/pos/web-visibility',
+    requireRoles('ADMIN', 'DEVELOPER', 'MANAGER'),
+    adminWebVisibilityRoutes,
+  );
   app.use('/api/pos/printers', posPrintersRoutes);
   app.use('/api/pos/restaurants', posRestaurantsRoutes);
   app.use('/api/pos/users',       posUsersRoutes);

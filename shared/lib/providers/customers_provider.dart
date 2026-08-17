@@ -301,17 +301,6 @@ class CustomersProvider extends ChangeNotifier {
     return success;
   }
 
-  Future<Map<String, dynamic>> forceDelete(String branchId, String customerId) async {
-    final result = await _apiService.forceDeleteBranchCustomer(branchId, customerId);
-    _customers.removeWhere((c) => c.id == customerId);
-    if (_selectedCustomer?.id == customerId) {
-      _selectedCustomer = null;
-      _customerOrders = [];
-    }
-    notifyListeners();
-    return result;
-  }
-
   void clearSelection() {
     _selectedCustomer = null;
     _customerOrders = [];

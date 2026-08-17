@@ -270,12 +270,6 @@ abstract class ApiService {
       {String? startDate, String? endDate, String? format});
 
   // Branch-scoped areas (URL: /api/branches/:branchId/areas)
-  Future<List<Area>> getBranchAreas(String branchId);
-  Future<Area> createBranchArea(String branchId, Map<String, dynamic> data);
-  Future<Area> updateBranchArea(
-      String branchId, String areaId, Map<String, dynamic> data);
-  Future<Map<String, dynamic>> deleteBranchArea(String branchId, String areaId);
-
   // Branch-scoped drivers
   Future<List<Driver>> getBranchDrivers(String branchId, {bool? isActive});
   Future<Driver> createBranchDriver(String branchId, String name, String phone);
@@ -285,22 +279,7 @@ abstract class ApiService {
       String branchId, String driverId);
 
   // Branch-scoped categories
-  Future<List<Category>> getBranchCategories(String branchId);
-  Future<Category> createBranchCategory(
-      String branchId, Map<String, dynamic> data);
-  Future<Category> updateBranchCategory(
-      String branchId, String categoryId, Map<String, dynamic> data);
-  Future<Map<String, dynamic>> deleteBranchCategory(
-      String branchId, String categoryId);
-
   // Branch-scoped products
-  Future<List<Product>> getBranchProducts(String branchId);
-  Future<bool> createBranchProduct(String branchId, Map<String, dynamic> data);
-  Future<bool> updateBranchProduct(
-      String branchId, String productId, Map<String, dynamic> data);
-  Future<Map<String, dynamic>> deleteBranchProduct(
-      String branchId, String productId);
-
   // Branch-scoped customers
   Future<List<Customer>> getBranchCustomers(String branchId, {String? search});
   Future<Customer> createBranchCustomer(
@@ -313,28 +292,7 @@ abstract class ApiService {
       String branchId, String customerId);
 
   // Branch-scoped extras
-  Future<List<GlobalExtra>> getBranchExtras(String branchId);
-  Future<GlobalExtra> createBranchExtra(
-      String branchId, Map<String, dynamic> data);
-  Future<GlobalExtra> updateBranchExtra(
-      String branchId, String extraId, Map<String, dynamic> data);
-  Future<Map<String, dynamic>> deleteBranchExtra(
-      String branchId, String extraId);
-
   // Force delete (permanent — clears FK refs, preserves denormalized order data)
-  Future<Map<String, dynamic>> forceDeleteBranchProduct(
-      String branchId, String productId);
-  Future<Map<String, dynamic>> forceDeleteBranchCategory(
-      String branchId, String categoryId);
-  Future<Map<String, dynamic>> forceDeleteBranchExtra(
-      String branchId, String extraId);
-  Future<Map<String, dynamic>> forceDeleteBranchCustomer(
-      String branchId, String customerId);
-  Future<Map<String, dynamic>> forceDeleteBranchDriver(
-      String branchId, String driverId);
-  Future<Map<String, dynamic>> forceDeleteBranchArea(
-      String branchId, String areaId);
-
   // Offers
   Future<List<Offer>> getOffers();
   Future<Offer?> createOffer(Map<String, dynamic> offerData);

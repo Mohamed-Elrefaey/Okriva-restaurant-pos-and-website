@@ -2385,40 +2385,6 @@ class RestaurantApiService implements ApiService {
 
   // ── Branch-scoped areas ────────────────────────────────────────────────────
 
-  @override
-  Future<List<Area>> getBranchAreas(String branchId) async {
-    final r = await _dio.get('/branches/$branchId/areas');
-    return (r.data as List).map((a) => Area.fromJson(a)).toList();
-  }
-
-  @override
-  Future<Area> createBranchArea(
-    String branchId,
-    Map<String, dynamic> data,
-  ) async {
-    final r = await _dio.post('/branches/$branchId/areas', data: data);
-    return Area.fromJson(r.data);
-  }
-
-  @override
-  Future<Area> updateBranchArea(
-    String branchId,
-    String areaId,
-    Map<String, dynamic> data,
-  ) async {
-    final r = await _dio.put('/branches/$branchId/areas/$areaId', data: data);
-    return Area.fromJson(r.data);
-  }
-
-  @override
-  Future<Map<String, dynamic>> deleteBranchArea(
-    String branchId,
-    String areaId,
-  ) async {
-    final r = await _dio.delete('/branches/$branchId/areas/$areaId');
-    return r.data as Map<String, dynamic>;
-  }
-
   // ── Branch-scoped drivers ──────────────────────────────────────────────────
 
   @override
@@ -2492,81 +2458,7 @@ class RestaurantApiService implements ApiService {
 
   // ── Branch-scoped categories ───────────────────────────────────────────────
 
-  @override
-  Future<List<Category>> getBranchCategories(String branchId) async {
-    final r = await _dio.get('/branches/$branchId/categories');
-    return (r.data as List).map((c) => Category.fromJson(c)).toList();
-  }
-
-  @override
-  Future<Category> createBranchCategory(
-    String branchId,
-    Map<String, dynamic> data,
-  ) async {
-    final r = await _dio.post('/branches/$branchId/categories', data: data);
-    return Category.fromJson(r.data);
-  }
-
-  @override
-  Future<Category> updateBranchCategory(
-    String branchId,
-    String categoryId,
-    Map<String, dynamic> data,
-  ) async {
-    final r = await _dio.put(
-      '/branches/$branchId/categories/$categoryId',
-      data: data,
-    );
-    return Category.fromJson(r.data);
-  }
-
-  @override
-  Future<Map<String, dynamic>> deleteBranchCategory(
-    String branchId,
-    String categoryId,
-  ) async {
-    final r = await _dio.delete('/branches/$branchId/categories/$categoryId');
-    return r.data as Map<String, dynamic>;
-  }
-
   // ── Branch-scoped products ─────────────────────────────────────────────────
-
-  @override
-  Future<List<Product>> getBranchProducts(String branchId) async {
-    final r = await _dio.get('/branches/$branchId/products');
-    return (r.data as List).map((p) => Product.fromJson(p)).toList();
-  }
-
-  @override
-  Future<bool> createBranchProduct(
-    String branchId,
-    Map<String, dynamic> data,
-  ) async {
-    final r = await _dio.post('/branches/$branchId/products', data: data);
-    return r.statusCode == 201 || r.statusCode == 200;
-  }
-
-  @override
-  Future<bool> updateBranchProduct(
-    String branchId,
-    String productId,
-    Map<String, dynamic> data,
-  ) async {
-    final r = await _dio.put(
-      '/branches/$branchId/products/$productId',
-      data: data,
-    );
-    return r.statusCode == 200;
-  }
-
-  @override
-  Future<Map<String, dynamic>> deleteBranchProduct(
-    String branchId,
-    String productId,
-  ) async {
-    final r = await _dio.delete('/branches/$branchId/products/$productId');
-    return r.data as Map<String, dynamic>;
-  }
 
   // ── Branch-scoped customers ────────────────────────────────────────────────
 
@@ -2630,101 +2522,7 @@ class RestaurantApiService implements ApiService {
 
   // ── Branch-scoped extras ───────────────────────────────────────────────────
 
-  @override
-  Future<List<GlobalExtra>> getBranchExtras(String branchId) async {
-    final r = await _dio.get('/branches/$branchId/extras');
-    return (r.data as List).map((e) => GlobalExtra.fromJson(e)).toList();
-  }
-
-  @override
-  Future<GlobalExtra> createBranchExtra(
-    String branchId,
-    Map<String, dynamic> data,
-  ) async {
-    final r = await _dio.post('/branches/$branchId/extras', data: data);
-    return GlobalExtra.fromJson(r.data);
-  }
-
-  @override
-  Future<GlobalExtra> updateBranchExtra(
-    String branchId,
-    String extraId,
-    Map<String, dynamic> data,
-  ) async {
-    final r = await _dio.put('/branches/$branchId/extras/$extraId', data: data);
-    return GlobalExtra.fromJson(r.data);
-  }
-
-  @override
-  Future<Map<String, dynamic>> deleteBranchExtra(
-    String branchId,
-    String extraId,
-  ) async {
-    final r = await _dio.delete('/branches/$branchId/extras/$extraId');
-    return r.data as Map<String, dynamic>;
-  }
-
   // ── Force delete (permanent removal, preserves denormalized order data) ──────
-
-  @override
-  Future<Map<String, dynamic>> forceDeleteBranchProduct(
-    String branchId,
-    String productId,
-  ) async {
-    final r = await _dio.delete(
-      '/branches/$branchId/products/$productId/force',
-    );
-    return r.data as Map<String, dynamic>;
-  }
-
-  @override
-  Future<Map<String, dynamic>> forceDeleteBranchCategory(
-    String branchId,
-    String categoryId,
-  ) async {
-    final r = await _dio.delete(
-      '/branches/$branchId/categories/$categoryId/force',
-    );
-    return r.data as Map<String, dynamic>;
-  }
-
-  @override
-  Future<Map<String, dynamic>> forceDeleteBranchExtra(
-    String branchId,
-    String extraId,
-  ) async {
-    final r = await _dio.delete('/branches/$branchId/extras/$extraId/force');
-    return r.data as Map<String, dynamic>;
-  }
-
-  @override
-  Future<Map<String, dynamic>> forceDeleteBranchCustomer(
-    String branchId,
-    String customerId,
-  ) async {
-    final r = await _dio.delete(
-      '/branches/$branchId/customers/$customerId/force',
-    );
-    return r.data as Map<String, dynamic>;
-  }
-
-  @override
-  Future<Map<String, dynamic>> forceDeleteBranchDriver(
-    String branchId,
-    String driverId,
-  ) async {
-    final r = await _dio.delete('/branches/$branchId/drivers/$driverId/force');
-    return r.data as Map<String, dynamic>;
-  }
-
-  @override
-  Future<Map<String, dynamic>> forceDeleteBranchArea(
-    String branchId,
-    String areaId,
-  ) async {
-    final r = await _dio.delete('/branches/$branchId/areas/$areaId/force');
-    return r.data as Map<String, dynamic>;
-  }
 
   // ── Per-branch web orders control ─────────────────────────────────────────────
 

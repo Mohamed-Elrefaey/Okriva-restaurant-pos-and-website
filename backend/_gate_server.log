@@ -1,0 +1,12 @@
+✅ Uploads directory ready: D:\projectss\QuickServe\pos resturant - only\backend\uploads\products
+🌐 Web build: D:\projectss\QuickServe\pos resturant - only\backend\web (found: true)
+🚀 RestoPOS API running on port 5000
+📡 LAN: http://192.168.1.6:5000
+🔌 Socket.io ready
+✅ Schema check complete
+🏪 Restaurant: qasr elsham
+📊 Users in DB: 2
+     Gate Admin (ADMIN) active=true
+     Gate Cashier (CASHIER) active=true
+✅ Server ready — API: http://localhost:5000/api
+📡 Server status: ONLINE

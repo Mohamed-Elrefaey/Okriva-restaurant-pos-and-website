@@ -774,20 +774,9 @@ class CustomerApiService implements ApiService {
   // ── Branch-scoped areas ────────────────────────────────────────────────
 
   @override
-  Future<List<Area>> getBranchAreas(String branchId) =>
-      throw UnsupportedError('');
   @override
-  Future<Area> createBranchArea(String branchId, Map<String, dynamic> data) =>
-      throw UnsupportedError('');
   @override
-  Future<Area> updateBranchArea(
-          String branchId, String areaId, Map<String, dynamic> data) =>
-      throw UnsupportedError('');
   @override
-  Future<Map<String, dynamic>> deleteBranchArea(
-          String branchId, String areaId) =>
-      throw UnsupportedError('');
-
   // ── Branch-scoped drivers ─────────────────────────────────────────────
 
   @override
@@ -809,39 +798,15 @@ class CustomerApiService implements ApiService {
   // ── Branch-scoped categories ──────────────────────────────────────────
 
   @override
-  Future<List<Category>> getBranchCategories(String branchId) =>
-      throw UnsupportedError('');
   @override
-  Future<Category> createBranchCategory(
-          String branchId, Map<String, dynamic> data) =>
-      throw UnsupportedError('');
   @override
-  Future<Category> updateBranchCategory(
-          String branchId, String categoryId, Map<String, dynamic> data) =>
-      throw UnsupportedError('');
   @override
-  Future<Map<String, dynamic>> deleteBranchCategory(
-          String branchId, String categoryId) =>
-      throw UnsupportedError('');
-
   // ── Branch-scoped products ────────────────────────────────────────────
 
   @override
-  Future<List<Product>> getBranchProducts(String branchId) =>
-      throw UnsupportedError('');
   @override
-  Future<bool> createBranchProduct(
-          String branchId, Map<String, dynamic> data) =>
-      throw UnsupportedError('');
   @override
-  Future<bool> updateBranchProduct(
-          String branchId, String productId, Map<String, dynamic> data) =>
-      throw UnsupportedError('');
   @override
-  Future<Map<String, dynamic>> deleteBranchProduct(
-          String branchId, String productId) =>
-      throw UnsupportedError('');
-
   // ── Branch-scoped customers ───────────────────────────────────────────
 
   @override
@@ -868,48 +833,17 @@ class CustomerApiService implements ApiService {
   // ── Branch-scoped extras ─────────────────────────────────────────────
 
   @override
-  Future<List<GlobalExtra>> getBranchExtras(String branchId) =>
-      throw UnsupportedError('');
   @override
-  Future<GlobalExtra> createBranchExtra(
-          String branchId, Map<String, dynamic> data) =>
-      throw UnsupportedError('');
   @override
-  Future<GlobalExtra> updateBranchExtra(
-          String branchId, String extraId, Map<String, dynamic> data) =>
-      throw UnsupportedError('');
   @override
-  Future<Map<String, dynamic>> deleteBranchExtra(
-          String branchId, String extraId) =>
-      throw UnsupportedError('');
-
   // ── Force delete stubs ────────────────────────────────────────────────
 
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchProduct(
-          String branchId, String productId) =>
-      throw UnsupportedError('');
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchCategory(
-          String branchId, String categoryId) =>
-      throw UnsupportedError('');
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchExtra(
-          String branchId, String extraId) =>
-      throw UnsupportedError('');
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchCustomer(
-          String branchId, String customerId) =>
-      throw UnsupportedError('');
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchDriver(
-          String branchId, String driverId) =>
-      throw UnsupportedError('');
   @override
-  Future<Map<String, dynamic>> forceDeleteBranchArea(
-          String branchId, String areaId) =>
-      throw UnsupportedError('');
-
   // ── Logo ──────────────────────────────────────────────────────────────
 
   @override
