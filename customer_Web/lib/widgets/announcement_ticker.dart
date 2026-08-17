@@ -234,4 +234,8 @@ class _AnnouncementTickerState extends State<AnnouncementTicker>
               : -loopWidth * _controller.value,
           0,
         ),
-        
+        child: child,
+      ),
+    );
+  }
+}
