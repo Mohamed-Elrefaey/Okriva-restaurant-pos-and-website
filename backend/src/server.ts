@@ -125,7 +125,16 @@ export function buildApp(): express.Express {
   app.use('/api/areas',       areasRoutes);
   app.use('/api/drivers',     driversRoutes);
   app.use('/api/web-orders',  webOrderRateLimit, webOrdersRoutes);
-  app.use('/api/customer',    customerCompat);
+  // Menu and restaurant data change whenever the operator edits them, so the
+  // customer site must never be served a stale copy. Express already sets an
+  // ETag, but with no Cache-Control at all an intermediary is free to hand out
+  // its own cached body — which is how a switched-off announcement kept
+  // appearing on the site long after the server had stopped sending it.
+  // `no-cache` still allows storage; it just forces revalidation first.
+  app.use('/api/customer', (_req, res, next) => {
+    res.set('Cache-Control', 'no-cache');
+    next();
+  }, customerCompat);
 
   // ── POS routes (JWT required) ──────────────────────────────────────────
   app.use('/api/pos', posOrApiKey);

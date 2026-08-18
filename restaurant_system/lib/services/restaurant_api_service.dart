@@ -366,9 +366,15 @@ class RestaurantApiService implements ApiService {
         body: jsonEncode(body),
       );
       if (response.statusCode == 200) {
+        // Log the announcement flags too: when the ticker misbehaves the first
+        // question is always whether the toggle actually left the device, and
+        // a log line naming only the name and slug could not answer it.
         Log.d(
           'RestaurantApi',
-          '✅ updateRestaurantNameAndPhones: nameAr="$nameAr" slug="$slug"',
+          '✅ updateRestaurantNameAndPhones: nameAr="$nameAr" slug="$slug" '
+          'announcementEnabled=$announcementEnabled '
+          'announcementText.len=${announcementText?.length} '
+          'direction=$announcementDirection',
         );
         return true;
       }

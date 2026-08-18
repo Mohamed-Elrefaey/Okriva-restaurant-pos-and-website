@@ -9,6 +9,8 @@ const SEED_ADMIN_NAME         = process.env.SEED_ADMIN_NAME         ?? process.e
 const SEED_RESTAURANT_NAME    = process.env.SEED_RESTAURANT_NAME    ?? process.env.RESTAURANT_NAME ?? 'My Restaurant';
 const SEED_RESTAURANT_NAME_AR = process.env.SEED_RESTAURANT_NAME_AR ?? process.env.RESTAURANT_NAME_AR ?? 'مطعمي';
 const SEED_RESTAURANT_SLUG    = process.env.RESTAURANT_SLUG         ?? '';
+/// Escape hatch: re-seed a database that already has branches or users.
+const SEED_FORCE              = process.env.SEED_FORCE === 'true';
 
 function slugify(text: string): string {
   return text
@@ -20,9 +22,35 @@ function slugify(text: string): string {
     .slice(0, 30) || 'my-restaurant';
 }
 
+/// Has anyone ever provisioned this database?
+///
+/// Branches and users are the two things the seed creates with fixed ids
+/// (`branch-<slug>` / `admin-<slug>`) and an `upsert`, so deleting either one
+/// from the admin panel used to be undone by the next `prestart` — the row was
+/// simply recreated. Checking for *any* branch or user tells us the operator
+/// has taken over, and the seed must keep its hands off.
+///
+/// Both counts at zero means a genuinely fresh install (or a database wiped
+/// clean), where seeding is what keeps the admin panel from answering
+/// "No active branch" to every write.
+async function isProvisioned(): Promise<boolean> {
+  const [branches, users] = await Promise.all([
+    prisma.branch.count(),
+    prisma.user.count(),
+  ]);
+  return branches > 0 || users > 0;
+}
+
 async function main() {
   console.log('🌱 Seeding database...');
   console.log(`   Mode: ${SEED_MODE}`);
+
+  if (!SEED_FORCE && (await isProvisioned())) {
+    console.log('⏭️  Database already provisioned — skipping seed.');
+    console.log('   Branches and users you deleted stay deleted.');
+    console.log('   Set SEED_FORCE=true to seed anyway.');
+    return;
+  }
 
   const existingRestaurant = await prisma.restaurant.findFirst();
   if (!existingRestaurant) {
