@@ -240,10 +240,17 @@ class RestaurantApiService implements ApiService {
   }
 
   @override
+  /// Restaurant settings, read from the same endpoint that writes them.
+  ///
+  /// This used to GET /api/pos/restaurants/settings — a route that does not
+  /// exist (that file only serves /logo). Every load 404'd, the exception was
+  /// swallowed by the settings screen, and the announcement text silently
+  /// vanished from the admin form while the server happily kept serving it to
+  /// the website. Saving goes to /api/admin/settings, so reading must too.
   Future<RestaurantInfo> getRestaurantSettings() async {
     _ensureToken('getRestaurantSettings');
     final response = await http.get(
-      Uri.parse('${UrlHelper.getPosApiUrl()}/restaurants/settings'),
+      Uri.parse('${UrlHelper.getAdminApiUrl()}/settings'),
       headers: _headers,
     );
     if (response.statusCode == 200) {
@@ -364,6 +371,20 @@ class RestaurantApiService implements ApiService {
           '✅ updateRestaurantNameAndPhones: nameAr="$nameAr" slug="$slug"',
         );
         return true;
+      }
+      if (response.statusCode == 403) {
+        // Not a connectivity problem — the stored session simply isn't an
+        // admin one. Saying "server unreachable" here sent people hunting for
+        // a network fault that didn't exist.
+        Log.e(
+          'RestaurantApi',
+          '⛔ updateRestaurantNameAndPhones: 403 — the stored session lacks '
+          'admin rights; sign out and sign in again with the admin PIN',
+        );
+        throw Exception(
+          'الجلسة الحالية ليست بصلاحيات أدمن على السيرفر — '
+          'سجّل خروج ثم ادخل برقم الأدمن مرة أخرى',
+        );
       }
       Log.w(
         'RestaurantApi',

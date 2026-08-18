@@ -100,6 +100,34 @@ class LocalAuthService {
   /// PIN-first login: tries server API first, falls back to local cache.
   /// No user pre-selection required. No rate-limit / lockout — every attempt
   /// is evaluated independently.
+  /// Best-effort: swap the stored server token for one belonging to whoever
+  /// just signed in locally.
+  ///
+  /// A local (cache-verified) login authorises the person for the app but never
+  /// touched the server token, so the device kept whatever JWT the *previous*
+  /// online login left behind. Sign in as a cashier once, then later sign in as
+  /// an admin while the server round-trip happens to fail, and every
+  /// admin-gated call — restaurant settings, delivery areas, web visibility —
+  /// answers 403 for a session the user believes is an admin session. The UI
+  /// then reports "saved locally" and the change never reaches the website.
+  ///
+  /// Failures here are ignored: the local login already decided the outcome,
+  /// this only refreshes credentials when the server happens to be reachable.
+  static Future<void> _refreshServerToken(String pin, dynamic api) async {
+    if (api == null) return;
+    try {
+      if (!await ConnectivityService.isOnline()) return;
+      final data = await api.loginWithPinOnly(pin) as Map<String, dynamic>?;
+      final token = data?['token'] as String?;
+      if (token != null && token.isNotEmpty) {
+        api.setToken(token);
+        Log.d('LocalAuth', 'refreshed server token after local login');
+      }
+    } catch (e) {
+      Log.w('LocalAuth', 'could not refresh server token after local login', e);
+    }
+  }
+
   static Future<String> loginByPin(String pin, {dynamic api}) async {
     Log.d('LocalAuth', '=== LOGIN ATTEMPT ===');
     Log.d('LocalAuth', 'PIN length: ${pin.length}');
@@ -146,6 +174,7 @@ class LocalAuthService {
               branchId,
             );
             Log.d('LocalAuth', 'LocalAuthService: PIN login via "user" table — ${row['name']} (branch: $branchId)');
+            await _refreshServerToken(pin, api);
             return LoginResult.ok;
           }
           foundInactiveMatch = true;
@@ -185,6 +214,7 @@ class LocalAuthService {
             branchId,
           );
           Log.d('LocalAuth', 'LocalAuthService: PIN login via local_users cache (branch: $branchId)');
+          await _refreshServerToken(pin, api);
           return LoginResult.ok;
         }
       } catch (e) {

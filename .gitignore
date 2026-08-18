@@ -53,3 +53,10 @@ temp.txt
 # ── OS ──────────────────────────────────────────────────────────────────
 Thumbs.db
 .DS_Store
+
+# ── Installer artifacts ─────────────────────────────────────────────────
+# Compiled setups are ~39 MB each and rebuildable from source; committing
+# them is what pushed the pack past what the remote would accept.
+QuickServe installer/output/*.exe
+installer/output/*.exe
+.codex-push-worktree/

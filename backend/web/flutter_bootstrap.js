@@ -44,6 +44,6 @@ _flutter.loader.load({
     canvasKitBaseUrl: "canvaskit/",
   },
   serviceWorkerSettings: {
-    serviceWorkerVersion: "3915636803" /* Flutter's service worker is deprecated and will be removed in a future Flutter release. */,
+    serviceWorkerVersion: "781314414" /* Flutter's service worker is deprecated and will be removed in a future Flutter release. */,
   },
 });

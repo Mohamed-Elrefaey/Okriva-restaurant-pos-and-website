@@ -52,7 +52,7 @@ class _AnnouncementTickerState extends State<AnnouncementTicker>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: _durationFor(widget.text),
+      duration: _durationFor(_message),
     )..repeat();
   }
 
@@ -64,7 +64,7 @@ class _AnnouncementTickerState extends State<AnnouncementTicker>
       // code called forward(from: 0), which ran the cycle exactly once and then
       // left the strip frozen mid-message until the next rebuild.
       _controller
-        ..duration = _durationFor(widget.text)
+        ..duration = _durationFor(_message)
         ..repeat();
     }
   }
@@ -95,9 +95,18 @@ class _AnnouncementTickerState extends State<AnnouncementTicker>
     }
   }
 
+  /// Several announcements are stored one per line in a single field, so split
+  /// them apart and join with a visible separator — the marquee then carries
+  /// them all in one continuous pass instead of showing a stray line break.
+  String get _message => widget.text
+      .split('\n')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .join('   •   ');
+
   @override
   Widget build(BuildContext context) {
-    final message = widget.text.trim();
+    final message = _message;
     if (message.isEmpty) return const SizedBox.shrink();
 
     final textStyle = GoogleFonts.getFont(

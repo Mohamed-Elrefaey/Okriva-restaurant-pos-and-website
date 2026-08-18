@@ -251,13 +251,174 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  // ── Announcement sentences ───────────────────────────────────────────────
+  // Several sentences are stored in the single announcementText column, one per
+  // line. That keeps the schema (and the website) unchanged: existing one-line
+  // text simply reads back as a single sentence.
+
+  List<String> get _announcementLines => _announcementCtrl.text
+      .split('\n')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+
+  void _setAnnouncementLines(List<String> lines) {
+    setState(() => _announcementCtrl.text = lines.join('\n'));
+  }
+
+  Future<String?> _promptSentence({String initial = ''}) async {
+    final ctrl = TextEditingController(text: initial);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(initial.isEmpty ? 'إضافة جملة' : 'تعديل الجملة'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            maxLength: 180,
+            maxLines: 2,
+            textDirection: TextDirection.rtl,
+            decoration: const InputDecoration(
+              hintText: 'مثال: عروضنا مستمرة اليوم…',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
+          ),
+          actionsAlignment: MainAxisAlignment.spaceBetween,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    return (result == null || result.isEmpty) ? null : result;
+  }
+
+  Widget _buildAnnouncementList() {
+    final lines = _announcementLines;
+    final enabled = _announcementEnabled;
+
+    return Opacity(
+      opacity: enabled ? 1 : 0.5,
+      child: IgnorePointer(
+        ignoring: !enabled,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Text(
+                  'جمل الشريط الإعلاني',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '(${lines.length})',
+                  style: const TextStyle(color: AppTheme.textSecondary),
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: () async {
+                    final s = await _promptSentence();
+                    if (s != null) _setAnnouncementLines([...lines, s]);
+                  },
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('إضافة جملة'),
+                ),
+              ],
+            ),
+            if (lines.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  border: Border.all(color: AppTheme.textSecondary.withAlpha(60)),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'لا توجد جمل — اضغط «إضافة جملة» لكتابة أول إعلان',
+                  style: TextStyle(color: AppTheme.textSecondary),
+                ),
+              )
+            else
+              for (var i = 0; i < lines.length; i++)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  child: ListTile(
+                    dense: true,
+                    leading: CircleAvatar(
+                      radius: 13,
+                      backgroundColor: AppTheme.primaryColor.withAlpha(30),
+                      child: Text(
+                        '${i + 1}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
+                    ),
+                    title: Text(lines[i], style: const TextStyle(fontSize: 13)),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'تعديل',
+                          icon: const Icon(Icons.edit, size: 18),
+                          onPressed: () async {
+                            final s = await _promptSentence(initial: lines[i]);
+                            if (s == null) return;
+                            final next = [...lines]..[i] = s;
+                            _setAnnouncementLines(next);
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'حذف',
+                          icon: const Icon(Icons.delete_outline,
+                              size: 18, color: AppTheme.errorColor),
+                          onPressed: () {
+                            final next = [...lines]..removeAt(i);
+                            _setAnnouncementLines(next);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            const SizedBox(height: 4),
+            const Text(
+              'تظهر الجمل متتابعة في الشريط، ولا تُحفظ إلا بالضغط على «حفظ الإعدادات».',
+              style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<String> _loadSlugFromServer() async {
     try {
       final api = context.read<RestaurantApiService>();
       final settings = await api.getRestaurantSettings();
-      _announcementEnabled = settings.announcementEnabled;
-      _announcementCtrl.text = settings.announcementText ?? '';
-      _announcementDirection = settings.announcementDirection;
+      // Assigned inside setState: the switch and the direction dropdown are
+      // plain fields, so without a rebuild they kept showing their defaults
+      // even after the real values arrived.
+      if (mounted) {
+        setState(() {
+          _announcementEnabled = settings.announcementEnabled;
+          _announcementCtrl.text = settings.announcementText ?? '';
+          _announcementDirection = settings.announcementDirection;
+        });
+      }
       final slug = settings.slug;
       if (slug != null && slug.isNotEmpty) return slug;
     } catch (e) {
@@ -730,18 +891,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             setState(() => _announcementEnabled = value),
                       ),
                       const SizedBox(height: 8),
-                      TextField(
-                        controller: _announcementCtrl,
-                        enabled: _announcementEnabled,
-                        maxLength: 180,
-                        maxLines: 2,
-                        textDirection: TextDirection.rtl,
-                        decoration: const InputDecoration(
-                          labelText: 'نص الإعلان المتحرك',
-                          hintText: 'مثال: عروضنا مستمرة اليوم…',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
+                      _buildAnnouncementList(),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         initialValue: _announcementDirection,
