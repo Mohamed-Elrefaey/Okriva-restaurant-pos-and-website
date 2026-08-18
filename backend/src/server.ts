@@ -3,6 +3,7 @@ import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
 import cookieParser from 'cookie-parser';
+import bcrypt from 'bcryptjs';
 
 import { SERVER_START_TIME }    from './constants';
 import { isPosSocketConnected } from './socket';
@@ -494,7 +495,7 @@ export function buildApp(): express.Express {
       var fd = new FormData(this);
       var data = { name: fd.get('name'), pin: fd.get('pin'), role: fd.get('role'), branchId: fd.get('branchId') || null, phone: fd.get('phone') || null, isActive: fd.get('isActive') === 'on' };
       if (!/^\\d{4,6}$/.test(data.pin)) { showToast('PIN يجب أن يكون 4-6 أرقام', true); return; }
-      fetch('/api/admin/users', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) })
+      fetch('/admindev/users', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) })
         .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
         .then(function(res){
           if (!res.ok) { showToast(res.json.error || 'خطأ في الإضافة', true); return; }
@@ -537,7 +538,7 @@ export function buildApp(): express.Express {
         if (!/^\\d{4,6}$/.test(newPin)) { showToast('PIN يجب أن يكون 4-6 أرقام', true); return; }
         data.pin = newPin;
       }
-      fetch('/api/admin/users/' + id, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) })
+      fetch('/admindev/users/' + id, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) })
         .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
         .then(function(res){
           if (!res.ok) { showToast(res.json.error || 'خطأ في التحديث', true); return; }
@@ -550,7 +551,7 @@ export function buildApp(): express.Express {
 
     // Toggle Active
     function toggleActive(id, current) {
-      fetch('/api/admin/users/' + id, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ isActive: !current }) })
+      fetch('/admindev/users/' + id, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ isActive: !current }) })
         .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
         .then(function(res){
           if (!res.ok) { showToast(res.json.error || 'خطأ في التحديث', true); return; }
@@ -678,7 +679,7 @@ export function buildApp(): express.Express {
       document.getElementById('resetError').style.display = 'none';
       showToast('&#x23f3; جاري حذف البيانات...');
 
-      fetch('/api/admin/reset-data', { method:'POST' })
+      fetch('/admindev/reset-data', { method:'POST' })
         .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
         .then(function(res){
           if (!res.ok) { showToast(res.json.error || 'خطأ في إعادة الضبط', true); return; }
@@ -855,6 +856,111 @@ export function buildApp(): express.Express {
     return getSession(req.cookies?.admin_session);
   }
 
+  // POST /admindev/users — create
+  app.post('/admindev/users', async (req, res) => {
+    if (!devSession(req)) return res.status(401).json({ error: 'غير مصرح' });
+    try {
+      const { name, pin, role, branchId, phone } = req.body ?? {};
+      if (!name || !String(name).trim()) {
+        return res.status(400).json({ error: 'الاسم مطلوب' });
+      }
+      if (!pin || !/^\d{4,6}$/.test(String(pin))) {
+        return res.status(400).json({ error: 'PIN يجب أن يكون 4-6 أرقام' });
+      }
+      const role_ = String(role ?? 'CASHIER').toUpperCase();
+      if (role_ === 'DEVELOPER') {
+        return res.status(403).json({ error: 'لا يمكن إنشاء حساب مطور من هنا' });
+      }
+      // PINs are how users sign in, so a duplicate would make logins ambiguous.
+      const all = await prisma.user.findMany({ select: { pin: true } });
+      for (const u of all) {
+        if (await bcrypt.compare(String(pin), u.pin)) {
+          return res.status(400).json({ error: 'هذا الـPIN مستخدم بالفعل' });
+        }
+      }
+      const created = await prisma.user.create({
+        data: {
+          name: String(name).trim(),
+          pin: await bcrypt.hash(String(pin), 10),
+          role: role_,
+          branchId: branchId || null,
+          phone: phone || null,
+          isActive: true,
+        },
+      });
+      return res.json({ success: true, id: created.id });
+    } catch (err: any) {
+      return fail(res, err, 'admindev POST /users');
+    }
+  });
+
+  // PUT /admindev/users/:id — edit and enable/disable
+  app.put('/admindev/users/:id', async (req, res) => {
+    const session = devSession(req);
+    if (!session) return res.status(401).json({ error: 'غير مصرح' });
+    try {
+      const { name, pin, role, branchId, phone, isActive } = req.body ?? {};
+      const user = await prisma.user.findUnique({ where: { id: req.params.id } });
+      if (!user) return res.status(404).json({ error: 'المستخدم غير موجود' });
+      if (user.role === 'DEVELOPER') {
+        return res.status(403).json({ error: 'لا يمكن تعديل حساب المطور من هنا' });
+      }
+
+      // Don't let the panel disable or demote the last remaining admin, and
+      // don't let the signed-in developer lock themselves out.
+      const losingAdmin =
+        String(user.role).toUpperCase() === 'ADMIN' &&
+        ((typeof role === 'string' && role.toUpperCase() !== 'ADMIN') ||
+          isActive === false);
+      if (losingAdmin) {
+        const activeAdmins = await prisma.user.count({
+          where: { role: 'ADMIN', isActive: true },
+        });
+        if (activeAdmins <= 1) {
+          return res
+            .status(400)
+            .json({ error: 'لا يمكن تعطيل أو تغيير دور آخر أدمن نشط' });
+        }
+      }
+      if (isActive === false && req.params.id === session.userId) {
+        return res.status(400).json({ error: 'لا يمكن تعطيل حسابك الخاص' });
+      }
+
+      const data: Record<string, unknown> = {};
+      if (typeof name === 'string' && name.trim()) data.name = name.trim();
+      if (typeof role === 'string' && role.trim()) {
+        const r = role.toUpperCase();
+        if (r === 'DEVELOPER') {
+          return res.status(403).json({ error: 'لا يمكن الترقية إلى مطور من هنا' });
+        }
+        data.role = r;
+      }
+      if (branchId !== undefined) data.branchId = branchId || null;
+      if (phone !== undefined) data.phone = phone || null;
+      if (typeof isActive === 'boolean') data.isActive = isActive;
+      if (pin !== undefined && String(pin).trim() !== '') {
+        if (!/^\d{4,6}$/.test(String(pin))) {
+          return res.status(400).json({ error: 'PIN يجب أن يكون 4-6 أرقام' });
+        }
+        const others = await prisma.user.findMany({
+          where: { id: { not: req.params.id } },
+          select: { pin: true },
+        });
+        for (const u of others) {
+          if (await bcrypt.compare(String(pin), u.pin)) {
+            return res.status(400).json({ error: 'هذا الـPIN مستخدم بالفعل' });
+          }
+        }
+        data.pin = await bcrypt.hash(String(pin), 10);
+      }
+
+      await prisma.user.update({ where: { id: req.params.id }, data });
+      return res.json({ success: true });
+    } catch (err: any) {
+      return fail(res, err, 'admindev PUT /users/:id');
+    }
+  });
+
   // DELETE /admindev/users/:id
   app.delete('/admindev/users/:id', async (req, res) => {
     const session = devSession(req);
@@ -879,6 +985,18 @@ export function buildApp(): express.Express {
     } catch (err: any) {
       return fail(res, err, 'admindev DELETE /users/:id');
     }
+  });
+
+  // POST /admindev/reset-data — proxies the developer-only reset.
+  // The panel used to call /api/admin/reset-data directly and got
+  // "Missing Authorization header" for the same cookie-vs-token reason.
+  app.post('/admindev/reset-data', async (req, res, next) => {
+    if (!devSession(req)) return res.status(401).json({ error: 'غير مصرح' });
+    // Re-enter the API router with a developer identity attached, so the
+    // reset logic itself stays in one place rather than being duplicated.
+    (req as any).user = { name: 'admindev', role: 'DEVELOPER' };
+    req.url = '/reset-data';
+    return adminRoutes(req, res, next);
   });
 
   // GET /admindev/branches/:id/impact — what a delete would destroy.
