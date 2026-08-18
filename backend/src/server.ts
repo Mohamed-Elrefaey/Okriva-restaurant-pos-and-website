@@ -339,6 +339,7 @@ export function buildApp(): express.Express {
               <td style="white-space:nowrap">
                 <button class="btn btn-edit btn-sm" onclick="openEditModal('${u.id}')">&#x270F; تعديل</button>
                 <button class="btn ${u.isActive ? 'btn-warning' : 'btn-success'} btn-sm" onclick="toggleActive('${u.id}', ${u.isActive})">${u.isActive ? '&#x1f4a4; تعطيل' : '&#x2705; تفعيل'}</button>
+                ${isSelf ? '' : `<button class="btn btn-danger btn-sm" onclick="deleteUser('${u.id}', ${JSON.stringify(u.name)})">&#x1f5d1; حذف</button>`}
               </td>
             </tr>`;
           }).join('')}
@@ -349,7 +350,7 @@ export function buildApp(): express.Express {
     <div class="card">
       <h2><span>&#x1f3e2;</span> الفروع</h2>
       <table>
-        <tr><th>#</th><th>الاسم (عربي)</th><th>الاسم (إنجليزي)</th><th>حالة الطلب</th><th>الاتصال (مباشر)</th><th>الكاشير</th><th>الشيفت</th></tr>
+        <tr><th>#</th><th>الاسم (عربي)</th><th>الاسم (إنجليزي)</th><th>حالة الطلب</th><th>الاتصال (مباشر)</th><th>الكاشير</th><th>الشيفت</th><th>الإجراءات</th></tr>
         ${branches.map((b: any, i: number) => {
           const s = b.status;
           const connLive = posLive;
@@ -361,6 +362,7 @@ export function buildApp(): express.Express {
             <td><span class="badge ${connLive ? 'badge-active' : 'badge-inactive'}">${connLive ? '&#x1f7e2; متصل' : '&#x1f534; منفصل'}</span></td>
             <td>${s ? `<span class="badge ${s.hasActiveCashier ? 'badge-active' : 'badge-inactive'}">${s.hasActiveCashier ? '&#x1f7e2; نشط' : '&#x1f534; غير نشط'}</span>` : '<span class="badge badge-inactive">—</span>'}</td>
             <td>${s ? `<span class="badge ${s.hasActiveShift ? 'badge-active' : 'badge-inactive'}">${s.hasActiveShift ? '&#x1f7e2; مفتوح' : '&#x1f534; مغلق'}</span>` : '<span class="badge badge-inactive">—</span>'}</td>
+            <td style="white-space:nowrap"><button class="btn btn-danger btn-sm" onclick="deleteBranch('${b.id}', ${JSON.stringify(b.nameAr || b.name)})">&#x1f5d1; حذف</button></td>
           </tr>`;
         }).join('')}
       </table>
@@ -789,6 +791,94 @@ export function buildApp(): express.Express {
     if (sessionId) adminSessions.delete(sessionId);
     res.clearCookie('admin_session');
     res.redirect('/admindev');
+  });
+
+  // ── Developer panel: destructive actions ───────────────────────────────
+  // These live under /admindev rather than /api/admin on purpose. The panel is
+  // a plain browser page authenticated by the admin_session cookie, while
+  // /api/admin is gated by posOrApiKey + requireRoles — so a cookie-only fetch
+  // from this page is rejected before it ever reaches the route. Hanging the
+  // actions off /admindev keeps one consistent auth story for the panel.
+
+  /** Shared guard: only a logged-in developer session may call these. */
+  function devSession(req: express.Request) {
+    return getSession(req.cookies?.admin_session);
+  }
+
+  // DELETE /admindev/users/:id
+  app.delete('/admindev/users/:id', async (req, res) => {
+    const session = devSession(req);
+    if (!session) return res.status(401).json({ error: 'غير مصرح' });
+    try {
+      const user = await prisma.user.findUnique({ where: { id: req.params.id } });
+      if (!user) return res.status(404).json({ error: 'المستخدم غير موجود' });
+      if (user.role === 'DEVELOPER') {
+        return res.status(403).json({ error: 'لا يمكن حذف حساب المطور' });
+      }
+      if (req.params.id === session.userId) {
+        return res.status(400).json({ error: 'لا يمكن حذف حسابك الخاص' });
+      }
+      if (String(user.role).toUpperCase() === 'ADMIN') {
+        const admins = await prisma.user.count({ where: { role: 'ADMIN' } });
+        if (admins <= 1) {
+          return res.status(400).json({ error: 'لا يمكن حذف آخر أدمن في النظام' });
+        }
+      }
+      await prisma.user.delete({ where: { id: req.params.id } });
+      return res.json({ success: true });
+    } catch (err: any) {
+      return fail(res, err, 'admindev DELETE /users/:id');
+    }
+  });
+
+  // GET /admindev/branches/:id/impact — what a delete would destroy.
+  // Deleting a branch cascades across ten tables, so the panel shows these
+  // numbers before asking for confirmation rather than after.
+  app.get('/admindev/branches/:id/impact', async (req, res) => {
+    if (!devSession(req)) return res.status(401).json({ error: 'غير مصرح' });
+    try {
+      const branchId = req.params.id;
+      const branch = await prisma.branch.findUnique({ where: { id: branchId } });
+      if (!branch) return res.status(404).json({ error: 'الفرع غير موجود' });
+      const [categories, products, areas, drivers, extras, customers, orders, users] =
+        await Promise.all([
+          prisma.category.count({ where: { branchId } }),
+          prisma.product.count({ where: { branchId } }),
+          prisma.area.count({ where: { branchId } }),
+          prisma.driver.count({ where: { branchId } }),
+          prisma.globalExtra.count({ where: { branchId } }),
+          prisma.customer.count({ where: { branchId } }),
+          prisma.order.count({ where: { branchId } }),
+          prisma.user.count({ where: { branchId } }),
+        ]);
+      return res.json({
+        branchName: branch.nameAr || branch.name,
+        categories, products, areas, drivers, extras, customers, orders, users,
+      });
+    } catch (err: any) {
+      return fail(res, err, 'admindev GET /branches/:id/impact');
+    }
+  });
+
+  // DELETE /admindev/branches/:id
+  app.delete('/admindev/branches/:id', async (req, res) => {
+    if (!devSession(req)) return res.status(401).json({ error: 'غير مصرح' });
+    try {
+      const branch = await prisma.branch.findUnique({ where: { id: req.params.id } });
+      if (!branch) return res.status(404).json({ error: 'الفرع غير موجود' });
+      const total = await prisma.branch.count();
+      if (total <= 1) {
+        return res
+          .status(400)
+          .json({ error: 'لا يمكن حذف آخر فرع — النظام يحتاج فرعاً واحداً على الأقل' });
+      }
+      // Cascades to categories, products, areas, drivers, extras, customers,
+      // orders, shifts, printers and offers by the schema's onDelete rules.
+      await prisma.branch.delete({ where: { id: req.params.id } });
+      return res.json({ success: true });
+    } catch (err: any) {
+      return fail(res, err, 'admindev DELETE /branches/:id');
+    }
   });
 
   // ── Static: serve uploaded product images ─────────────────────────────

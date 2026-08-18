@@ -787,7 +787,7 @@ class OfflineDatabaseService {
                 'delivery_fee': area['deliveryFee'],
                 'min_order': area['minOrder'] ?? 0,
                 'estimated_time': area['estimatedTime'] ?? 30,
-                'is_active': area['isActive'] ? 1 : 0,
+                'is_active': (area['isActive'] as bool? ?? true) ? 1 : 0,
               },
               where: 'id = ?',
               whereArgs: [id]);
@@ -801,7 +801,7 @@ class OfflineDatabaseService {
             'delivery_fee': area['deliveryFee'],
             'min_order': area['minOrder'] ?? 0,
             'estimated_time': area['estimatedTime'] ?? 30,
-            'is_active': area['isActive'] ? 1 : 0,
+            'is_active': (area['isActive'] as bool? ?? true) ? 1 : 0,
           });
         }
       }

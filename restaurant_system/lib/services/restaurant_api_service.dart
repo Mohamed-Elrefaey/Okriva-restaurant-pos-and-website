@@ -648,14 +648,23 @@ class RestaurantApiService implements ApiService {
 
   @override
   @override
+  /// Delivery areas for the active branch.
+  ///
+  /// Reads the public `/api/areas` route, not `/api/admin/areas`. Taking a
+  /// delivery order is ordinary cashier work, but the admin route is gated to
+  /// ADMIN/MANAGER/DEVELOPER — so on a cashier session it answered 403, this
+  /// method swallowed it and returned an empty list, and the address sheet
+  /// showed "لا توجد مناطق توصيل متاحة" with no clue why.
   Future<List<Area>> getAreas() async {
     _ensureToken('getAreas');
     try {
+      final uri = Uri.parse('${UrlHelper.getApiUrl()}/areas').replace(
+        queryParameters: {
+          if (_activeBranchId != null) 'branchId': _activeBranchId!,
+        },
+      );
       final response = await http
-          .get(
-            Uri.parse('${UrlHelper.getAdminApiUrl()}/areas'),
-            headers: _headers,
-          )
+          .get(uri, headers: _headers)
           .timeout(const Duration(seconds: 15));
       if (response.statusCode == 200) {
         return (jsonDecode(response.body) as List)

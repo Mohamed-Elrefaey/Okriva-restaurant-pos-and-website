@@ -4,7 +4,7 @@
 
 #define MyAppName "RestoPOS"
 #define MyAppNameAr "RestoPOS"
-#define MyAppVersion "1.0.30"
+#define MyAppVersion "1.0.32"
 #define MyAppPublisher "Cortex Studio"
 #define MyAppURL "https://cortexstudio.com"
 #define MyAppExeName "restaurant_system.exe"
@@ -29,7 +29,9 @@ DefaultGroupName={#MyAppName}
 
 ; Output installer file
 OutputDir=D:\projectss\QuickServe\pos resturant - only\QuickServe installer\output
-OutputBaseFilename=RestoPOS_Setup_1.0.30
+; Derived from MyAppVersion — it was hardcoded to 1.0.30, so every later build
+; kept overwriting a file named after an older version.
+OutputBaseFilename=RestoPOS_Setup_{#MyAppVersion}
 
 ; Appearance
 SetupIconFile={#IconFile}
