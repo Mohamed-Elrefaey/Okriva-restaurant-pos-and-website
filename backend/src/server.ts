@@ -7,7 +7,7 @@ import bcrypt from 'bcryptjs';
 
 import { SERVER_START_TIME }    from './constants';
 import { isPosSocketConnected } from './socket';
-import { getSession, adminSessions } from './session';
+import { getSession, createSession, revokeSession } from './session';
 
 import authRoutes        from './routes/auth';
 import restaurantsRoutes from './routes/restaurants';
@@ -501,6 +501,15 @@ export function buildApp(): express.Express {
   <script>
     var USERS = ${JSON.stringify(users.map((u: any) => ({ id: u.id, name: u.name, role: u.role, branchId: u.branchId, phone: u.phone, isActive: u.isActive })))};
 
+    // A dead session used to surface as a bare "غير مصرح" toast on a page that
+    // still looked signed in. Send the operator back to the login form instead.
+    function handleUnauthorized(status) {
+      if (status !== 401) return false;
+      showToast('انتهت الجلسة — جارٍ إعادة تسجيل الدخول', true);
+      setTimeout(function(){ location.href = '/admindev'; }, 1200);
+      return true;
+    }
+
     function showToast(msg, isError) {
       var t = document.getElementById('toast');
       t.textContent = msg;
@@ -516,9 +525,9 @@ export function buildApp(): express.Express {
       var data = { name: fd.get('name'), pin: fd.get('pin'), role: fd.get('role'), branchId: fd.get('branchId') || null, phone: fd.get('phone') || null, isActive: fd.get('isActive') === 'on' };
       if (!/^\\d{4,6}$/.test(data.pin)) { showToast('PIN يجب أن يكون 4-6 أرقام', true); return; }
       fetch('/admindev/users', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) })
-        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
+        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, status:r.status, json:j}; }); })
         .then(function(res){
-          if (!res.ok) { showToast(res.json.error || 'خطأ في الإضافة', true); return; }
+          if (!res.ok) { if (handleUnauthorized(res.status)) return; showToast(res.json.error || 'خطأ في الإضافة', true); return; }
           showToast('\\u2705 تم إضافة المستخدم بنجاح');
           setTimeout(function(){ location.reload(); }, 800);
         })
@@ -559,9 +568,9 @@ export function buildApp(): express.Express {
         data.pin = newPin;
       }
       fetch('/admindev/users/' + id, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) })
-        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
+        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, status:r.status, json:j}; }); })
         .then(function(res){
-          if (!res.ok) { showToast(res.json.error || 'خطأ في التحديث', true); return; }
+          if (!res.ok) { if (handleUnauthorized(res.status)) return; showToast(res.json.error || 'خطأ في التحديث', true); return; }
           showToast('\\u2705 تم تحديث المستخدم');
           closeEditModal();
           setTimeout(function(){ location.reload(); }, 800);
@@ -572,9 +581,9 @@ export function buildApp(): express.Express {
     // Toggle Active
     function toggleActive(id, current) {
       fetch('/admindev/users/' + id, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ isActive: !current }) })
-        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
+        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, status:r.status, json:j}; }); })
         .then(function(res){
-          if (!res.ok) { showToast(res.json.error || 'خطأ في التحديث', true); return; }
+          if (!res.ok) { if (handleUnauthorized(res.status)) return; showToast(res.json.error || 'خطأ في التحديث', true); return; }
           location.reload();
         })
         .catch(function(err){ showToast('خطأ: ' + err.message, true); });
@@ -584,9 +593,9 @@ export function buildApp(): express.Express {
     function deleteUser(id, name) {
       if (!confirm('حذف المستخدم "' + name + '" نهائياً؟\\n\\nلا يمكن التراجع عن هذا الإجراء.')) return;
       fetch('/admindev/users/' + id, { method:'DELETE' })
-        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
+        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, status:r.status, json:j}; }); })
         .then(function(res){
-          if (!res.ok) { showToast(res.json.error || 'تعذر الحذف', true); return; }
+          if (!res.ok) { if (handleUnauthorized(res.status)) return; showToast(res.json.error || 'تعذر الحذف', true); return; }
           location.reload();
         })
         .catch(function(err){ showToast('خطأ: ' + err.message, true); });
@@ -597,9 +606,9 @@ export function buildApp(): express.Express {
     // exactly what goes with it and asks the operator to type the branch name.
     function deleteBranch(id, name) {
       fetch('/admindev/branches/' + id + '/impact')
-        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
+        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, status:r.status, json:j}; }); })
         .then(function(res){
-          if (!res.ok) { showToast(res.json.error || 'تعذر قراءة بيانات الفرع', true); return; }
+          if (!res.ok) { if (handleUnauthorized(res.status)) return; showToast(res.json.error || 'تعذر قراءة بيانات الفرع', true); return; }
           var d = res.json;
           var lines = [
             'حذف الفرع "' + name + '" سيحذف نهائياً:',
@@ -622,9 +631,9 @@ export function buildApp(): express.Express {
             return;
           }
           return fetch('/admindev/branches/' + id, { method:'DELETE' })
-            .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
+            .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, status:r.status, json:j}; }); })
             .then(function(out){
-              if (!out.ok) { showToast(out.json.error || 'تعذر الحذف', true); return; }
+              if (!out.ok) { if (handleUnauthorized(out.status)) return; showToast(out.json.error || 'تعذر الحذف', true); return; }
               location.reload();
             });
         })
@@ -700,9 +709,9 @@ export function buildApp(): express.Express {
       showToast('&#x23f3; جاري حذف البيانات...');
 
       fetch('/admindev/reset-data', { method:'POST' })
-        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
+        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, status:r.status, json:j}; }); })
         .then(function(res){
-          if (!res.ok) { showToast(res.json.error || 'خطأ في إعادة الضبط', true); return; }
+          if (!res.ok) { if (handleUnauthorized(res.status)) return; showToast(res.json.error || 'خطأ في إعادة الضبط', true); return; }
           var d = res.json.deleted;
           var msg = '\\u2705 تم إعادة ضبط النظام بنجاح! \\n' +
             'تم حذف: ' + d.orders + ' طلب، ' + d.customers + ' عميل، ' + d.products + ' منتج، ' +
@@ -814,14 +823,14 @@ export function buildApp(): express.Express {
       return res.status(503).send('Developer dashboard is not configured.');
     }
     if (password === ADMIN_DEV_PASSWORD) {
-      const sessionId = Math.random().toString(36).substring(2) + Date.now().toString(36);
       let userId = '';
       try {
         const adminUser = await prisma.user.findFirst({ where: { role: 'ADMIN', isActive: true }, orderBy: { createdAt: 'asc' } });
         if (adminUser) userId = adminUser.id;
-        await prisma.$disconnect();
       } catch {}
-      adminSessions.set(sessionId, { expiry: Date.now() + 3600000, userId });
+      // Signed token rather than a server-side Map entry, so the session
+      // outlives a restart or redeploy.
+      const sessionId = createSession(userId);
       res.cookie('admin_session', sessionId, {
         httpOnly: true,
         sameSite: 'strict',
@@ -858,8 +867,7 @@ export function buildApp(): express.Express {
 
   // GET /admindev/logout — clear session
   app.get('/admindev/logout', (req, res) => {
-    const sessionId = req.cookies?.admin_session;
-    if (sessionId) adminSessions.delete(sessionId);
+    revokeSession(req.cookies?.admin_session);
     res.clearCookie('admin_session');
     res.redirect('/admindev');
   });
