@@ -1335,9 +1335,18 @@ class RestaurantApiService implements ApiService {
       Uri.parse('${UrlHelper.getAdminApiUrl()}/users/$id'),
       headers: _headers,
     );
-    // 200 = deleted on the server. 404 = already gone — treat as success so the
-    // local list is cleared too.
-    if (response.statusCode == 200 || response.statusCode == 404) return true;
+    if (response.statusCode == 200) return true;
+    // 404 used to be reported as success "because it's already gone". It isn't:
+    // a locally-created user carries a local id that the server never saw, so
+    // the delete 404s, the row disappears from the list, and the very next
+    // sync pulls the still-present server record straight back — the user
+    // "deleted" someone and watched them return. Say what actually happened.
+    if (response.statusCode == 404) {
+      throw Exception(
+        'هذا المستخدم غير موجود على السيرفر (رقم محلي مختلف) — '
+        'حدّث القائمة ثم احذفه من السجل الظاهر من السيرفر',
+      );
+    }
     // Surface the server's reason (e.g. last admin / developer) to the UI.
     String msg = 'تعذّر حذف المستخدم';
     try {

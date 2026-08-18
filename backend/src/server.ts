@@ -221,6 +221,26 @@ export function buildApp(): express.Express {
       const branchMap = new Map(branches.map((b: any) => [b.id, b.nameAr]));
       const currentUserId = getSession(req.cookies?.admin_session)?.userId || '';
 
+      /**
+       * A single-quoted JS string literal that is safe inside a double-quoted
+       * HTML attribute.
+       *
+       * The delete buttons previously interpolated `JSON.stringify(name)`,
+       * which emits double quotes — dropped into `onclick="…"` those closed the
+       * attribute early, so the handler never parsed and clicking the button
+       * did nothing at all, silently.
+       */
+      const jsArg = (value: unknown) =>
+        "'" +
+        String(value ?? '')
+          .replace(/\\/g, '\\\\')
+          .replace(/'/g, "\\'")
+          .replace(/\r?\n/g, ' ')
+          .replace(/&/g, '&amp;')
+          .replace(/"/g, '&quot;')
+          .replace(/</g, '&lt;') +
+        "'";
+
       // Logo display
       const logoHtml = restaurant?.logoUrl
         ? `<img src="${restaurant.logoUrl}" alt="Logo" style="max-height:60px;max-width:200px;border-radius:6px;vertical-align:middle">`
@@ -339,7 +359,7 @@ export function buildApp(): express.Express {
               <td style="white-space:nowrap">
                 <button class="btn btn-edit btn-sm" onclick="openEditModal('${u.id}')">&#x270F; تعديل</button>
                 <button class="btn ${u.isActive ? 'btn-warning' : 'btn-success'} btn-sm" onclick="toggleActive('${u.id}', ${u.isActive})">${u.isActive ? '&#x1f4a4; تعطيل' : '&#x2705; تفعيل'}</button>
-                ${isSelf ? '' : `<button class="btn btn-danger btn-sm" onclick="deleteUser('${u.id}', ${JSON.stringify(u.name)})">&#x1f5d1; حذف</button>`}
+                <button class="btn btn-danger btn-sm" onclick="deleteUser(${jsArg(u.id)}, ${jsArg(u.name)})">&#x1f5d1; حذف</button>
               </td>
             </tr>`;
           }).join('')}
@@ -362,7 +382,7 @@ export function buildApp(): express.Express {
             <td><span class="badge ${connLive ? 'badge-active' : 'badge-inactive'}">${connLive ? '&#x1f7e2; متصل' : '&#x1f534; منفصل'}</span></td>
             <td>${s ? `<span class="badge ${s.hasActiveCashier ? 'badge-active' : 'badge-inactive'}">${s.hasActiveCashier ? '&#x1f7e2; نشط' : '&#x1f534; غير نشط'}</span>` : '<span class="badge badge-inactive">—</span>'}</td>
             <td>${s ? `<span class="badge ${s.hasActiveShift ? 'badge-active' : 'badge-inactive'}">${s.hasActiveShift ? '&#x1f7e2; مفتوح' : '&#x1f534; مغلق'}</span>` : '<span class="badge badge-inactive">—</span>'}</td>
-            <td style="white-space:nowrap"><button class="btn btn-danger btn-sm" onclick="deleteBranch('${b.id}', ${JSON.stringify(b.nameAr || b.name)})">&#x1f5d1; حذف</button></td>
+            <td style="white-space:nowrap"><button class="btn btn-danger btn-sm" onclick="deleteBranch(${jsArg(b.id)}, ${jsArg(b.nameAr || b.name)})">&#x1f5d1; حذف</button></td>
           </tr>`;
         }).join('')}
       </table>
@@ -968,18 +988,13 @@ export function buildApp(): express.Express {
     try {
       const user = await prisma.user.findUnique({ where: { id: req.params.id } });
       if (!user) return res.status(404).json({ error: 'المستخدم غير موجود' });
-      if (user.role === 'DEVELOPER') {
-        return res.status(403).json({ error: 'لا يمكن حذف حساب المطور' });
-      }
-      if (req.params.id === session.userId) {
-        return res.status(400).json({ error: 'لا يمكن حذف حسابك الخاص' });
-      }
-      if (String(user.role).toUpperCase() === 'ADMIN') {
-        const admins = await prisma.user.count({ where: { role: 'ADMIN' } });
-        if (admins <= 1) {
-          return res.status(400).json({ error: 'لا يمكن حذف آخر أدمن في النظام' });
-        }
-      }
+
+      // The developer panel is the highest authority in the system, so it may
+      // delete any account — including the last admin or a developer. The
+      // browser asks for confirmation first; the server does not second-guess
+      // it. (Deleting every admin does leave the POS with no one to sign in
+      // as, which is why the confirmation spells that out.)
+      void session;
       await prisma.user.delete({ where: { id: req.params.id } });
       return res.json({ success: true });
     } catch (err: any) {
@@ -1034,12 +1049,9 @@ export function buildApp(): express.Express {
     try {
       const branch = await prisma.branch.findUnique({ where: { id: req.params.id } });
       if (!branch) return res.status(404).json({ error: 'الفرع غير موجود' });
-      const total = await prisma.branch.count();
-      if (total <= 1) {
-        return res
-          .status(400)
-          .json({ error: 'لا يمكن حذف آخر فرع — النظام يحتاج فرعاً واحداً على الأقل' });
-      }
+      // No last-branch guard: the developer panel is allowed to delete any
+      // branch. The confirmation dialog lists everything that goes with it and
+      // requires the branch name to be typed.
       // Cascades to categories, products, areas, drivers, extras, customers,
       // orders, shifts, printers and offers by the schema's onDelete rules.
       await prisma.branch.delete({ where: { id: req.params.id } });
