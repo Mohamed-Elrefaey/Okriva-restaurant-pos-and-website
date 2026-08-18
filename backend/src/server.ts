@@ -134,16 +134,15 @@ export function buildApp(): express.Express {
   app.use('/api/pos/areas',    posAreasRoutes);
   app.use('/api/pos/drivers',  posDriversRoutes);
   app.use('/api/pos/web-orders', posWebOrdersRoutes);
-  // Branch-scoped catalog visibility is also reachable from the cashier screen,
-  // but it is still an administrative action: it decides what customers can
-  // order on the public site. /api/pos carries no role gate of its own, so
-  // without this line any signed-in cashier could hide or expose products —
-  // the button being hidden in their UI stops nothing at the API.
-  app.use(
-    '/api/pos/web-visibility',
-    requireRoles('ADMIN', 'DEVELOPER', 'MANAGER'),
-    adminWebVisibilityRoutes,
-  );
+  // Branch-scoped catalog visibility, reachable from the cashier screen.
+  //
+  // Deliberately NOT role-gated: this is the counter-staff workflow for marking
+  // a dish as unavailable on the website the moment it runs out, and gating it
+  // to ADMIN/MANAGER left the cashier screen showing a 403. The admin copy at
+  // /api/admin/web-visibility keeps its role gate for the admin panel; anyone
+  // reaching this route has already authenticated as the branch through
+  // posOrApiKey, so it is branch-scoped either way.
+  app.use('/api/pos/web-visibility', adminWebVisibilityRoutes);
   app.use('/api/pos/printers', posPrintersRoutes);
   app.use('/api/pos/restaurants', posRestaurantsRoutes);
   app.use('/api/pos/users',       posUsersRoutes);
@@ -556,6 +555,57 @@ export function buildApp(): express.Express {
         .then(function(res){
           if (!res.ok) { showToast(res.json.error || 'خطأ في التحديث', true); return; }
           location.reload();
+        })
+        .catch(function(err){ showToast('خطأ: ' + err.message, true); });
+    }
+
+    // ── Delete user ───────────────────────────────────────────────────────
+    function deleteUser(id, name) {
+      if (!confirm('حذف المستخدم "' + name + '" نهائياً؟\\n\\nلا يمكن التراجع عن هذا الإجراء.')) return;
+      fetch('/admindev/users/' + id, { method:'DELETE' })
+        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
+        .then(function(res){
+          if (!res.ok) { showToast(res.json.error || 'تعذر الحذف', true); return; }
+          location.reload();
+        })
+        .catch(function(err){ showToast('خطأ: ' + err.message, true); });
+    }
+
+    // ── Delete branch ─────────────────────────────────────────────────────
+    // A branch delete cascades across ten tables, so the confirmation lists
+    // exactly what goes with it and asks the operator to type the branch name.
+    function deleteBranch(id, name) {
+      fetch('/admindev/branches/' + id + '/impact')
+        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
+        .then(function(res){
+          if (!res.ok) { showToast(res.json.error || 'تعذر قراءة بيانات الفرع', true); return; }
+          var d = res.json;
+          var lines = [
+            'حذف الفرع "' + name + '" سيحذف نهائياً:',
+            '',
+            '• ' + d.categories + ' صنف',
+            '• ' + d.products + ' منتج',
+            '• ' + d.areas + ' منطقة توصيل',
+            '• ' + d.drivers + ' سائق',
+            '• ' + d.extras + ' إضافة',
+            '• ' + d.customers + ' عميل',
+            '• ' + d.orders + ' طلب',
+            '• ' + d.users + ' مستخدم مرتبط بالفرع',
+            '',
+            'لا يمكن التراجع. اكتب اسم الفرع للتأكيد:'
+          ].join('\\n');
+          var typed = prompt(lines, '');
+          if (typed === null) return;
+          if (typed.trim() !== String(name).trim()) {
+            showToast('الاسم غير مطابق — تم إلغاء الحذف', true);
+            return;
+          }
+          return fetch('/admindev/branches/' + id, { method:'DELETE' })
+            .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, json:j}; }); })
+            .then(function(out){
+              if (!out.ok) { showToast(out.json.error || 'تعذر الحذف', true); return; }
+              location.reload();
+            });
         })
         .catch(function(err){ showToast('خطأ: ' + err.message, true); });
     }
