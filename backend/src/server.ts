@@ -7,7 +7,7 @@ import bcrypt from 'bcryptjs';
 
 import { SERVER_START_TIME }    from './constants';
 import { isPosSocketConnected } from './socket';
-import { getSession, createSession, revokeSession } from './session';
+import { getSession, createSession, revokeSession, inspectSession } from './session';
 
 import authRoutes        from './routes/auth';
 import restaurantsRoutes from './routes/restaurants';
@@ -189,6 +189,22 @@ export function buildApp(): express.Express {
 
   // ── Developer dashboard (password protected) ──────────────────────────
   const ADMIN_DEV_PASSWORD = process.env.ADMIN_DEV_PASSWORD ?? '';
+
+  /**
+   * Issue (or renew) the dashboard cookie.
+   *
+   * No `maxAge`, on purpose: this is a browser-session cookie, so closing the
+   * browser discards it and the next visit asks for the password again. The
+   * previous one-hour `maxAge` survived a restart of the browser, which is
+   * exactly the "it lets me straight in" behaviour we are removing.
+   */
+  function issueDevCookie(res: express.Response, userId: string) {
+    res.cookie('admin_session', createSession(userId), {
+      httpOnly: true,
+      sameSite: 'strict',
+      secure: process.env.NODE_ENV === 'production',
+    });
+  }
 
   async function renderDashboard(req: express.Request, res: express.Response) {
     try {
@@ -754,7 +770,17 @@ export function buildApp(): express.Express {
 
   // GET /admindev — show login or dashboard
   app.get('/admindev', (req, res) => {
-    if (!getSession(req.cookies?.admin_session)) {
+    const probe = inspectSession(req.cookies?.admin_session);
+    if (!probe.data) {
+      // A cookie that was presented but no longer verifies means the visit was
+      // interrupted — the idle window ran out, the operator signed out, or the
+      // dashboard password was rotated out from under it. Say so, instead of
+      // showing a bare form that reads as "your password was wrong".
+      const reason = probe.reason;
+      const endedNotice = reason === 'missing'
+        ? ''
+        : '<div class="notice">انتهت الجلسة. أدخل كلمة المرور للمتابعة.</div>';
+      if (reason !== 'missing') res.clearCookie('admin_session');
       // Surface the misconfiguration up-front instead of letting the operator
       // type a password and hit an opaque 503 from the POST handler. This is
       // a deployment setting (an env var), not something the app can fix
@@ -808,11 +834,13 @@ export function buildApp(): express.Express {
     button { background: #4CAF50; color: white; border: none; padding: 12px 20px; border-radius: 8px; cursor: pointer; font-size: 16px; width: 100%; font-weight: 600; }
     button:hover { background: #45a049; }
     .hint { color: #999; font-size: 12px; margin-top: 16px; direction: ltr; }
+    .notice { background: #fff4e5; color: #8a5300; border: 1px solid #ffd8a8; border-radius: 8px; padding: 10px 12px; margin-bottom: 18px; font-size: 14px; line-height: 1.7; }
   </style>
 </head>
 <body>
   <div class="login-box">
     <h2>&#x1f512; لوحة تحكم المطور</h2>
+    ${endedNotice}
     <form method="POST" action="/admindev/login">
       <input type="password" name="password" placeholder="كلمة المرور" autocomplete="off" required>
       <button type="submit">دخول</button>
@@ -839,13 +867,7 @@ export function buildApp(): express.Express {
       } catch {}
       // Signed token rather than a server-side Map entry, so the session
       // outlives a restart or redeploy.
-      const sessionId = createSession(userId);
-      res.cookie('admin_session', sessionId, {
-        httpOnly: true,
-        sameSite: 'strict',
-        secure: process.env.NODE_ENV === 'production',
-        maxAge: 3600000,
-      });
+      issueDevCookie(res, userId);
       return res.redirect('/admindev');
     }
     res.send(`<!DOCTYPE html>
@@ -888,14 +910,23 @@ export function buildApp(): express.Express {
   // from this page is rejected before it ever reaches the route. Hanging the
   // actions off /admindev keeps one consistent auth story for the panel.
 
-  /** Shared guard: only a logged-in developer session may call these. */
-  function devSession(req: express.Request) {
-    return getSession(req.cookies?.admin_session);
+  /**
+   * Shared guard: only a logged-in developer session may call these.
+   *
+   * Pass `res` to slide the idle window forward. Every authenticated action
+   * re-issues the cookie, so someone working continuously is never logged out
+   * mid-task while an abandoned tab still expires five minutes after its last
+   * action.
+   */
+  function devSession(req: express.Request, res?: express.Response) {
+    const session = getSession(req.cookies?.admin_session);
+    if (session && res) issueDevCookie(res, session.userId);
+    return session;
   }
 
   // POST /admindev/users — create
   app.post('/admindev/users', async (req, res) => {
-    if (!devSession(req)) return res.status(401).json({ error: 'غير مصرح' });
+    if (!devSession(req, res)) return res.status(401).json({ error: 'غير مصرح' });
     try {
       const { name, pin, role, branchId, phone } = req.body ?? {};
       if (!name || !String(name).trim()) {
@@ -933,7 +964,7 @@ export function buildApp(): express.Express {
 
   // PUT /admindev/users/:id — edit and enable/disable
   app.put('/admindev/users/:id', async (req, res) => {
-    const session = devSession(req);
+    const session = devSession(req, res);
     if (!session) return res.status(401).json({ error: 'غير مصرح' });
     try {
       const { name, pin, role, branchId, phone, isActive } = req.body ?? {};
@@ -1000,7 +1031,7 @@ export function buildApp(): express.Express {
 
   // DELETE /admindev/users/:id
   app.delete('/admindev/users/:id', async (req, res) => {
-    const session = devSession(req);
+    const session = devSession(req, res);
     if (!session) return res.status(401).json({ error: 'غير مصرح' });
     try {
       const user = await prisma.user.findUnique({ where: { id: req.params.id } });
@@ -1023,7 +1054,7 @@ export function buildApp(): express.Express {
   // The panel used to call /api/admin/reset-data directly and got
   // "Missing Authorization header" for the same cookie-vs-token reason.
   app.post('/admindev/reset-data', async (req, res, next) => {
-    if (!devSession(req)) return res.status(401).json({ error: 'غير مصرح' });
+    if (!devSession(req, res)) return res.status(401).json({ error: 'غير مصرح' });
     // Re-enter the API router with a developer identity attached, so the
     // reset logic itself stays in one place rather than being duplicated.
     (req as any).user = { name: 'admindev', role: 'DEVELOPER' };
@@ -1035,7 +1066,7 @@ export function buildApp(): express.Express {
   // Deleting a branch cascades across ten tables, so the panel shows these
   // numbers before asking for confirmation rather than after.
   app.get('/admindev/branches/:id/impact', async (req, res) => {
-    if (!devSession(req)) return res.status(401).json({ error: 'غير مصرح' });
+    if (!devSession(req, res)) return res.status(401).json({ error: 'غير مصرح' });
     try {
       const branchId = req.params.id;
       const branch = await prisma.branch.findUnique({ where: { id: branchId } });
@@ -1062,7 +1093,7 @@ export function buildApp(): express.Express {
 
   // DELETE /admindev/branches/:id
   app.delete('/admindev/branches/:id', async (req, res) => {
-    if (!devSession(req)) return res.status(401).json({ error: 'غير مصرح' });
+    if (!devSession(req, res)) return res.status(401).json({ error: 'غير مصرح' });
     try {
       const branch = await prisma.branch.findUnique({ where: { id: req.params.id } });
       if (!branch) return res.status(404).json({ error: 'الفرع غير موجود' });
