@@ -346,17 +346,19 @@ class _CartPanelState extends State<CartPanel> {
       if (customerPhone.isNotEmpty && customerRestaurantId.isNotEmpty) {
         final deliveryAddress = orderData['deliveryAddress'] as String? ?? '';
         final areaId = orderData['areaId'] as String? ?? '';
-        if (deliveryAddress.isNotEmpty) {
-          _saveDeliveryAddressAsCustomerAddress(
-            customerPhone: customerPhone,
-            customerName: resolvedCustomerName,
-            deliveryAddress: deliveryAddress,
-            areaId: areaId,
-            restaurantId: customerRestaurantId,
-            api: api,
-            hasCustomer: hasCustomer,
-          );
-        }
+        // Runs for every order carrying a phone, not only deliveries. Gating
+        // this on the address meant a pickup order registered no customer at
+        // all: the same number typed on the next order came back unknown,
+        // because nothing had ever written the row.
+        _saveDeliveryAddressAsCustomerAddress(
+          customerPhone: customerPhone,
+          customerName: resolvedCustomerName,
+          deliveryAddress: deliveryAddress,
+          areaId: areaId,
+          restaurantId: customerRestaurantId,
+          api: api,
+          hasCustomer: hasCustomer,
+        );
       }
 
       // ── الخطوة 2: طباعة المطبخ فوراً من البيانات المحلية ──────
@@ -552,6 +554,7 @@ class _CartPanelState extends State<CartPanel> {
     RestaurantApiService? api,
     bool hasCustomer = false,
   }) async {
+    if (customerPhone.trim().isEmpty) return;
     try {
       var customerId = '';
       final existing = await OfflineDatabaseService.getCustomer(
@@ -560,6 +563,17 @@ class _CartPanelState extends State<CartPanel> {
       );
       if (existing != null) {
         customerId = existing['id'] as String? ?? '';
+        // Fill in a name that was missing. saveCustomer deliberately keeps the
+        // original name once one is set — phone is the identity — but a row
+        // created without one should still be able to acquire it.
+        final storedName = (existing['name'] as String? ?? '').trim();
+        if (storedName.isEmpty && customerName.trim().isNotEmpty) {
+          await OfflineDatabaseService.saveCustomer({
+            'id': customerId,
+            'phone': customerPhone,
+            'name': customerName.trim(),
+          }, restaurantId);
+        }
       } else {
         customerId = const Uuid().v4();
         await OfflineDatabaseService.saveCustomer({
@@ -569,6 +583,9 @@ class _CartPanelState extends State<CartPanel> {
         }, restaurantId);
       }
       if (customerId.isEmpty) return;
+      // A pickup order has no address to file. The customer row above is the
+      // point of this call now, so stop here rather than writing a blank one.
+      if (deliveryAddress.trim().isEmpty) return;
       // Reuse the row when this customer has ordered to this address before.
       // A fresh timestamped id every time meant the same street produced a new
       // row per order, so the address list grew a duplicate on every visit.
