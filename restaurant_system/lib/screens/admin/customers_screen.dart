@@ -86,23 +86,39 @@ class _CustomersScreenState extends State<CustomersScreen>
   /// column shows something true rather than a dash for nearly everyone.
   Future<void> _fillAddressesFromHistory(List<Map<String, dynamic>> rows) async {
     for (final row in rows) {
-      final existing = (row['addresses'] as List?) ?? const [];
-      if (existing.isNotEmpty) continue;
       final phone = (row['phone'] as String? ?? '').trim();
       if (phone.isEmpty) continue;
       try {
+        // Merged rather than used only as a fallback. Some addresses live in
+        // customer_address and others exist only in the order history, so
+        // taking one source and stopping showed a subset — typically just the
+        // first address ever saved, while the till listed the rest.
+        final merged = <String, Map<String, dynamic>>{};
+        for (final a in ((row['addresses'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>()) {
+          final key = (a['address'] as String? ?? '').trim();
+          if (key.isNotEmpty) merged[key] = a;
+        }
         final history =
             await OfflineDatabaseService.getCustomerAddressesFromOrders(phone);
-        row['addresses'] = [
-          for (var i = 0; i < history.length; i++)
-            {
-              'label': '',
-              'address': history[i]['address'] as String? ?? '',
-              'building': '',
-              'landmark': '',
-              'is_default': i == 0 ? 1 : 0,
-            },
-        ];
+        for (final h in history) {
+          final key = (h['address'] as String? ?? '').trim();
+          if (key.isEmpty || merged.containsKey(key)) continue;
+          merged[key] = {
+            'label': '',
+            'address': key,
+            'building': '',
+            'landmark': '',
+            'is_default': 0,
+          };
+        }
+        final list = merged.values.toList();
+        // Guarantee exactly one default so the star means something.
+        if (list.isNotEmpty &&
+            !list.any((a) => (a['is_default'] as int? ?? 0) == 1)) {
+          list.first['is_default'] = 1;
+        }
+        row['addresses'] = list;
       } catch (e) {
         Log.w('Customers', '_fillAddressesFromHistory failed for $phone', e);
       }
@@ -692,7 +708,7 @@ class _CustomersScreenState extends State<CustomersScreen>
                       const SizedBox(height: 20),
                       _addressesSection(r),
                       const SizedBox(height: 20),
-                      _ordersSection(r['id'] as String),
+                      _ordersSection(r['phone'] as String? ?? ''),
                     ],
                   ),
                 ),
@@ -818,9 +834,15 @@ class _CustomersScreenState extends State<CustomersScreen>
     ]);
   }
 
-  Widget _ordersSection(String customerId) {
+  /// Past orders, read from SQLite by phone.
+  ///
+  /// This used to ask the server for orders under the customer's id. An order
+  /// rung up at the till carries no server customer id, so the section was
+  /// empty for exactly the customers this screen is about. Phone is the key
+  /// the orders actually carry.
+  Widget _ordersSection(String phone) {
     final branchId = _currentBranchId;
-    if (branchId == null) return const SizedBox.shrink();
+    if (branchId == null || phone.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -831,9 +853,7 @@ class _CustomersScreenState extends State<CustomersScreen>
                 ?.copyWith(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         FutureBuilder<List<Order>>(
-          future: context
-              .read<RestaurantApiService>()
-              .getBranchCustomerOrders(branchId, customerId),
+          future: LocalDatabase.getOrdersByCustomerPhone(phone),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(

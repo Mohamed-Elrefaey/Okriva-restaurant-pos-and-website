@@ -239,7 +239,6 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           branchId.isNotEmpty ? branchId : 'default',
         );
         final activeShiftId = activeShift?['id'] as String?;
-        final isPickup = order.orderType.toUpperCase().startsWith('PICKUP');
 
         final orderToSave = <String, dynamic>{
           'id': localId,
@@ -247,7 +246,10 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           'restaurantId': branchId,
           'orderNumber': order.orderNumber,
           'type': order.orderType,
-          'status': isPickup ? 'COMPLETED' : 'ACCEPTED',
+          // Accepting a web order settles it, delivery included. Filing
+          // delivery as ACCEPTED and unpaid parked every one of them in the
+          // unpaid list with nothing left to collect.
+          'status': 'COMPLETED',
           'source': 'WEB',
           'customerName': order.customerName,
           'customerPhone': order.customerPhone,
@@ -257,7 +259,7 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           'subtotal': order.subtotal,
           'total': order.total,
           'notes': order.notes,
-          'isPaid': isPickup || order.isPaid,
+          'isPaid': true,
           'isSynced': true,
           'createdAt': order.createdAt.toIso8601String(),
           'shiftId': ?activeShiftId,

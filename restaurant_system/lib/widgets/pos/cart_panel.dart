@@ -79,6 +79,37 @@ class _CartPanelState extends State<CartPanel> {
     //    If the customer is found but has no cached addresses, save them as a
     //    fallback and fall through to the API call so addresses are fetched and
     //    cached on the spot (the initial bulk sync typically omits address data).
+    /// Union of stored addresses and those appearing in the order history,
+    /// keyed on the address text so the same street is not listed twice.
+    Future<List<Map<String, dynamic>>> mergeWithOrderHistory(
+      List<Map<String, dynamic>> stored,
+      String customerId,
+    ) async {
+      final merged = <String, Map<String, dynamic>>{};
+      for (final a in stored) {
+        final key = (a['address'] as String? ?? '').trim();
+        if (key.isNotEmpty) merged[key] = a;
+      }
+      try {
+        final history =
+            await OfflineDatabaseService.getCustomerAddressesFromOrders(phone);
+        for (final h in history) {
+          final key = (h['address'] as String? ?? '').trim();
+          if (key.isEmpty || merged.containsKey(key)) continue;
+          merged[key] = {
+            'id': 'hist_${customerId}_${merged.length}',
+            'customerId': customerId,
+            'areaId': h['area_id'],
+            'address': key,
+            'isDefault': false,
+          };
+        }
+      } catch (e) {
+        Log.w('CartPanel', 'mergeWithOrderHistory failed', e);
+      }
+      return merged.values.toList();
+    }
+
     Customer? localCustomer;
     if (restaurantId.isNotEmpty) {
       try {
@@ -88,13 +119,21 @@ class _CartPanelState extends State<CartPanel> {
         );
         if (row != null) {
           final customerId = row['id'] as String? ?? '';
-          final addresses = await loadLocalAddresses(customerId);
+          // Merge the saved addresses with those seen only in order history.
+          // Taking one source and stopping showed a subset — the stored rows
+          // hold the first address ever saved, while later ones typed at the
+          // till exist only on the orders themselves.
+          final addresses = await mergeWithOrderHistory(
+            await loadLocalAddresses(customerId),
+            customerId,
+          );
           // Count the orders this device holds rather than trusting the
           // stored column: total_orders is only written from a server
           // response, so it stays at whatever the last sync said — commonly
           // zero — no matter how many times the customer orders at the till.
-          final stats =
-              await OfflineDatabaseService.getCustomerOrderStats(phone);
+          final stats = await OfflineDatabaseService.getCustomerOrderStats(
+            phone,
+          );
           final storedOrders = (row['total_orders'] as num?)?.toInt() ?? 0;
           final storedSpent = (row['total_spent'] as num?)?.toDouble() ?? 0.0;
           final countedOrders = (stats['orders'] ?? 0).toInt();
@@ -106,10 +145,12 @@ class _CartPanelState extends State<CartPanel> {
             // Whichever is larger: the device may hold orders the server has
             // not seen yet, and the server may hold history this device never
             // synced. Neither source alone is complete.
-            'totalOrders':
-                countedOrders > storedOrders ? countedOrders : storedOrders,
-            'totalSpent':
-                countedSpent > storedSpent ? countedSpent : storedSpent,
+            'totalOrders': countedOrders > storedOrders
+                ? countedOrders
+                : storedOrders,
+            'totalSpent': countedSpent > storedSpent
+                ? countedSpent
+                : storedSpent,
             'firstOrderAt': row['first_order_at'],
             'lastOrderAt': row['last_order_at'],
             'addresses': addresses,
@@ -142,8 +183,9 @@ class _CartPanelState extends State<CartPanel> {
           // ordinary case for someone served at the till — and it used to omit
           // the totals entirely, so the model fell back to its zero defaults
           // and a returning customer always read "0 orders".
-          final orderStats =
-              await OfflineDatabaseService.getCustomerOrderStats(phone);
+          final orderStats = await OfflineDatabaseService.getCustomerOrderStats(
+            phone,
+          );
           final base = Customer.fromJson({
             'id': customerId,
             'phone': phone,
@@ -165,8 +207,8 @@ class _CartPanelState extends State<CartPanel> {
           // sale was then refused with "يرجى اختيار منطقة التوصيل".
           final history =
               await OfflineDatabaseService.getCustomerAddressesFromOrders(
-            phone,
-          );
+                phone,
+              );
           if (history.isNotEmpty) {
             localCustomer = Customer(
               id: localCustomer.id,
@@ -202,8 +244,9 @@ class _CartPanelState extends State<CartPanel> {
         // Same reconciliation as the local branch: orders taken at this till
         // and not yet synced would otherwise vanish from the count the moment
         // the server answers.
-        final apiStats =
-            await OfflineDatabaseService.getCustomerOrderStats(phone);
+        final apiStats = await OfflineDatabaseService.getCustomerOrderStats(
+          phone,
+        );
         final apiCounted = (apiStats['orders'] ?? 0).toInt();
         final apiCountedSpent = (apiStats['spent'] ?? 0).toDouble();
         final customer = Customer(
@@ -328,13 +371,12 @@ class _CartPanelState extends State<CartPanel> {
         resolvedCustomerName = customerName;
       }
 
-      final orderType = (payload['type'] as String? ?? '').toUpperCase();
-      // Every pickup order is completed and paid at confirmation time,
-      // regardless of whether it originated as PICKUP_UNPAID.
-      final bool localIsPaid = orderType.startsWith('PICKUP');
-      // ACCEPTED = active unpaid order visible in UnpaidOrdersScreen.
-      // COMPLETED = paid immediately (customer present pickup).
-      final String localStatus = localIsPaid ? 'COMPLETED' : 'ACCEPTED';
+      // Confirming an order at the till means it is done and settled — for
+      // delivery as much as pickup. Delivery used to be filed as ACCEPTED and
+      // unpaid, which left every delivery sitting in the unpaid list even
+      // though the money had been taken.
+      final bool localIsPaid = true;
+      final String localStatus = 'COMPLETED';
 
       // ── رقم الطلب المحلي: يُنشأ فوراً حتى بدون اتصال ────────
       final activeShift = await ShiftService.getActiveShift(
@@ -415,10 +457,6 @@ class _CartPanelState extends State<CartPanel> {
         }
       }
 
-      // ── إشعار فوري لصفحة الطلبات غير المدفوعة ────────────────
-      // يجعل الطلب يظهر فوراً بدون انتظار 5 ثواني للـ poll timer
-      if (!localIsPaid) posProvider.notifyLocalOrderCreated();
-
       // ── الخطوة 2: طباعة المطبخ فوراً من البيانات المحلية ──────
       // تطبع حتى في وضع عدم الاتصال — لا حاجة لانتظار السيرفر
       _printKitchenFromLocal(
@@ -447,64 +485,19 @@ class _CartPanelState extends State<CartPanel> {
       cart.clearCart();
 
       // ── الخطوة 3: إرسال للسيرفر ──────────────────────────────
-      if (localIsPaid) {
-        _syncOrderToServer(
-          api: api,
-          orderData: orderData,
-          localId: localId,
-          localSimpleOrderNumber: localOrderNumber,
-          customerPhone: customerPhone,
-          customerName: resolvedCustomerName,
-          hasCustomer: hasCustomer,
-          restaurantId: customerRestaurantId,
-        );
-      } else {
-        // Save new customer record for offline lookup (best-effort).
-        // Phone = unique key: only pass name for genuinely new customers.
-        if (customerPhone.isNotEmpty &&
-            !hasCustomer &&
-            customerRestaurantId.isNotEmpty) {
-          final savedName = await _getSavedCustomerName(
-            customerPhone,
-            customerRestaurantId,
-          );
-          final nameToSend =
-              savedName ?? (customerName.isNotEmpty ? customerName : null);
-          final deliveryAddress = orderData['deliveryAddress'] as String? ?? '';
-          final areaId = orderData['areaId'] as String? ?? '';
-          final addressPayload = deliveryAddress.isNotEmpty
-              ? <String, dynamic>{
-                  'address': deliveryAddress,
-                  if (areaId.isNotEmpty) 'areaId': areaId,
-                }
-              : null;
-          if (nameToSend != null) {
-            api
-                .findOrCreateCustomer(
-                  customerPhone,
-                  name: nameToSend,
-                  address: addressPayload,
-                )
-                .then((customer) {
-                  OfflineDatabaseService.saveCustomer(
-                    customer.toJson(),
-                    customerRestaurantId,
-                  ).catchError((_) {});
-                })
-                .catchError((_) {});
-          } else {
-            api
-                .findOrCreateCustomer(customerPhone, address: addressPayload)
-                .then((customer) {
-                  OfflineDatabaseService.saveCustomer(
-                    customer.toJson(),
-                    customerRestaurantId,
-                  ).catchError((_) {});
-                })
-                .catchError((_) {});
-          }
-        }
-      }
+      // Unconditional now that every order is settled on confirmation. The
+      // old else-branch registered the customer for unpaid orders; that work
+      // already happens inside _syncOrderToServer, so nothing is lost.
+      _syncOrderToServer(
+        api: api,
+        orderData: orderData,
+        localId: localId,
+        localSimpleOrderNumber: localOrderNumber,
+        customerPhone: customerPhone,
+        customerName: resolvedCustomerName,
+        hasCustomer: hasCustomer,
+        restaurantId: customerRestaurantId,
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -677,8 +670,9 @@ class _CartPanelState extends State<CartPanel> {
       // Reuse the row when this customer has ordered to this address before.
       // A fresh timestamped id every time meant the same street produced a new
       // row per order, so the address list grew a duplicate on every visit.
-      final saved =
-          await OfflineDatabaseService.getCustomerAddresses(customerId);
+      final saved = await OfflineDatabaseService.getCustomerAddresses(
+        customerId,
+      );
       final match = saved.where(
         (a) => (a['address'] as String? ?? '').trim() == deliveryAddress.trim(),
       );

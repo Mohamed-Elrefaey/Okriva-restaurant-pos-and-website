@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:bcrypt/bcrypt.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:quickserve_shared/models/order_model.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -3619,6 +3620,38 @@ class LocalDatabase {
     }
 
     Log.d('LocalDatabase', 'deleteOrdersByIds: deleted ${ids.length} order(s)');
+  }
+
+  /// A customer's past orders, newest first, keyed on phone.
+  ///
+  /// Phone is what an order actually carries: a sale rung up at the till has no
+  /// server customer id, so looking orders up by id returned nothing for the
+  /// very customers created here.
+  static Future<List<Order>> getOrdersByCustomerPhone(String phone) async {
+    if (phone.isEmpty) return const [];
+    final db = await _db;
+    final rows = await db.query(
+      '"order"',
+      where: 'customer_phone = ? AND COALESCE(deleted, 0) = 0',
+      whereArgs: [phone],
+      orderBy: 'created_at DESC',
+      limit: 50,
+    );
+    if (rows.isEmpty) return const [];
+
+    final ids = rows.map((r) => r['id'] as String).toList();
+    final itemsById = await getItemsByOrderIds(ids);
+    final orders = <Order>[];
+    for (final raw in rows) {
+      try {
+        final map = Map<String, dynamic>.from(raw);
+        map['items'] = itemsById[map['id']] ?? [];
+        orders.add(Order.fromJson(map));
+      } catch (e) {
+        Log.w('LocalDatabase', 'getOrdersByCustomerPhone: skipped a row', e);
+      }
+    }
+    return orders;
   }
 
   /// Marks a shift as archived (closed) without deleting it or its orders.
