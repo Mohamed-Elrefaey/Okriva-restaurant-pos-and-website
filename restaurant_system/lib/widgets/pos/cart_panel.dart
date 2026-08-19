@@ -32,8 +32,18 @@ class _CartPanelState extends State<CartPanel> {
     final auth = context.read<AuthProvider>();
     final api = context.read<RestaurantApiService>();
     final branchProvider = context.read<BranchProvider>();
-    final restaurantId =
+    // Resolve the same way the write path does. Customer rows are saved under
+    // LocalDatabase.ensureOrderRestaurantId(), which reads the restaurant
+    // table, while this lookup used BranchProvider.restaurantId — and
+    // LocalAuthService can set that to the branch id instead. When the two
+    // disagreed the customer was written under one key and searched under
+    // another, so the lookup found nothing, fell through to reconstructing the
+    // customer from order history, and offered a single address with no area.
+    final fallbackId =
         branchProvider.restaurantId ?? auth.currentUser?.restaurantId ?? '';
+    final restaurantId = await LocalDatabase.ensureOrderRestaurantId(
+      branchProvider.branchId ?? fallbackId,
+    );
 
     // Helper: load address rows from local DB and map to camelCase JSON list
     Future<List<Map<String, dynamic>>> loadLocalAddresses(
@@ -664,8 +674,23 @@ class _CartPanelState extends State<CartPanel> {
         }, restaurantId);
       }
       if (customerId.isEmpty) return;
-      final addrId =
-          'del_${customerId}_${DateTime.now().millisecondsSinceEpoch}';
+      // Reuse the row when this customer has ordered to this address before.
+      // A fresh timestamped id every time meant the same street produced a new
+      // row per order, so the address list grew a duplicate on every visit.
+      final saved =
+          await OfflineDatabaseService.getCustomerAddresses(customerId);
+      final match = saved.where(
+        (a) => (a['address'] as String? ?? '').trim() == deliveryAddress.trim(),
+      );
+      final existingAddr = match.isNotEmpty ? match.first : null;
+      final addrId = existingAddr != null
+          ? existingAddr['id'] as String
+          : 'del_${customerId}_${DateTime.now().millisecondsSinceEpoch}';
+      // Re-saving a known address must not disturb which one is the default;
+      // computing the flag fresh cleared it from the row that already held it.
+      final isDefault = existingAddr != null
+          ? (existingAddr['is_default'] as int? ?? 0) == 1
+          : saved.isEmpty;
       await OfflineDatabaseService.saveCustomerAddress({
         'id': addrId,
         'customerId': customerId,
@@ -673,8 +698,10 @@ class _CartPanelState extends State<CartPanel> {
         'address': deliveryAddress,
         'areaId': areaId,
         'area_id': areaId,
-        'isDefault': true,
-        'is_default': 1,
+        // Only the first address on file is the default. Marking every one
+        // default left the flag meaningless and the star on all of them.
+        'isDefault': isDefault,
+        'is_default': isDefault ? 1 : 0,
       });
 
       // Sync address to server (best-effort) — dedup is handled on the server

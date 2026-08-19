@@ -71,8 +71,6 @@ class _CustomersScreenState extends State<CustomersScreen>
               'label': a.label ?? '',
               'address': a.address,
               'building': a.building ?? '',
-              'floor': a.floor ?? '',
-              'apartment': a.apartment ?? '',
               'landmark': a.landmark ?? '',
               'is_default': a.isDefault ? 1 : 0,
             })
@@ -101,8 +99,6 @@ class _CustomersScreenState extends State<CustomersScreen>
               'label': '',
               'address': history[i]['address'] as String? ?? '',
               'building': '',
-              'floor': '',
-              'apartment': '',
               'landmark': '',
               'is_default': i == 0 ? 1 : 0,
             },
@@ -135,11 +131,21 @@ class _CustomersScreenState extends State<CustomersScreen>
     final api = context.read<RestaurantApiService>();
     final provider = context.read<CustomersProvider>();
 
-    // Push local customers to server first so Admin Panel sees them
+    // Local first. Customers are created at the till and live in SQLite; the
+    // server holds only what has been pushed to it, so loading from the server
+    // showed fewer customers than the branch actually has and wiped out the
+    // addresses recorded here. The upload still runs, but it no longer decides
+    // what this screen displays.
+    try {
+      await _loadFromLocal();
+    } catch (e) {
+      Log.w('Customers', '_loadFromLocal failed', e);
+    }
+
     try {
       await api.syncCustomersToServer();
     } catch (e) {
-      Log.w('Customers', '_load failed', e);
+      Log.w('Customers', 'syncCustomersToServer failed', e);
     }
 
     try {
@@ -151,16 +157,75 @@ class _CustomersScreenState extends State<CustomersScreen>
           .toList();
       await _fillAddressesFromHistory(rows);
       if (!mounted) return;
-      setState(() {
-        _all = rows;
-        _applyFilter();
-      });
+      // Only replace what is on screen if the server actually returned
+      // something; an empty or failed response must not blank a populated list.
+      if (rows.isNotEmpty) {
+        setState(() {
+          _all = rows;
+          _applyFilter();
+        });
+      }
 
-      // Sync to local SQLite for offline resilience
       _syncToLocalCache(branchId);
     } catch (e) {
       Log.e('Customers', 'CustomersScreen: failed to load customers: $e');
     }
+  }
+
+  /// Build the table straight from SQLite, so the screen is populated before
+  /// any network call and stays correct when there is no network at all.
+  Future<void> _loadFromLocal() async {
+    final restaurantId = await LocalDatabase.resolveRestaurantId();
+    if (restaurantId == null || restaurantId.isEmpty) return;
+    final local = await OfflineDatabaseService.searchCustomers(restaurantId);
+    if (local.isEmpty || !mounted) return;
+
+    final rows = <Map<String, dynamic>>[];
+    for (final c in local) {
+      final id = c['id'] as String? ?? '';
+      final addresses =
+          id.isEmpty ? const [] : await OfflineDatabaseService.getCustomerAddresses(id);
+      rows.add({
+        'id': id,
+        'name': c['name'] as String? ?? '',
+        'phone': c['phone'] as String? ?? '',
+        'total_orders': (c['total_orders'] as num?)?.toInt() ?? 0,
+        'total_spent': (c['total_spent'] as num?)?.toDouble() ?? 0.0,
+        'last_order_at': c['last_order_at'],
+        'is_active': 1,
+        'addresses': [
+          for (final a in addresses)
+            {
+              'label': a['label'] ?? '',
+              'address': a['address'] ?? '',
+              'building': a['building'] ?? '',
+              'landmark': a['landmark'] ?? '',
+              'is_default': (a['is_default'] as int?) ?? 0,
+            },
+        ],
+      });
+    }
+
+    // Counts are kept live from the orders table for the same reason the till
+    // does it: total_orders only moves when the server says so.
+    for (final row in rows) {
+      final phone = (row['phone'] as String? ?? '').trim();
+      if (phone.isEmpty) continue;
+      final stats = await OfflineDatabaseService.getCustomerOrderStats(phone);
+      final counted = (stats['orders'] ?? 0).toInt();
+      final countedSpent = (stats['spent'] ?? 0).toDouble();
+      if (counted > (row['total_orders'] as int)) row['total_orders'] = counted;
+      if (countedSpent > (row['total_spent'] as double)) {
+        row['total_spent'] = countedSpent;
+      }
+    }
+
+    await _fillAddressesFromHistory(rows);
+    if (!mounted) return;
+    setState(() {
+      _all = rows.where(_isValid).toList();
+      _applyFilter();
+    });
   }
 
   Future<void> _syncToLocalCache(String branchId) async {

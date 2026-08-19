@@ -1,10 +1,10 @@
-; ═══════════════════════════════════════════════════════
-; RestoPOS — Windows Installer Script
-; ═══════════════════════════════════════════════════════
+﻿; â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+; RestoPOS â€” Windows Installer Script
+; â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 #define MyAppName "RestoPOS"
 #define MyAppNameAr "RestoPOS"
-#define MyAppVersion "1.0.41"
+#define MyAppVersion "1.0.42"
 #define MyAppPublisher "Cortex Studio"
 #define MyAppURL "https://cortexstudio.com"
 #define MyAppExeName "restaurant_system.exe"
@@ -29,7 +29,7 @@ DefaultGroupName={#MyAppName}
 
 ; Output installer file
 OutputDir=D:\projectss\QuickServe\pos resturant - only\QuickServe installer\output
-; Derived from MyAppVersion — it was hardcoded to 1.0.30, so every later build
+; Derived from MyAppVersion â€” it was hardcoded to 1.0.30, so every later build
 ; kept overwriting a file named after an older version.
 OutputBaseFilename=RestoPOS_Setup_{#MyAppVersion}
 
@@ -51,7 +51,7 @@ PrivilegesRequired=admin
 UninstallDisplayName={#MyAppName}
 CreateUninstallRegKey=yes
 
-; Architecture — 64-bit only, install to C:\Program Files (not x86)
+; Architecture â€” 64-bit only, install to C:\Program Files (not x86)
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -64,14 +64,14 @@ ShowLanguageDialog=no
 Name: "arabic"; MessagesFile: "compiler:Languages\Arabic.isl"
 
 [Tasks]
-Name: "desktopicon";  Description: "إنشاء اختصار على سطح المكتب"; GroupDescription: "اختصارات:"
-Name: "startmenu";    Description: "إضافة للقائمة ابدأ";           GroupDescription: "اختصارات:"
-Name: "autostart";    Description: "تشغيل تلقائي عند بدء Windows"; GroupDescription: "خيارات إضافية:"
+Name: "desktopicon";  Description: "Ø¥Ù†Ø´Ø§Ø¡ Ø§Ø®ØªØµØ§Ø± Ø¹Ù„Ù‰ Ø³Ø·Ø­ Ø§Ù„Ù…ÙƒØªØ¨"; GroupDescription: "Ø§Ø®ØªØµØ§Ø±Ø§Øª:"
+Name: "startmenu";    Description: "Ø¥Ø¶Ø§ÙØ© Ù„Ù„Ù‚Ø§Ø¦Ù…Ø© Ø§Ø¨Ø¯Ø£";           GroupDescription: "Ø§Ø®ØªØµØ§Ø±Ø§Øª:"
+Name: "autostart";    Description: "ØªØ´ØºÙŠÙ„ ØªÙ„Ù‚Ø§Ø¦ÙŠ Ø¹Ù†Ø¯ Ø¨Ø¯Ø¡ Windows"; GroupDescription: "Ø®ÙŠØ§Ø±Ø§Øª Ø¥Ø¶Ø§ÙÙŠØ©:"
 
 [Files]
 ; Copy ALL files from Flutter release build
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-; VC++ 2015-2022 Redistributable — extracted to {tmp}, deleted after install
+; VC++ 2015-2022 Redistributable â€” extracted to {tmp}, deleted after install
 Source: "D:\projectss\QuickServe\pos resturant - only\QuickServe installer\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
@@ -80,7 +80,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 ; Start Menu shortcut
 Name: "{group}\{#MyAppName}";           Filename: "{app}\{#MyAppExeName}"; Tasks: startmenu
-Name: "{group}\إلغاء تثبيت {#MyAppName}"; Filename: "{uninstallexe}";       Tasks: startmenu
+Name: "{group}\Ø¥Ù„ØºØ§Ø¡ ØªØ«Ø¨ÙŠØª {#MyAppName}"; Filename: "{uninstallexe}";       Tasks: startmenu
 
 [Registry]
 ; Auto-start on Windows boot
@@ -90,15 +90,15 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
   Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-; Install VC++ 2015-2022 Runtime silently — skipped if already present
+; Install VC++ 2015-2022 Runtime silently â€” skipped if already present
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; \
-  StatusMsg: "تثبيت المكتبات المطلوبة..."; \
+  StatusMsg: "ØªØ«Ø¨ÙŠØª Ø§Ù„Ù…ÙƒØªØ¨Ø§Øª Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø©..."; \
   Check: VCRedistNeedsInstall
 
 ; Launch app after install
 Filename: "{app}\{#MyAppExeName}"; \
   Parameters: "--fresh-login"; \
-  Description: "تشغيل {#MyAppName}"; \
+  Description: "ØªØ´ØºÙŠÙ„ {#MyAppName}"; \
   Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
@@ -116,7 +116,7 @@ begin
     (Installed = 1)
   );
   if not Result then
-    Log('VC++ Redistributable already installed — skipping');
+    Log('VC++ Redistributable already installed â€” skipping');
 end;
 
 function InitializeSetup(): Boolean;

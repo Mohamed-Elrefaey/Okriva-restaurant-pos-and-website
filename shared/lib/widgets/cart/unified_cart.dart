@@ -764,7 +764,9 @@ class UnifiedCartState extends State<UnifiedCart> {
               return DropdownMenuItem(
                 value: addr,
                 child: Text(
-                  '${addr.address}${areaName != null ? ' - $areaName' : ''}${addr.floor != null ? ' - دور ${addr.floor}' : ''}',
+                  // Floor and apartment were removed from the address form,
+                  // so nothing fills them and showing them only adds noise.
+                  '${addr.address}${areaName != null ? ' - $areaName' : ''}',
                   style: const TextStyle(fontSize: 12),
                 ),
               );
@@ -795,12 +797,7 @@ class UnifiedCartState extends State<UnifiedCart> {
               if (selected.building != null && selected.building!.isNotEmpty)
                 Text('مبنى: ${selected.building}',
                     style: TextStyle(fontSize: 11, color: muted)),
-              if (selected.floor != null && selected.floor!.isNotEmpty)
-                Text('دور: ${selected.floor}',
-                    style: TextStyle(fontSize: 11, color: muted)),
-              if (selected.apartment != null && selected.apartment!.isNotEmpty)
-                Text('شقة: ${selected.apartment}',
-                    style: TextStyle(fontSize: 11, color: muted)),
+
               if (selected.landmark != null && selected.landmark!.isNotEmpty)
                 Text('معلم: ${selected.landmark}',
                     style: TextStyle(fontSize: 11, color: muted)),
@@ -842,8 +839,6 @@ class UnifiedCartState extends State<UnifiedCart> {
     }
 
     final addressCtrl = TextEditingController();
-    final floorCtrl = TextEditingController();
-    final apartmentCtrl = TextEditingController();
     final landmarkCtrl = TextEditingController();
     String? selectedAreaId = cart.areaId;
     bool isDefault = resolvedCustomer.addresses.isEmpty;
@@ -1038,12 +1033,6 @@ class UnifiedCartState extends State<UnifiedCart> {
                           areaId: selectedAreaId,
                           areaName: areaName,
                           areaDeliveryFee: areaFee,
-                          floor: floorCtrl.text.trim().isNotEmpty
-                              ? floorCtrl.text.trim()
-                              : null,
-                          apartment: apartmentCtrl.text.trim().isNotEmpty
-                              ? apartmentCtrl.text.trim()
-                              : null,
                           landmark: landmarkCtrl.text.trim().isNotEmpty
                               ? landmarkCtrl.text.trim()
                               : null,
