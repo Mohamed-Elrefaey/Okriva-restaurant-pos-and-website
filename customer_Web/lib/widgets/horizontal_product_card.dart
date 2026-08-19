@@ -16,7 +16,12 @@ class HorizontalProductCard extends StatelessWidget {
   static const double height = 102;
 
   /// The image is square — same width as the card is tall.
-  static const double _imageWidth = height;
+  /// Breathing room around the photo on all four sides.
+  static const double _imageInset = 7;
+
+  /// Kept square: the card is [height] tall, so the tile is that minus the
+  /// inset above and below.
+  static const double _imageSize = height - (_imageInset * 2);
 
   final DisplayProduct product;
   final bool canOrder;
@@ -72,16 +77,22 @@ class HorizontalProductCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Container(
-                    width: _imageWidth,
-                    height: double.infinity,
-                    decoration: BoxDecoration(
-                      color: CustomerColors.primary.withAlpha(18),
-                      border: Border(
-                          left: BorderSide(
-                              color: CustomerColors.outline.withAlpha(25))),
+                  // Inset and rounded, so the photo reads as a tile sitting on
+                  // the card rather than a panel welded to its edge. The
+                  // divider that separated it is gone with the gap — the
+                  // margin already does that job.
+                  Padding(
+                    padding: const EdgeInsets.all(_imageInset),
+                    child: ClipRRect(
+                      borderRadius:
+                          BorderRadius.circular(CustomerSpacing.radiusSm),
+                      child: Container(
+                        width: _imageSize,
+                        height: _imageSize,
+                        color: CustomerColors.primary.withAlpha(18),
+                        child: hasImage ? _buildImage() : _buildPlaceholder(),
+                      ),
                     ),
-                    child: hasImage ? _buildImage() : _buildPlaceholder(),
                   ),
                   Expanded(
                     child: Padding(
@@ -205,8 +216,8 @@ class HorizontalProductCard extends StatelessWidget {
       return Image.network(
         url,
         fit: BoxFit.cover,
-        width: _imageWidth,
-        height: height,
+        width: _imageSize,
+        height: _imageSize,
         cacheWidth: 255,
         cacheHeight: 255,
         filterQuality: FilterQuality.low,
@@ -219,7 +230,7 @@ class HorizontalProductCard extends StatelessWidget {
     if (url.contains(',')) {
       try {
         return Image.memory(base64Decode(url.split(',').last),
-            fit: BoxFit.cover, width: _imageWidth, height: height);
+            fit: BoxFit.cover, width: _imageSize, height: _imageSize);
       } catch (error) {
         Log.w('HorizontalProductCard', 'Could not decode image', error);
       }

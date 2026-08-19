@@ -1518,12 +1518,19 @@ class OfflineDatabaseService {
       // deleted = 0 matters because orders are soft-deleted: cancelling a
       // sale, or clearing a shift, leaves the row in place. Counting those
       // would credit the customer with orders that no longer exist.
+      // Exact match OR trailing digits. The exact form is what the order list
+      // in the customer dialog uses and is known to work; the tail is what
+      // catches the same person stored as 01001234567 here and +201001234567
+      // by the server. Counting on the tail alone left the two disagreeing —
+      // the dialog listed the orders while the column beside it read zero.
       'SELECT COUNT(*) AS n, COALESCE(SUM(total), 0) AS spent '
       'FROM "order" '
       'WHERE COALESCE(deleted, 0) = 0 '
-      "  AND REPLACE(REPLACE(REPLACE(COALESCE(customer_phone, ''), ' ', ''), '-', ''), '+', '') "
-      '      LIKE ?',
-      ['%$tail'],
+      '  AND ('
+      '        customer_phone = ?'
+      "     OR REPLACE(REPLACE(REPLACE(COALESCE(customer_phone, ''), ' ', ''), '-', ''), '+', '') LIKE ?"
+      '      )',
+      [phone, '%$tail'],
     );
     if (rows.isEmpty) return const {'orders': 0, 'spent': 0};
     return {

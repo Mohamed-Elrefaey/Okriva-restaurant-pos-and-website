@@ -128,22 +128,18 @@ class CartProvider extends ChangeNotifier {
 
   void setOrderType(String type) {
     _orderType = type;
-    if (type == 'DINE_IN') {
+    // Delivery details belong to delivery and are dropped when the type
+    // changes. The customer does not: a phone typed for a pickup order is
+    // still the customer's phone, and wiping it here is why pickup orders were
+    // filed with no customer at all — the till took the number, the cashier
+    // watched it appear, and setOrderType erased it before the order was
+    // saved, leaving that customer's history permanently at zero.
+    if (type != 'DELIVERY') {
       _areaId = null;
       _selectedAddress = null;
       _deliveryFee = 0;
-      _customerName = '';
-      _customerPhone = '';
-      _customer = null;
-    } else if (type != 'DELIVERY') {
-      _areaId = null;
-      _selectedAddress = null;
-      _deliveryFee = 0;
-      _customerPhone = '';
-      _customerName = '';
-      _customer = null;
-      _tableNumber = null;
-    } else {
+    }
+    if (type != 'DINE_IN') {
       _tableNumber = null;
     }
     _saveCart();
