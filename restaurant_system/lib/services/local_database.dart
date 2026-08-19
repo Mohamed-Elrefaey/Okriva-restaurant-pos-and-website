@@ -646,10 +646,16 @@ class LocalDatabase {
     final db = await _db;
     final now = DateTime.now().millisecondsSinceEpoch;
 
+    // customer.restaurant_id holds the local restaurant row, not the branch.
+    // Keying on the branch id here was self-consistent — it wrote and read the
+    // same value — but no other caller uses that key, so customers saved
+    // through this path were invisible to every lookup elsewhere.
+    final restaurantId = await ensureOrderRestaurantId(branchId);
+
     final existing = await db.query(
       'customer',
       where: 'phone = ? AND restaurant_id = ?',
-      whereArgs: [phone.trim(), branchId],
+      whereArgs: [phone.trim(), restaurantId],
       limit: 1,
     );
 
@@ -677,7 +683,7 @@ class LocalDatabase {
     final newId = const Uuid().v4();
     await db.insert('customer', {
       'id': newId,
-      'restaurant_id': branchId,
+      'restaurant_id': restaurantId,
       'name': name.trim(),
       'phone': phone.trim(),
       'created_at': now,

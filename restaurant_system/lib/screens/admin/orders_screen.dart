@@ -1532,8 +1532,11 @@ class _OrdersScreenState extends State<OrdersScreen>
     setState(() => _isLoading = true);
 
     try {
+      // Orders are stored under the local restaurant row, not the branch, so
+      // passing the branch id here matched nothing and the cleanup quietly
+      // deleted zero rows every time.
       final deleted = await LocalDatabase.deleteOrphanedOrdersFromAllSources(
-        restaurantId: bid,
+        restaurantId: await LocalDatabase.ensureOrderRestaurantId(bid),
         api: api,
       );
       // Notify all screens (Dashboard, All Orders, Reports) to reload.

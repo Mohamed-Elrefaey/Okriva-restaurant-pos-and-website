@@ -1159,7 +1159,10 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
           'name': name,
           'phone': phone,
           'isActive': true,
-        }, restaurantId: widget.branchId);
+          // Omit it: LocalDataService resolves the real restaurant row
+          // itself. Passing the branch id filed the driver under a key no
+          // other lookup uses, so the driver saved here never showed up again.
+        });
       } catch (e) {
         Log.w('UnpaidOrders', '_saveNewDriver failed', e);
       }

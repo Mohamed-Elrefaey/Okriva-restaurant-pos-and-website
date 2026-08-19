@@ -240,10 +240,18 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         );
         final activeShiftId = activeShift?['id'] as String?;
 
+        // restaurant_id is a foreign key onto the local restaurant table, and
+        // the branch id is not a row in it. Writing the branch id there made
+        // every accepted web order fail the constraint — "تم القبول ولكن فشل
+        // حفظ الطلب محلياً" — so the order never reached the orders screen.
+        // ensureOrderRestaurantId resolves (and creates) the real row, which
+        // is what the till's own save path has always used.
+        final localRestaurantId =
+            await LocalDatabase.ensureOrderRestaurantId(branchId);
         final orderToSave = <String, dynamic>{
           'id': localId,
           'branchId': branchId,
-          'restaurantId': branchId,
+          'restaurantId': localRestaurantId,
           'orderNumber': order.orderNumber,
           'type': order.orderType,
           // Accepting a web order settles it, delivery included. Filing
@@ -285,8 +293,15 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         Log.e('WebOrdersPanel', 
           '❌ Web order save failed (order will not appear in lists): $e\n$stack',
         );
-        if (_isMounted)
-          _showMessage('تم القبول ولكن فشل حفظ الطلب محلياً', Colors.orange);
+        // Red, not orange: the order is accepted on the server but exists
+        // nowhere on this machine — it will not print, will not appear in any
+        // list, and will not be counted. That is a failure, not a warning.
+        if (_isMounted) {
+          _showMessage(
+            'فشل حفظ الطلب محلياً — لن يظهر في شاشة الطلبات. راجع السجل.',
+            Colors.red,
+          );
+        }
       }
 
       // Print kitchen receipt with the assigned web number
@@ -358,10 +373,15 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
 
       try {
+        // Same foreign key as the accept path: the branch id is not a row in
+        // the local restaurant table, so a rejected order silently failed to
+        // record too.
+        final localRestaurantId =
+            await LocalDatabase.ensureOrderRestaurantId(branchId);
         await OfflineDatabaseService.saveOrder({
           'id': localId,
           'branchId': branchId,
-          'restaurantId': branchId,
+          'restaurantId': localRestaurantId,
           'orderNumber': order.orderNumber,
           'type': order.orderType,
           'status': 'REJECTED',

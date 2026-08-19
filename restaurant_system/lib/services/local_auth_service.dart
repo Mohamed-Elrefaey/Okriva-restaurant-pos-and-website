@@ -457,6 +457,15 @@ class LocalAuthService {
     String role,
     String branchId,
   ) async {
+    // restaurantId used to be filled with the branch id for want of anything
+    // better. Callers then handed that value to the local database as a
+    // restaurant key, where it matches nothing: order.restaurant_id is a
+    // foreign key onto the restaurant table, and customers are stored under
+    // the real restaurant row. Records written under the branch id were
+    // invisible to every lookup that resolved the id properly, and web orders
+    // failed the foreign key outright.
+    final restaurantId =
+        await LocalDatabase.ensureOrderRestaurantId(branchId);
     _currentUser = User(
       id:           userId,
       name:         name,
@@ -464,7 +473,7 @@ class LocalAuthService {
       pin:          '',
       role:         role,
       phone:        '',
-      restaurantId: branchId,
+      restaurantId: restaurantId,
       branchId:     branchId,
       isActive:     true,
       createdAt:    DateTime.now(),
@@ -569,7 +578,8 @@ class LocalAuthService {
           pin: _currentUser!.pin,
           role: _currentUser!.role,
           phone: _currentUser!.phone,
-          restaurantId: branchId,
+          restaurantId:
+              await LocalDatabase.ensureOrderRestaurantId(branchId),
           branchId: branchId,
           isActive: _currentUser!.isActive,
           createdAt: _currentUser!.createdAt,
