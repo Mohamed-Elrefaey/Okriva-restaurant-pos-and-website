@@ -1115,8 +1115,17 @@ class UnifiedCartState extends State<UnifiedCart> {
                           isDefault: isDefault,
                         );
 
-                        // Persist to local SQLite (fire-and-forget)
-                        if (!isDraftCustomer) {
+                        // Persist to local SQLite (fire-and-forget).
+                        //
+                        // Only when the loaded customer is still the one whose
+                        // number is in the field. Belt and braces alongside
+                        // clearing the customer on a phone change: an address
+                        // filed against the wrong person is worse than one not
+                        // filed at all, and the order confirmation writes it
+                        // again anyway, keyed on the phone.
+                        final phoneMatches = resolvedCustomer.phone.trim() ==
+                            cart.customerPhone.trim();
+                        if (!isDraftCustomer && phoneMatches) {
                           OfflineDatabaseService.saveCustomerAddress(
                                   newAddr.toJson())
                               .catchError((_) {});
@@ -1327,6 +1336,15 @@ class UnifiedCartState extends State<UnifiedCart> {
   void _onPhoneChanged(String value, CartProvider cart) {
     _isUserEditing = true;
     cart.setCustomerPhone(value);
+    // Drop the previous customer the instant the number stops being theirs.
+    // The lookup is debounced by half a second, and until it answered the cart
+    // still held whoever was served last — so an address typed in that window
+    // was filed against them, and the new caller was never registered at all.
+    final loaded = cart.customer;
+    if (loaded != null && loaded.phone.trim() != value.trim()) {
+      cart.setCustomer(null);
+      cart.setSelectedAddress(null);
+    }
     _isUserEditing = false;
     _searchDebounce?.cancel();
     if (value.length >= 10 && widget.onSearchCustomer != null) {
