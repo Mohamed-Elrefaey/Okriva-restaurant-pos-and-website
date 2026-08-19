@@ -1483,8 +1483,11 @@ class OfflineDatabaseService {
     if (phone.isEmpty) return const {'orders': 0, 'spent': 0};
     final db = await database;
     final rows = await db.rawQuery(
+      // deleted = 0 matters because orders are soft-deleted: cancelling a
+      // sale, or clearing a shift, leaves the row in place. Counting those
+      // would credit the customer with orders that no longer exist.
       'SELECT COUNT(*) AS n, COALESCE(SUM(total), 0) AS spent '
-      'FROM "order" WHERE customer_phone = ?',
+      'FROM "order" WHERE customer_phone = ? AND COALESCE(deleted, 0) = 0',
       [phone],
     );
     if (rows.isEmpty) return const {'orders': 0, 'spent': 0};

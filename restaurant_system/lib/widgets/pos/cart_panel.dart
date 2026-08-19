@@ -127,10 +127,19 @@ class _CartPanelState extends State<CartPanel> {
             (orderRow['customer_name'] as String?)?.isNotEmpty == true) {
           final customerId = orderRow['customer_id'] as String? ?? '';
           final addresses = await loadLocalAddresses(customerId);
+          // Counted here too. This branch runs for a customer who exists only
+          // in the order history and has no row in the customer table — the
+          // ordinary case for someone served at the till — and it used to omit
+          // the totals entirely, so the model fell back to its zero defaults
+          // and a returning customer always read "0 orders".
+          final orderStats =
+              await OfflineDatabaseService.getCustomerOrderStats(phone);
           final base = Customer.fromJson({
             'id': customerId,
             'phone': phone,
             'name': orderRow['customer_name'],
+            'totalOrders': (orderStats['orders'] ?? 0).toInt(),
+            'totalSpent': (orderStats['spent'] ?? 0).toDouble(),
             'addresses': addresses,
           });
           if (addresses.isNotEmpty) return base;

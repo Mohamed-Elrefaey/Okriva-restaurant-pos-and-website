@@ -834,9 +834,11 @@ class _OrdersScreenState extends State<OrdersScreen>
                   onPressed: () => _printShiftReport(shift),
                 ),
 
-                // Delete button — hidden for synthetic __orphan__ section,
-                // disabled for active shifts
-                if (shift.shiftId != '__orphan__')
+                // Delete button — disabled for active shifts. Shown for the
+                // synthetic __orphan__ section as well: it has no shift row,
+                // but its orders are real and were previously unreachable, so
+                // the section could never be cleared.
+                if (shift.shiftId != '__orphan__' || shift.orderCount > 0)
                   IconButton(
                     icon: Icon(
                       Icons.delete_outline,
@@ -847,7 +849,9 @@ class _OrdersScreenState extends State<OrdersScreen>
                     ),
                     tooltip: shift.isActive
                         ? 'أنهِ الشيفت أولاً لحذفه'
-                        : 'حذف الشيفت',
+                        : (shift.shiftId == '__orphan__'
+                            ? 'حذف الطلبات غير التابعة لشيفت'
+                            : 'حذف الشيفت'),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
                       minWidth: 30,
@@ -1318,18 +1322,30 @@ class _OrdersScreenState extends State<OrdersScreen>
   // ─── Delete Shift ────────────────────────────────────────────
 
   Future<void> _confirmDeleteShift(_ShiftWithOrders shift) async {
+    // The synthetic section has no shift row and no expenses of its own —
+    // only orders — so it needs its own wording, and it must warn that the
+    // takings drop, since these are real sales rather than a container.
+    final isOrphan = shift.shiftId == '__orphan__';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('حذف الشيفت', style: TextStyle(color: Colors.red)),
+          title: Text(
+            isOrphan ? 'حذف الطلبات' : 'حذف الشيفت',
+            style: const TextStyle(color: Colors.red),
+          ),
           content: Text(
-            'هل تريد حذف "${shift.displayName}" نهائياً؟\n\n'
-            'سيتم حذف:\n'
-            '• ${shift.orderCount} طلب\n'
-            '• جميع المصروفات في هذه الفترة\n\n'
-            'لا يمكن التراجع عن هذا الإجراء.',
+            isOrphan
+                ? 'هل تريد حذف الطلبات غير التابعة لأي شيفت نهائياً؟\n\n'
+                  'سيتم حذف ${shift.orderCount} طلب، وستنقص الإيرادات '
+                  'والتقارير بقيمتها.\n\n'
+                  'لا يمكن التراجع عن هذا الإجراء.'
+                : 'هل تريد حذف "${shift.displayName}" نهائياً؟\n\n'
+                  'سيتم حذف:\n'
+                  '• ${shift.orderCount} طلب\n'
+                  '• جميع المصروفات في هذه الفترة\n\n'
+                  'لا يمكن التراجع عن هذا الإجراء.',
           ),
           actionsAlignment: MainAxisAlignment.spaceBetween,
           actions: [
@@ -1358,7 +1374,16 @@ class _OrdersScreenState extends State<OrdersScreen>
   Future<void> _executeDeleteShift(String shiftId, List<Order> orders) async {
     try {
       final api = context.read<RestaurantApiService>();
-      await ShiftService.deleteShiftWithOrders(shiftId);
+      if (shiftId == '__orphan__') {
+        // No shift row exists behind this section, so the shift path would
+        // look one up, find nothing, and return having deleted nothing at all
+        // — which is exactly why these orders used to survive.
+        await LocalDatabase.deleteOrdersByIds(
+          orders.map((o) => o.id).toList(),
+        );
+      } else {
+        await ShiftService.deleteShiftWithOrders(shiftId);
+      }
 
       // Best-effort server delete — fire-and-forget, never blocks UI.
       // sync_queue already enqueues DELETE actions for each order.
@@ -1368,8 +1393,12 @@ class _OrdersScreenState extends State<OrdersScreen>
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم حذف الشيفت وجميع طلباته'),
+          SnackBar(
+            content: Text(
+              shiftId == '__orphan__'
+                  ? 'تم حذف الطلبات غير التابعة لشيفت'
+                  : 'تم حذف الشيفت وجميع طلباته',
+            ),
             backgroundColor: Colors.red,
             duration: Duration(seconds: 3),
           ),

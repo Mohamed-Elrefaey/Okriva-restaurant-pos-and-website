@@ -3562,6 +3562,65 @@ class LocalDatabase {
     );
   }
 
+  /// Delete an explicit set of orders, with no shift row involved.
+  ///
+  /// The orders screen groups orders that carry no shift under a synthetic
+  /// "بدون شيفت" heading. There is no `cashier_shifts` row behind it, so
+  /// [deleteShiftWithOrders] cannot be used — it starts by looking the shift
+  /// up and returns immediately when it finds nothing, which is why that
+  /// section could not be cleared at all.
+  ///
+  /// Deletion is the same shape as the shift path: a soft delete plus a bumped
+  /// `last_modified`, so the last-write-wins check in `saveOrder` prefers this
+  /// over stale server rows and background sync cannot resurrect them.
+  static Future<void> deleteOrdersByIds(List<String> orderIds) async {
+    final ids = orderIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (ids.isEmpty) return;
+
+    final db = await _db;
+    final ph = List.filled(ids.length, '?').join(',');
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    await db.transaction((txn) async {
+      await txn.rawUpdate(
+        'UPDATE "order" SET deleted = 1, last_modified = ?, is_synced = 0 '
+        'WHERE id IN ($ph)',
+        [nowMs, ...ids],
+      );
+
+      // Child rows are never synced on their own, so they go for good.
+      await txn.rawDelete(
+        'DELETE FROM order_item_extra '
+        'WHERE order_item_id IN (SELECT id FROM order_item WHERE order_id IN ($ph))',
+        ids,
+      );
+      await txn.rawDelete('DELETE FROM order_item WHERE order_id IN ($ph)', ids);
+
+      await txn.rawUpdate(
+        'UPDATE branch_orders SET is_deleted = 1 WHERE id IN ($ph)',
+        ids,
+      );
+
+      // Drop any queued INSERT/UPDATE for these orders; a DELETE is queued
+      // below and would otherwise race them.
+      await txn.rawDelete(
+        'DELETE FROM sync_queue WHERE entity = ? AND entity_id IN ($ph)',
+        ['orders', ...ids],
+      );
+    });
+
+    for (final id in ids) {
+      await enqueue(
+        entity: 'orders',
+        entityId: id,
+        action: 'DELETE',
+        data: {'id': id, 'deleted': true},
+      );
+    }
+
+    Log.d('LocalDatabase', 'deleteOrdersByIds: deleted ${ids.length} order(s)');
+  }
+
   /// Marks a shift as archived (closed) without deleting it or its orders.
   /// Preserves all shift data, orders, and expenses for history.
   static Future<void> archiveShift(String shiftId, {String? reason}) async {
