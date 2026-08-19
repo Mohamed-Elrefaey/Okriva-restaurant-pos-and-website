@@ -148,8 +148,16 @@ class _CartPanelState extends State<CartPanel> {
         // If we have a local customer but no addresses, try to synthesize one
         // from the most recent delivery order's delivery_address field.
         if (localCustomer != null && localCustomer.addresses.isEmpty) {
-          final deliveryAddr = orderRow['delivery_address'] as String? ?? '';
-          if (deliveryAddr.isNotEmpty) {
+          // Every address this customer has ordered to, not just the newest,
+          // and each carrying the area it was delivered to. Taking only the
+          // last order meant a regular with several addresses was offered one,
+          // and dropping the area left the cart with no delivery zone — the
+          // sale was then refused with "يرجى اختيار منطقة التوصيل".
+          final history =
+              await OfflineDatabaseService.getCustomerAddressesFromOrders(
+            phone,
+          );
+          if (history.isNotEmpty) {
             localCustomer = Customer(
               id: localCustomer.id,
               phone: localCustomer.phone,
@@ -157,12 +165,15 @@ class _CartPanelState extends State<CartPanel> {
               totalOrders: localCustomer.totalOrders,
               totalSpent: localCustomer.totalSpent,
               addresses: [
-                CustomerAddress(
-                  id: 'synth_${localCustomer.id}',
-                  customerId: localCustomer.id,
-                  address: deliveryAddr,
-                  isDefault: true,
-                ),
+                for (var i = 0; i < history.length; i++)
+                  CustomerAddress(
+                    id: 'synth_${localCustomer.id}_$i',
+                    customerId: localCustomer.id,
+                    address: history[i]['address'] as String? ?? '',
+                    areaId: history[i]['area_id'] as String?,
+                    // Most recently used is offered first.
+                    isDefault: i == 0,
+                  ),
               ],
             );
           }

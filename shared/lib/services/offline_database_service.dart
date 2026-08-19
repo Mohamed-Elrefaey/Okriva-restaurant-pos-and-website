@@ -1497,6 +1497,36 @@ class OfflineDatabaseService {
     };
   }
 
+  /// Every distinct delivery address this customer has ordered to, newest
+  /// first, each with the area it was delivered to.
+  ///
+  /// Used when the customer has no rows in `customer_address` — common for
+  /// someone served at the till. The previous fallback took the single most
+  /// recent order and built one address from it, which is why a customer with
+  /// several saved addresses only ever offered the last one. It also dropped
+  /// the area, so picking that address left the cart with no delivery zone and
+  /// the sale was refused with "يرجى اختيار منطقة التوصيل".
+  static Future<List<Map<String, dynamic>>> getCustomerAddressesFromOrders(
+      String phone) async {
+    if (phone.isEmpty) return const [];
+    final db = await database;
+    // MAX(created_at) keeps the newest use of each address for ordering, and
+    // MAX(area_id) fills the zone in from whichever order recorded one — the
+    // same address is not delivered to two different zones.
+    return await db.rawQuery(
+      'SELECT delivery_address AS address, MAX(area_id) AS area_id, '
+      '       MAX(created_at) AS last_used '
+      'FROM "order" '
+      'WHERE customer_phone = ? '
+      '  AND COALESCE(deleted, 0) = 0 '
+      '  AND delivery_address IS NOT NULL '
+      "  AND delivery_address != '' "
+      'GROUP BY delivery_address '
+      'ORDER BY last_used DESC',
+      [phone],
+    );
+  }
+
   static Future<List<Map<String, dynamic>>> getUnpaidOrders(
       String restaurantId) async {
     final db = await database;

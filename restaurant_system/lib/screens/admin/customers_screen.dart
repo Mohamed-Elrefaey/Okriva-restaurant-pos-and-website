@@ -79,6 +79,40 @@ class _CustomersScreenState extends State<CustomersScreen>
         .toList(),
   };
 
+  /// Fill in addresses for customers that have none recorded.
+  ///
+  /// An address typed at the till is written into the order's
+  /// `delivery_address` and never saved as a customer address, so most
+  /// customers arrive here with an empty list even though the addresses they
+  /// order to are sitting in the order history. Reading them back means the
+  /// column shows something true rather than a dash for nearly everyone.
+  Future<void> _fillAddressesFromHistory(List<Map<String, dynamic>> rows) async {
+    for (final row in rows) {
+      final existing = (row['addresses'] as List?) ?? const [];
+      if (existing.isNotEmpty) continue;
+      final phone = (row['phone'] as String? ?? '').trim();
+      if (phone.isEmpty) continue;
+      try {
+        final history =
+            await OfflineDatabaseService.getCustomerAddressesFromOrders(phone);
+        row['addresses'] = [
+          for (var i = 0; i < history.length; i++)
+            {
+              'label': '',
+              'address': history[i]['address'] as String? ?? '',
+              'building': '',
+              'floor': '',
+              'apartment': '',
+              'landmark': '',
+              'is_default': i == 0 ? 1 : 0,
+            },
+        ];
+      } catch (e) {
+        Log.w('Customers', '_fillAddressesFromHistory failed for $phone', e);
+      }
+    }
+  }
+
   /// One address rendered as a single line, skipping the parts left blank.
   String _formatAddress(Map<String, dynamic> a) {
     final parts = <String>[
@@ -111,11 +145,14 @@ class _CustomersScreenState extends State<CustomersScreen>
     try {
       await provider.loadCustomers(branchId);
       if (!mounted) return;
+      final rows = provider.customers
+          .map(_customerToRow)
+          .where(_isValid)
+          .toList();
+      await _fillAddressesFromHistory(rows);
+      if (!mounted) return;
       setState(() {
-        _all = provider.customers
-            .map(_customerToRow)
-            .where(_isValid)
-            .toList();
+        _all = rows;
         _applyFilter();
       });
 
@@ -588,6 +625,8 @@ class _CustomersScreenState extends State<CustomersScreen>
                       const SizedBox(height: 16),
                       _editFields(nameCtrl, phoneCtrl),
                       const SizedBox(height: 20),
+                      _addressesSection(r),
+                      const SizedBox(height: 20),
                       _ordersSection(r['id'] as String),
                     ],
                   ),
@@ -598,6 +637,53 @@ class _CustomersScreenState extends State<CustomersScreen>
           ),
         ),
       ),
+    );
+  }
+
+  /// All addresses on file for this customer, listed in the detail dialog.
+  Widget _addressesSection(Map<String, dynamic> r) {
+    final list = ((r['addresses'] as List?) ?? const [])
+        .cast<Map<String, dynamic>>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          const Icon(Icons.location_on_outlined, size: 16),
+          const SizedBox(width: 6),
+          Text('العناوين المسجلة (${list.length})',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+        ]),
+        const SizedBox(height: 8),
+        if (list.isEmpty)
+          const Text('لا توجد عناوين مسجلة لهذا العميل',
+              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary))
+        else
+          for (var i = 0; i < list.length; i++)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.grey.withAlpha(18),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if ((list[i]['is_default'] as int? ?? 0) == 1)
+                    const Padding(
+                      padding: EdgeInsetsDirectional.only(end: 6),
+                      child: Icon(Icons.star,
+                          size: 13, color: AppTheme.primaryColor),
+                    ),
+                  Expanded(
+                    child: Text(_formatAddress(list[i]),
+                        style: const TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+            ),
+      ],
     );
   }
 
