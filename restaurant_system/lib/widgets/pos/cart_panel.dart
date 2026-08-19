@@ -79,37 +79,6 @@ class _CartPanelState extends State<CartPanel> {
     //    If the customer is found but has no cached addresses, save them as a
     //    fallback and fall through to the API call so addresses are fetched and
     //    cached on the spot (the initial bulk sync typically omits address data).
-    /// Union of stored addresses and those appearing in the order history,
-    /// keyed on the address text so the same street is not listed twice.
-    Future<List<Map<String, dynamic>>> mergeWithOrderHistory(
-      List<Map<String, dynamic>> stored,
-      String customerId,
-    ) async {
-      final merged = <String, Map<String, dynamic>>{};
-      for (final a in stored) {
-        final key = (a['address'] as String? ?? '').trim();
-        if (key.isNotEmpty) merged[key] = a;
-      }
-      try {
-        final history =
-            await OfflineDatabaseService.getCustomerAddressesFromOrders(phone);
-        for (final h in history) {
-          final key = (h['address'] as String? ?? '').trim();
-          if (key.isEmpty || merged.containsKey(key)) continue;
-          merged[key] = {
-            'id': 'hist_${customerId}_${merged.length}',
-            'customerId': customerId,
-            'areaId': h['area_id'],
-            'address': key,
-            'isDefault': false,
-          };
-        }
-      } catch (e) {
-        Log.w('CartPanel', 'mergeWithOrderHistory failed', e);
-      }
-      return merged.values.toList();
-    }
-
     Customer? localCustomer;
     if (restaurantId.isNotEmpty) {
       try {
@@ -119,14 +88,13 @@ class _CartPanelState extends State<CartPanel> {
         );
         if (row != null) {
           final customerId = row['id'] as String? ?? '';
-          // Merge the saved addresses with those seen only in order history.
-          // Taking one source and stopping showed a subset — the stored rows
-          // hold the first address ever saved, while later ones typed at the
-          // till exist only on the orders themselves.
-          final addresses = await mergeWithOrderHistory(
-            await loadLocalAddresses(customerId),
-            customerId,
-          );
+          // The customer table is the record. Addresses were previously
+          // topped up from past orders, which meant a deleted customer walked
+          // straight back in the moment their number was typed again — the
+          // orders still carried the name and address. Identity now comes from
+          // here and nowhere else; only the order *count* is read from the
+          // orders table.
+          final addresses = await loadLocalAddresses(customerId);
           // Count the orders this device holds rather than trusting the
           // stored column: total_orders is only written from a server
           // response, so it stays at whatever the last sync said — commonly
@@ -165,75 +133,9 @@ class _CartPanelState extends State<CartPanel> {
       }
     }
 
-    // 2. Fallback: extract customer info from locally-cached order history
-    //    Runs when customer isn't in the customer table, OR when found but
-    //    has no addresses (creates a synthetic address from delivery_address).
-    try {
-      final orderRow = await OfflineDatabaseService.getCustomerFromOrders(
-        restaurantId,
-        phone,
-      );
-      if (orderRow != null) {
-        if (localCustomer == null &&
-            (orderRow['customer_name'] as String?)?.isNotEmpty == true) {
-          final customerId = orderRow['customer_id'] as String? ?? '';
-          final addresses = await loadLocalAddresses(customerId);
-          // Counted here too. This branch runs for a customer who exists only
-          // in the order history and has no row in the customer table — the
-          // ordinary case for someone served at the till — and it used to omit
-          // the totals entirely, so the model fell back to its zero defaults
-          // and a returning customer always read "0 orders".
-          final orderStats = await OfflineDatabaseService.getCustomerOrderStats(
-            phone,
-          );
-          final base = Customer.fromJson({
-            'id': customerId,
-            'phone': phone,
-            'name': orderRow['customer_name'],
-            'totalOrders': (orderStats['orders'] ?? 0).toInt(),
-            'totalSpent': (orderStats['spent'] ?? 0).toDouble(),
-            'addresses': addresses,
-          });
-          if (addresses.isNotEmpty) return base;
-          localCustomer = base;
-        }
-        // If we have a local customer but no addresses, try to synthesize one
-        // from the most recent delivery order's delivery_address field.
-        if (localCustomer != null && localCustomer.addresses.isEmpty) {
-          // Every address this customer has ordered to, not just the newest,
-          // and each carrying the area it was delivered to. Taking only the
-          // last order meant a regular with several addresses was offered one,
-          // and dropping the area left the cart with no delivery zone — the
-          // sale was then refused with "يرجى اختيار منطقة التوصيل".
-          final history =
-              await OfflineDatabaseService.getCustomerAddressesFromOrders(
-                phone,
-              );
-          if (history.isNotEmpty) {
-            localCustomer = Customer(
-              id: localCustomer.id,
-              phone: localCustomer.phone,
-              name: localCustomer.name,
-              totalOrders: localCustomer.totalOrders,
-              totalSpent: localCustomer.totalSpent,
-              addresses: [
-                for (var i = 0; i < history.length; i++)
-                  CustomerAddress(
-                    id: 'synth_${localCustomer.id}_$i',
-                    customerId: localCustomer.id,
-                    address: history[i]['address'] as String? ?? '',
-                    areaId: history[i]['area_id'] as String?,
-                    // Most recently used is offered first.
-                    isDefault: i == 0,
-                  ),
-              ],
-            );
-          }
-        }
-      }
-    } catch (e) {
-      Log.w('CartPanel', '_searchCustomer failed', e);
-    }
+    // A number with no row in the customer table is an unknown caller. It
+    // used to be reconstructed from past orders, which resurrected deleted
+    // customers and invented a single address with no delivery zone.
 
     // 3. API (online) — fetches full customer with addresses and caches them.
     //    Runs both when no local record exists AND when a local record was found

@@ -1759,14 +1759,61 @@ class OfflineDatabaseService {
   }
 
   /// Permanently deletes a customer and their addresses from the local DB.
+  /// Delete a customer and detach them from their past orders.
+  ///
+  /// The orders themselves stay — takings and reports must not move — but they
+  /// stop naming the customer. Without this the deletion did not hold: the
+  /// till rebuilds an unknown caller from order history, so the name, phone
+  /// and addresses of a deleted customer reappeared the moment their number
+  /// was typed again.
   static Future<bool> deleteCustomer(String customerId) async {
     final db = await database;
+    final rows = await db.query('customer',
+        columns: ['phone'], where: 'id = ?', whereArgs: [customerId], limit: 1);
+    final phone = rows.isEmpty ? '' : (rows.first['phone'] as String? ?? '');
+
     final count = await db.transaction<int>((txn) async {
       await txn.delete('customer_address',
           where: 'customer_id = ?', whereArgs: [customerId]);
+
+      // Anonymise by id and, for orders taken before the customer row existed,
+      // by phone as well.
+      await txn.update(
+        '"order"',
+        {'customer_id': null, 'customer_name': '', 'customer_phone': ''},
+        where: 'customer_id = ?',
+        whereArgs: [customerId],
+      );
+      if (phone.isNotEmpty) {
+        await txn.update(
+          '"order"',
+          {'customer_id': null, 'customer_name': '', 'customer_phone': ''},
+          where: 'customer_phone = ?',
+          whereArgs: [phone],
+        );
+      }
+
       return txn.delete('customer', where: 'id = ?', whereArgs: [customerId]);
     });
     return count > 0;
+  }
+
+  /// Wipe every locally stored customer, their addresses, and their identity
+  /// on past orders.
+  ///
+  /// The orders themselves survive with their totals intact, so takings and
+  /// reports do not move — they simply stop naming anyone. Intended for
+  /// clearing out test data or a bad import.
+  static Future<int> deleteAllCustomers() async {
+    final db = await database;
+    return db.transaction<int>((txn) async {
+      await txn.delete('customer_address');
+      await txn.update(
+        '"order"',
+        {'customer_id': null, 'customer_name': '', 'customer_phone': ''},
+      );
+      return txn.delete('customer');
+    });
   }
 
   /// Permanently deletes a driver row from the local database.

@@ -85,65 +85,50 @@ class _CustomersScreenState extends State<CustomersScreen>
   /// customers arrive here with an empty list even though the addresses they
   /// order to are sitting in the order history. Reading them back means the
   /// column shows something true rather than a dash for nearly everyone.
-  Future<void> _fillAddressesFromHistory(List<Map<String, dynamic>> rows) async {
-    for (final row in rows) {
-      final phone = (row['phone'] as String? ?? '').trim();
-      if (phone.isEmpty) continue;
-      try {
-        // Merged rather than used only as a fallback. Some addresses live in
-        // customer_address and others exist only in the order history, so
-        // taking one source and stopping showed a subset — typically just the
-        // first address ever saved, while the till listed the rest.
-        final merged = <String, Map<String, dynamic>>{};
-        for (final a in ((row['addresses'] as List?) ?? const [])
-            .cast<Map<String, dynamic>>()) {
-          final key = (a['address'] as String? ?? '').trim();
-          if (key.isNotEmpty) merged[key] = a;
-        }
-        final history =
-            await OfflineDatabaseService.getCustomerAddressesFromOrders(phone);
-        final customerId = row['id'] as String? ?? '';
-        for (final h in history) {
-          final key = (h['address'] as String? ?? '').trim();
-          if (key.isEmpty || merged.containsKey(key)) continue;
-          // Written into customer_address rather than shown as a derived
-          // value. An address that exists only on a past order has no row to
-          // edit or delete, so it would have to be displayed read-only;
-          // materialising it once turns it into an ordinary saved address.
-          final addrId =
-              'hist_${customerId}_${key.hashCode.toUnsigned(32)}';
-          if (customerId.isNotEmpty) {
-            await OfflineDatabaseService.saveCustomerAddress({
-              'id': addrId,
-              'customerId': customerId,
-              'customer_id': customerId,
-              'address': key,
-              'areaId': h['area_id'],
-              'area_id': h['area_id'],
-              'isDefault': false,
-              'is_default': 0,
-            });
-          }
-          merged[key] = {
-            'id': addrId,
-            'label': '',
-            'address': key,
-            'building': '',
-            'landmark': '',
-            'is_default': 0,
-          };
-        }
-        final list = merged.values.toList();
-        // Guarantee exactly one default so the star means something.
-        if (list.isNotEmpty &&
-            !list.any((a) => (a['is_default'] as int? ?? 0) == 1)) {
-          list.first['is_default'] = 1;
-        }
-        row['addresses'] = list;
-      } catch (e) {
-        Log.w('Customers', '_fillAddressesFromHistory failed for $phone', e);
-      }
-    }
+  /// Clear every customer held on this machine.
+  ///
+  /// Orders keep their totals and stay in the reports; they just stop naming
+  /// anyone. Offered because a bad import or a round of testing otherwise
+  /// leaves rows that have to be deleted one at a time.
+  Future<void> _confirmWipeCustomers(String branchId) async {
+    final count = _all.length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('حذف كل بيانات العملاء',
+              style: TextStyle(color: AppTheme.errorColor)),
+          content: Text(
+            'سيتم حذف $count عميل بكل عناوينهم من هذا الجهاز نهائياً.\n\n'
+            'الطلبات السابقة ستبقى كما هي بدون اسم عميل، '
+            'ولن تتأثر الإيرادات ولا التقارير.\n\n'
+            'لا يمكن التراجع عن هذا الإجراء.',
+          ),
+          actionsAlignment: MainAxisAlignment.spaceBetween,
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.errorColor),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حذف الكل',
+                  style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final removed = await OfflineDatabaseService.deleteAllCustomers();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('تم حذف $removed عميل من هذا الجهاز')),
+    );
+    await _load(branchId);
   }
 
   /// Count each row's orders from the orders table, keeping whichever figure
@@ -214,7 +199,6 @@ class _CustomersScreenState extends State<CustomersScreen>
           .map(_customerToRow)
           .where(_isValid)
           .toList();
-      await _fillAddressesFromHistory(rows);
       // The server reports totalOrders from its own records, and an order rung
       // up at the till never reaches it, so those rows arrive reading zero.
       // Without this the server pass overwrote the counts worked out locally
@@ -273,7 +257,6 @@ class _CustomersScreenState extends State<CustomersScreen>
 
     await _fillCountsFromOrders(rows);
 
-    await _fillAddressesFromHistory(rows);
     if (!mounted) return;
     setState(() {
       _all = rows.where(_isValid).toList();
@@ -450,6 +433,12 @@ class _CustomersScreenState extends State<CustomersScreen>
                 icon: const Icon(Icons.refresh),
                 onPressed: () => _load(branchId),
                 tooltip: 'تحديث'),
+            IconButton(
+              icon: const Icon(Icons.delete_sweep_outlined),
+              color: AppTheme.errorColor,
+              tooltip: 'حذف كل بيانات العملاء المحلية',
+              onPressed: () => _confirmWipeCustomers(branchId),
+            ),
           ]);
         }),
       ),

@@ -232,6 +232,9 @@ class _OrdersScreenState extends State<OrdersScreen>
             Log.e('ORDERS_LOAD', 'Order.fromJson error: $e');
           }
         }
+        // Same rule as the shift path: chronological, never by number.
+        orders.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
         final fallback = _ShiftWithOrders(
           shiftId: '__fallback__',
           cashierName: '',
@@ -370,6 +373,13 @@ class _OrdersScreenState extends State<OrdersScreen>
             }
           }
         }
+        // Sorted by the time the order was taken, not by its number. Local
+        // rows arrive in created_at order and server orders are appended after
+        // them, so a web order that came in mid-shift landed outside its place
+        // in the list. Numbers cannot stand in for time either: web orders
+        // carry their own sequence, so a *12 can precede a #7.
+        orders.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
         Log.d('ORDERS_LOAD', 'parsed Orders=${orders.length}');
 
         // Aggregate product quantities from loaded orders
@@ -519,6 +529,8 @@ class _OrdersScreenState extends State<OrdersScreen>
             Log.e('ORDERS_LOAD', 'orphan Order.fromJson error: $e');
           }
         }
+
+        orphanOrders.sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
         final productQtyMap = <String, int>{};
         final productExtrasMap = <String, Set<String>>{};
