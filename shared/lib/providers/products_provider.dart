@@ -297,7 +297,18 @@ class ProductsProvider extends ChangeNotifier {
   }
 
   /// Catalog rows are branch-scoped. Keep restaurant ID as a fallback for
-  /// caches created by older POS builds.
+  /// caches created by older POS builds, and the ids actually present in
+  /// SQLite as a last resort.
+  ///
+  /// That last resort is what keeps the POS usable offline. Both of the
+  /// preferred ids come from the signed-in user, and a PIN login served from
+  /// the local cache can restore a user whose branchId never made it into the
+  /// cache. The catalog was then sitting in SQLite under a key nobody asked
+  /// for, and the cashier got an empty menu until the device reached the
+  /// server again — the one moment it should not have needed to.
+  ///
+  /// Reading whatever the device already stored cannot show the wrong
+  /// catalog: this database only ever holds branches this POS has synced.
   Future<List<String>> _resolveCatalogIds() async {
     final ids = <String>[];
     final branchId = _authProvider.currentUser?.branchId;
@@ -308,7 +319,39 @@ class ProductsProvider extends ChangeNotifier {
         !ids.contains(restaurantId)) {
       ids.add(restaurantId);
     }
+    for (final id in await _cachedCatalogIds()) {
+      if (!ids.contains(id)) ids.add(id);
+    }
     return ids;
+  }
+
+  /// Every id that actually has catalog rows in SQLite, most-populated first.
+  ///
+  /// Ordering by row count matters when an older build left a stray key
+  /// behind: the real catalog wins over a remnant holding one or two rows.
+  Future<List<String>> _cachedCatalogIds() async {
+    try {
+      final db = await OfflineDatabaseService.database;
+      final rows = await db.rawQuery(
+        'SELECT restaurant_id AS id, COUNT(*) AS n FROM product '
+        'WHERE restaurant_id IS NOT NULL GROUP BY restaurant_id '
+        'UNION ALL '
+        'SELECT restaurant_id AS id, COUNT(*) AS n FROM category '
+        'WHERE restaurant_id IS NOT NULL GROUP BY restaurant_id',
+      );
+      final totals = <String, int>{};
+      for (final row in rows) {
+        final id = row['id'] as String?;
+        if (id == null || id.isEmpty) continue;
+        totals[id] = (totals[id] ?? 0) + ((row['n'] as int?) ?? 0);
+      }
+      final ordered = totals.keys.toList()
+        ..sort((a, b) => totals[b]!.compareTo(totals[a]!));
+      return ordered;
+    } catch (e) {
+      Log.w('Products', '_cachedCatalogIds failed', e);
+      return const [];
+    }
   }
 
   List<Product> getProductsByCategory(String categoryId) {
