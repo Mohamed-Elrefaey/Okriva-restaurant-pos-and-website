@@ -103,7 +103,12 @@ class Customer {
       totalSpent: (json['totalSpent'] ?? 0).toDouble(),
       firstOrderAt: json['firstOrderAt'] != null ? DateTime.tryParse(json['firstOrderAt']) : null,
       lastOrderAt: json['lastOrderAt'] != null ? DateTime.tryParse(json['lastOrderAt']) : null,
-      orderCount: (json['_count']?['orders'] ?? 0) as int,
+      // Falls back to totalOrders. `_count` is a Prisma shape that only some
+      // server responses carry, so every locally-built customer left this at
+      // zero — and the cart showed that zero beside a customer with a real
+      // history.
+      orderCount:
+          (json['_count']?['orders'] ?? json['totalOrders'] ?? 0) as int,
     );
   }
 

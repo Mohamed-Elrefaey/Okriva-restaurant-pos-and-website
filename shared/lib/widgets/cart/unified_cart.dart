@@ -512,6 +512,33 @@ class UnifiedCartState extends State<UnifiedCart> {
           onChanged: (v) => _onPhoneChanged(v, cart),
         ),
       ),
+      // How often this number has ordered before. The lookup has always
+      // carried the figure; nothing on this screen ever showed it, so a
+      // regular and a first-time caller looked identical to the cashier.
+      if (cart.customer != null && cart.customer!.totalOrders > 0) ...[
+        const SizedBox(width: 6),
+        Tooltip(
+          message: 'إجمالي مشتريات العميل: '
+              '${cart.customer!.totalSpent.toStringAsFixed(0)} ج.م',
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.green.withAlpha(26),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: Colors.green.withAlpha(60)),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.receipt_long, size: 13, color: Colors.green[700]),
+              const SizedBox(width: 4),
+              Text('${cart.customer!.totalOrders} طلب',
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.green[700])),
+            ]),
+          ),
+        ),
+      ],
     ]);
   }
 
@@ -581,7 +608,10 @@ class UnifiedCartState extends State<UnifiedCart> {
         const SizedBox(width: 6),
         Expanded(
           child: Text(
-            '${cart.customer!.name ?? cart.customer!.phone} - ${cart.customer!.orderCount} طلبات',
+            // Name only: the count now sits in the badge beside the phone
+            // field, and printing it twice invited exactly the disagreement
+            // this line used to show.
+            '${cart.customer!.name ?? cart.customer!.phone}',
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
           ),
         ),

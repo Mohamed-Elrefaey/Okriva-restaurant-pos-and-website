@@ -85,7 +85,7 @@ class HorizontalProductCard extends StatelessWidget {
                     padding: const EdgeInsets.all(_imageInset),
                     child: ClipRRect(
                       borderRadius:
-                          BorderRadius.circular(CustomerSpacing.radiusSm),
+                          BorderRadius.circular(CustomerSpacing.radiusLg),
                       child: Container(
                         width: _imageSize,
                         height: _imageSize,
