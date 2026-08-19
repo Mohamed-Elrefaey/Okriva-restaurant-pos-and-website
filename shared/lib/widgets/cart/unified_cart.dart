@@ -57,6 +57,10 @@ class UnifiedCart extends StatefulWidget {
   State<UnifiedCart> createState() => UnifiedCartState();
 }
 
+/// Dropdown value standing for "an address outside every zone we have".
+/// Never stored: it is swapped for a null areaId plus a hand-typed fee.
+const String _customAreaId = '__custom_area__';
+
 class UnifiedCartState extends State<UnifiedCart> {
   final _notesController = TextEditingController();
   final _addressFieldController = TextEditingController();
@@ -840,6 +844,8 @@ class UnifiedCartState extends State<UnifiedCart> {
 
     final addressCtrl = TextEditingController();
     final landmarkCtrl = TextEditingController();
+    // Only used when the cashier picks "منطقة أخرى".
+    final customFeeCtrl = TextEditingController();
     String? selectedAreaId = cart.areaId;
     bool isDefault = resolvedCustomer.addresses.isEmpty;
 
@@ -922,19 +928,42 @@ class UnifiedCartState extends State<UnifiedCart> {
                         ? 'لا توجد مناطق توصيل متاحة'
                         : 'اختر منطقة التوصيل',
                   ),
-                  items: dialogAreas
-                      .map((a) => DropdownMenuItem(
-                            value: a.id,
-                            child: Text(
-                              '${a.nameAr} (${a.deliveryFee.toStringAsFixed(0)} ج.م)',
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ))
-                      .toList(),
-                  onChanged: dialogAreas.isEmpty
-                      ? null
-                      : (v) => setModalState(() => selectedAreaId = v),
+                  items: [
+                    ...dialogAreas.map((a) => DropdownMenuItem(
+                          value: a.id,
+                          child: Text(
+                            '${a.nameAr} (${a.deliveryFee.toStringAsFixed(0)} ج.م)',
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        )),
+                    // A customer outside every zone on file would otherwise
+                    // block the order entirely, since an area is required.
+                    const DropdownMenuItem(
+                      value: _customAreaId,
+                      child: Text('منطقة أخرى — سعر يدوي',
+                          style: TextStyle(fontSize: 13)),
+                    ),
+                  ],
+                  onChanged: (v) => setModalState(() => selectedAreaId = v),
                 ),
+                if (selectedAreaId == _customAreaId) ...[
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: customFeeCtrl,
+                    autofocus: true,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'سعر التوصيل *',
+                      suffixText: 'ج.م',
+                      helperText: 'يُضاف إلى إجمالي الطلب',
+                      helperStyle: TextStyle(fontSize: 11),
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ],
                 if (dialogAreas.isEmpty && widget.onLoadDeliveryAreas != null)
                   Align(
                     alignment: AlignmentDirectional.centerStart,
@@ -1014,7 +1043,20 @@ class UnifiedCartState extends State<UnifiedCart> {
 
                         String? areaName;
                         double areaFee = 0;
-                        if (selectedAreaId != null) {
+                        if (selectedAreaId == _customAreaId) {
+                          final typed = double.tryParse(
+                              customFeeCtrl.text.trim().replaceAll(',', '.'));
+                          if (typed == null || typed < 0) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('أدخل سعر التوصيل لهذه المنطقة'),
+                              ),
+                            );
+                            return;
+                          }
+                          areaName = 'منطقة أخرى';
+                          areaFee = typed;
+                        } else if (selectedAreaId != null) {
                           try {
                             final area = dialogAreas
                                 .firstWhere((a) => a.id == selectedAreaId);
@@ -1030,7 +1072,11 @@ class UnifiedCartState extends State<UnifiedCart> {
                           id: '${DateTime.now().millisecondsSinceEpoch}_${resolvedCustomer.id.length > 4 ? resolvedCustomer.id.substring(0, 4) : resolvedCustomer.id}',
                           customerId: resolvedCustomer.id,
                           address: addrText,
-                          areaId: selectedAreaId,
+                          // The sentinel is a UI choice, not a real zone, and
+                          // must never reach the database or the server.
+                          areaId: selectedAreaId == _customAreaId
+                              ? null
+                              : selectedAreaId,
                           areaName: areaName,
                           areaDeliveryFee: areaFee,
                           landmark: landmarkCtrl.text.trim().isNotEmpty
@@ -1061,7 +1107,10 @@ class UnifiedCartState extends State<UnifiedCart> {
                         cart.setSelectedAddress(newAddr);
 
                         // Auto-apply area + delivery fee
-                        if (selectedAreaId != null) {
+                        if (selectedAreaId == _customAreaId) {
+                          // No zone to attach, just the fee the cashier quoted.
+                          cart.setDeliveryFee(areaFee);
+                        } else if (selectedAreaId != null) {
                           try {
                             final area = dialogAreas
                                 .firstWhere((a) => a.id == selectedAreaId);
@@ -1395,10 +1444,13 @@ class UnifiedCartState extends State<UnifiedCart> {
           ));
         return;
       }
-      if (cart.areaId == null || cart.areaId!.isEmpty) {
+      // A zone, or a fee quoted by hand for an address outside every zone on
+      // file. Requiring the zone alone left those orders impossible to take.
+      if ((cart.areaId == null || cart.areaId!.isEmpty) &&
+          cart.deliveryFee <= 0) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('يرجى اختيار منطقة التوصيل'),
+            content: Text('يرجى اختيار منطقة التوصيل أو إدخال سعر توصيل'),
           ));
         }
         return;

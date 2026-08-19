@@ -68,6 +68,7 @@ class _CustomersScreenState extends State<CustomersScreen>
     // GET /api/admin/customers already includes addresses.
     'addresses': c.addresses
         .map((a) => {
+              'id': a.id,
               'label': a.label ?? '',
               'address': a.address,
               'building': a.building ?? '',
@@ -101,10 +102,30 @@ class _CustomersScreenState extends State<CustomersScreen>
         }
         final history =
             await OfflineDatabaseService.getCustomerAddressesFromOrders(phone);
+        final customerId = row['id'] as String? ?? '';
         for (final h in history) {
           final key = (h['address'] as String? ?? '').trim();
           if (key.isEmpty || merged.containsKey(key)) continue;
+          // Written into customer_address rather than shown as a derived
+          // value. An address that exists only on a past order has no row to
+          // edit or delete, so it would have to be displayed read-only;
+          // materialising it once turns it into an ordinary saved address.
+          final addrId =
+              'hist_${customerId}_${key.hashCode.toUnsigned(32)}';
+          if (customerId.isNotEmpty) {
+            await OfflineDatabaseService.saveCustomerAddress({
+              'id': addrId,
+              'customerId': customerId,
+              'customer_id': customerId,
+              'address': key,
+              'areaId': h['area_id'],
+              'area_id': h['area_id'],
+              'isDefault': false,
+              'is_default': 0,
+            });
+          }
           merged[key] = {
+            'id': addrId,
             'label': '',
             'address': key,
             'building': '',
@@ -121,6 +142,28 @@ class _CustomersScreenState extends State<CustomersScreen>
         row['addresses'] = list;
       } catch (e) {
         Log.w('Customers', '_fillAddressesFromHistory failed for $phone', e);
+      }
+    }
+  }
+
+  /// Count each row's orders from the orders table, keeping whichever figure
+  /// is larger. The device may hold sales the server has never seen, and the
+  /// server may hold history this device never synced.
+  Future<void> _fillCountsFromOrders(List<Map<String, dynamic>> rows) async {
+    for (final row in rows) {
+      final phone = (row['phone'] as String? ?? '').trim();
+      if (phone.isEmpty) continue;
+      try {
+        final stats = await OfflineDatabaseService.getCustomerOrderStats(phone);
+        final counted = (stats['orders'] ?? 0).toInt();
+        final countedSpent = (stats['spent'] ?? 0).toDouble();
+        final storedOrders = (row['total_orders'] as num?)?.toInt() ?? 0;
+        final storedSpent = (row['total_spent'] as num?)?.toDouble() ?? 0.0;
+        row['total_orders'] = counted > storedOrders ? counted : storedOrders;
+        row['total_spent'] =
+            countedSpent > storedSpent ? countedSpent : storedSpent;
+      } catch (e) {
+        Log.w('Customers', '_fillCountsFromOrders failed for $phone', e);
       }
     }
   }
@@ -172,6 +215,11 @@ class _CustomersScreenState extends State<CustomersScreen>
           .where(_isValid)
           .toList();
       await _fillAddressesFromHistory(rows);
+      // The server reports totalOrders from its own records, and an order rung
+      // up at the till never reaches it, so those rows arrive reading zero.
+      // Without this the server pass overwrote the counts worked out locally
+      // moments earlier and the column went back to 0.
+      await _fillCountsFromOrders(rows);
       if (!mounted) return;
       // Only replace what is on screen if the server actually returned
       // something; an empty or failed response must not blank a populated list.
@@ -212,6 +260,7 @@ class _CustomersScreenState extends State<CustomersScreen>
         'addresses': [
           for (final a in addresses)
             {
+              'id': a['id'] ?? '',
               'label': a['label'] ?? '',
               'address': a['address'] ?? '',
               'building': a['building'] ?? '',
@@ -222,19 +271,7 @@ class _CustomersScreenState extends State<CustomersScreen>
       });
     }
 
-    // Counts are kept live from the orders table for the same reason the till
-    // does it: total_orders only moves when the server says so.
-    for (final row in rows) {
-      final phone = (row['phone'] as String? ?? '').trim();
-      if (phone.isEmpty) continue;
-      final stats = await OfflineDatabaseService.getCustomerOrderStats(phone);
-      final counted = (stats['orders'] ?? 0).toInt();
-      final countedSpent = (stats['spent'] ?? 0).toDouble();
-      if (counted > (row['total_orders'] as int)) row['total_orders'] = counted;
-      if (countedSpent > (row['total_spent'] as double)) {
-        row['total_spent'] = countedSpent;
-      }
-    }
+    await _fillCountsFromOrders(rows);
 
     await _fillAddressesFromHistory(rows);
     if (!mounted) return;
@@ -749,7 +786,7 @@ class _CustomersScreenState extends State<CustomersScreen>
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   if ((list[i]['is_default'] as int? ?? 0) == 1)
                     const Padding(
@@ -761,11 +798,106 @@ class _CustomersScreenState extends State<CustomersScreen>
                     child: Text(_formatAddress(list[i]),
                         style: const TextStyle(fontSize: 12)),
                   ),
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    tooltip: 'تعديل العنوان',
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints(minWidth: 30, minHeight: 30),
+                    onPressed: () => _editAddress(r, list[i]),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    color: AppTheme.errorColor,
+                    tooltip: 'حذف العنوان',
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints(minWidth: 30, minHeight: 30),
+                    onPressed: () => _deleteAddress(r, list[i]),
+                  ),
                 ],
               ),
             ),
       ],
     );
+  }
+
+  Future<void> _editAddress(
+      Map<String, dynamic> r, Map<String, dynamic> addr) async {
+    final id = addr['id'] as String? ?? '';
+    if (id.isEmpty) return;
+    final ctrl = TextEditingController(text: addr['address'] as String? ?? '');
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تعديل العنوان'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'العنوان',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null || result.isEmpty || !mounted) return;
+    await OfflineDatabaseService.updateCustomerAddressText(id, result);
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    await _load(_currentBranchId);
+  }
+
+  Future<void> _deleteAddress(
+      Map<String, dynamic> r, Map<String, dynamic> addr) async {
+    final id = addr['id'] as String? ?? '';
+    if (id.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('حذف العنوان',
+              style: TextStyle(color: AppTheme.errorColor)),
+          content: Text(
+            'سيتم حذف هذا العنوان من بيانات العميل.\n\n'
+            '${_formatAddress(addr)}\n\n'
+            'الطلبات السابقة لن تتأثر.',
+          ),
+          actionsAlignment: MainAxisAlignment.spaceBetween,
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              style:
+                  ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حذف',
+                  style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await OfflineDatabaseService.deleteCustomerAddressLocal(id);
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    await _load(_currentBranchId);
   }
 
   Widget _dialogHeader(BuildContext ctx, Map<String, dynamic> r) {

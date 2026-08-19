@@ -1152,6 +1152,32 @@ class OfflineDatabaseService {
     return result.first;
   }
 
+  /// Remove one saved address.
+  static Future<void> deleteCustomerAddressLocal(String addressId) async {
+    if (addressId.isEmpty) return;
+    final db = await database;
+    await db.delete('customer_address', where: 'id = ?', whereArgs: [addressId]);
+  }
+
+  /// Change the text (and optionally the area) of one saved address.
+  static Future<void> updateCustomerAddressText(
+    String addressId,
+    String address, {
+    String? areaId,
+  }) async {
+    if (addressId.isEmpty) return;
+    final db = await database;
+    await db.update(
+      'customer_address',
+      {
+        'address': address,
+        if (areaId != null) 'area_id': areaId,
+      },
+      where: 'id = ?',
+      whereArgs: [addressId],
+    );
+  }
+
   static Future<List<Map<String, dynamic>>> getCustomerAddresses(
       String customerId) async {
     final db = await database;
@@ -1480,21 +1506,43 @@ class OfflineDatabaseService {
   /// customer could therefore be looked up at the till and come back reading
   /// "0 orders" while their history sat in the orders table all along.
   static Future<Map<String, num>> getCustomerOrderStats(String phone) async {
-    if (phone.isEmpty) return const {'orders': 0, 'spent': 0};
+    final tail = phoneTail(phone);
+    if (tail.isEmpty) return const {'orders': 0, 'spent': 0};
     final db = await database;
     final rows = await db.rawQuery(
+      // Matched on the trailing digits rather than the whole string. The same
+      // person is stored as 01001234567 at the till and +201001234567 by the
+      // server, and an exact comparison counted those as two different people
+      // — which is how a regular customer reported zero orders.
+      //
       // deleted = 0 matters because orders are soft-deleted: cancelling a
       // sale, or clearing a shift, leaves the row in place. Counting those
       // would credit the customer with orders that no longer exist.
       'SELECT COUNT(*) AS n, COALESCE(SUM(total), 0) AS spent '
-      'FROM "order" WHERE customer_phone = ? AND COALESCE(deleted, 0) = 0',
-      [phone],
+      'FROM "order" '
+      'WHERE COALESCE(deleted, 0) = 0 '
+      "  AND REPLACE(REPLACE(REPLACE(COALESCE(customer_phone, ''), ' ', ''), '-', ''), '+', '') "
+      '      LIKE ?',
+      ['%$tail'],
     );
     if (rows.isEmpty) return const {'orders': 0, 'spent': 0};
     return {
       'orders': (rows.first['n'] as num?) ?? 0,
       'spent': (rows.first['spent'] as num?) ?? 0,
     };
+  }
+
+  /// The last nine digits of a phone number, ignoring spaces, dashes and any
+  /// country prefix.
+  ///
+  /// Phone is the business key for a customer, but it is not written down the
+  /// same way everywhere: typed as 01001234567 at the till and returned as
+  /// +201001234567 by the server. Comparing the tail makes those the same
+  /// person without a migration.
+  static String phoneTail(String phone) {
+    final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return '';
+    return digits.length <= 9 ? digits : digits.substring(digits.length - 9);
   }
 
   /// Every distinct delivery address this customer has ordered to, newest
@@ -1508,7 +1556,7 @@ class OfflineDatabaseService {
   /// the sale was refused with "يرجى اختيار منطقة التوصيل".
   static Future<List<Map<String, dynamic>>> getCustomerAddressesFromOrders(
       String phone) async {
-    if (phone.isEmpty) return const [];
+    if (phoneTail(phone).isEmpty) return const [];
     final db = await database;
     // MAX(created_at) keeps the newest use of each address for ordering, and
     // MAX(area_id) fills the zone in from whichever order recorded one — the
@@ -1517,13 +1565,14 @@ class OfflineDatabaseService {
       'SELECT delivery_address AS address, MAX(area_id) AS area_id, '
       '       MAX(created_at) AS last_used '
       'FROM "order" '
-      'WHERE customer_phone = ? '
-      '  AND COALESCE(deleted, 0) = 0 '
+      'WHERE COALESCE(deleted, 0) = 0 '
+      "  AND REPLACE(REPLACE(REPLACE(COALESCE(customer_phone, ''), ' ', ''), '-', ''), '+', '') "
+      '      LIKE ? '
       '  AND delivery_address IS NOT NULL '
       "  AND delivery_address != '' "
       'GROUP BY delivery_address '
       'ORDER BY last_used DESC',
-      [phone],
+      ['%${phoneTail(phone)}'],
     );
   }
 
