@@ -171,6 +171,57 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
     }
   }
 
+  /// Save the customer and delivery address carried by a web order.
+  ///
+  /// Mirrors what the till does when the cashier types a number: the customer
+  /// table is the only source of identity now, so anything that takes an order
+  /// has to write to it or the customer simply does not exist here.
+  Future<void> _registerWebCustomer(WebOrder order, String restaurantId) async {
+    final phone = (order.customerPhone).trim();
+    if (phone.isEmpty || restaurantId.isEmpty) return;
+    try {
+      final existing =
+          await OfflineDatabaseService.getCustomer(restaurantId, phone);
+      var customerId = existing?['id'] as String? ?? '';
+      if (customerId.isEmpty) {
+        customerId = 'web_${phone}_${DateTime.now().millisecondsSinceEpoch}';
+        await OfflineDatabaseService.saveCustomer({
+          'id': customerId,
+          'phone': phone,
+          'name': order.customerName,
+        }, restaurantId);
+      }
+
+      final address = (order.deliveryAddress ?? '').trim();
+      if (address.isEmpty) return;
+
+      // Same de-duplication as the till: one row per distinct address, and the
+      // first one on file stays the default.
+      final saved =
+          await OfflineDatabaseService.getCustomerAddresses(customerId);
+      final match = saved.where(
+        (a) => (a['address'] as String? ?? '').trim() == address,
+      );
+      final existingAddr = match.isNotEmpty ? match.first : null;
+      final isDefault = existingAddr != null
+          ? (existingAddr['is_default'] as int? ?? 0) == 1
+          : saved.isEmpty;
+      await OfflineDatabaseService.saveCustomerAddress({
+        'id': existingAddr?['id'] ??
+            'web_${customerId}_${DateTime.now().millisecondsSinceEpoch}',
+        'customerId': customerId,
+        'customer_id': customerId,
+        'address': address,
+        'areaId': order.areaId,
+        'area_id': order.areaId,
+        'isDefault': isDefault,
+        'is_default': isDefault ? 1 : 0,
+      });
+    } catch (e) {
+      Log.w('WebOrdersPanel', '_registerWebCustomer failed', e);
+    }
+  }
+
   Future<void> _acceptOrder(WebOrder order) async {
     if (!_isMounted) return;
     if (!context.read<PosProvider>().hasActiveShift) {
@@ -289,6 +340,12 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           orderToSave['simpleOrderNumber'] = webNumber;
           await OfflineDatabaseService.saveOrder(orderToSave);
         }
+
+        // Register the customer who placed it. Accepting a web order recorded
+        // the order but never the caller, so someone who ordered through the
+        // site came back unknown the moment their number was typed at the
+        // till — the same gap the pickup path had.
+        await _registerWebCustomer(order, localRestaurantId);
       } catch (e, stack) {
         Log.e('WebOrdersPanel', 
           '❌ Web order save failed (order will not appear in lists): $e\n$stack',
