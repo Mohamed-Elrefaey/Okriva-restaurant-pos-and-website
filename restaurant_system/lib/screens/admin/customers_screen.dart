@@ -64,7 +64,34 @@ class _CustomersScreenState extends State<CustomersScreen>
     'total_spent': c.totalSpent,
     'last_order_at': c.lastOrderAt?.toIso8601String(),
     'is_active': c.isActive ? 1 : 0,
+    // Kept on the row so the table can list them without a second lookup —
+    // GET /api/admin/customers already includes addresses.
+    'addresses': c.addresses
+        .map((a) => {
+              'label': a.label ?? '',
+              'address': a.address,
+              'building': a.building ?? '',
+              'floor': a.floor ?? '',
+              'apartment': a.apartment ?? '',
+              'landmark': a.landmark ?? '',
+              'is_default': a.isDefault ? 1 : 0,
+            })
+        .toList(),
   };
+
+  /// One address rendered as a single line, skipping the parts left blank.
+  String _formatAddress(Map<String, dynamic> a) {
+    final parts = <String>[
+      (a['address'] as String? ?? '').trim(),
+      if ((a['building'] as String? ?? '').trim().isNotEmpty)
+        'مبنى ${a['building']}',
+      if ((a['landmark'] as String? ?? '').trim().isNotEmpty)
+        'علامة: ${a['landmark']}',
+    ].where((x) => x.isNotEmpty).toList();
+    final line = parts.join(' — ');
+    final label = (a['label'] as String? ?? '').trim();
+    return label.isEmpty ? line : '$label: $line';
+  }
 
   Future<void> _load(String? branchId) async {
     if (branchId == null || branchId.isEmpty) return;
@@ -337,6 +364,12 @@ class _CustomersScreenState extends State<CustomersScreen>
         _sortHeader('الطلبات',    'total_orders', 80),
         _sortHeader('المشتريات', 'total_spent',  120),
         _sortHeader('آخر طلب',   'last_order_at', 140),
+        const SizedBox(width: 260,
+            child: Text('العناوين', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+        const SizedBox(width: 70,
+            child: Text('إجراءات',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
       ]),
     );
   }
@@ -418,9 +451,116 @@ class _CustomersScreenState extends State<CustomersScreen>
               child: Text(lastOrderStr, textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 11,
                       color: AppTheme.textSecondary))),
+          SizedBox(width: 260, child: _addressCell(r)),
+          SizedBox(
+            width: 70,
+            child: IconButton(
+              icon: const Icon(Icons.delete_outline, size: 18),
+              color: AppTheme.errorColor,
+              tooltip: 'حذف العميل نهائياً',
+              // Stops the row's own onTap from opening the edit dialog behind
+              // the confirmation.
+              onPressed: () => _confirmDeleteCustomer(r),
+            ),
+          ),
         ]),
       ),
     );
+  }
+
+  /// Every saved address for the row, stacked one per line.
+  ///
+  /// Listed in full rather than collapsed behind a count: the reason to open
+  /// this screen is usually to read an address out loud to a driver, and a
+  /// number would mean another click for the thing you came for.
+  Widget _addressCell(Map<String, dynamic> r) {
+    final list = (r['addresses'] as List?) ?? const [];
+    if (list.isEmpty) {
+      return const Text('—',
+          style: TextStyle(fontSize: 11, color: AppTheme.textSecondary));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final a in list.cast<Map<String, dynamic>>())
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if ((a['is_default'] as int? ?? 0) == 1)
+                  const Padding(
+                    padding: EdgeInsetsDirectional.only(end: 4),
+                    child: Icon(Icons.star,
+                        size: 11, color: AppTheme.primaryColor),
+                  ),
+                Expanded(
+                  child: Text(
+                    _formatAddress(a),
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Delete the customer outright, keeping their orders in the books.
+  ///
+  /// The server unlinks the orders before removing the row, so takings,
+  /// reports and shift totals are untouched — the orders simply stop naming a
+  /// customer. Spelling that out in the dialog matters: "delete customer and
+  /// their orders" reads like it will erase revenue, and it does not.
+  Future<void> _confirmDeleteCustomer(Map<String, dynamic> r) async {
+    final name = (r['name'] as String? ?? '').trim();
+    final orders = (r['total_orders'] as num?)?.toInt() ?? 0;
+    final id = r['id'] as String? ?? '';
+    if (id.isEmpty) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('حذف العميل نهائياً',
+              style: TextStyle(color: AppTheme.errorColor)),
+          content: Text(
+            'سيتم حذف "${name.isEmpty ? 'بدون اسم' : name}" وكل عناوينه '
+            'وبياناته نهائياً.\n\n'
+            '$orders طلب مسجّل باسمه سيبقى في النظام بدون اسم عميل، '
+            'ولن تتأثر الإيرادات ولا التقارير.\n\n'
+            'لا يمكن التراجع عن هذا الإجراء.',
+          ),
+          actionsAlignment: MainAxisAlignment.spaceBetween,
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.errorColor),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حذف نهائي',
+                  style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final ok = await context.read<CustomersProvider>().deleteCustomer(id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok ? 'تم حذف العميل' : 'تعذر حذف العميل'),
+        backgroundColor: ok ? null : AppTheme.errorColor,
+      ),
+    );
+    if (ok) _load(_currentBranchId);
   }
 
   void _showEditDialog(Map<String, dynamic> r) {

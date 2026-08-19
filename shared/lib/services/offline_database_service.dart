@@ -1472,6 +1472,28 @@ class OfflineDatabaseService {
     return result.first;
   }
 
+  /// Live order count and spend for a phone number, counted from the orders
+  /// this device actually holds.
+  ///
+  /// The `customer.total_orders` column is only ever written from a server
+  /// response, so it does not move when the cashier rings up a sale. A regular
+  /// customer could therefore be looked up at the till and come back reading
+  /// "0 orders" while their history sat in the orders table all along.
+  static Future<Map<String, num>> getCustomerOrderStats(String phone) async {
+    if (phone.isEmpty) return const {'orders': 0, 'spent': 0};
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS n, COALESCE(SUM(total), 0) AS spent '
+      'FROM "order" WHERE customer_phone = ?',
+      [phone],
+    );
+    if (rows.isEmpty) return const {'orders': 0, 'spent': 0};
+    return {
+      'orders': (rows.first['n'] as num?) ?? 0,
+      'spent': (rows.first['spent'] as num?) ?? 0,
+    };
+  }
+
   static Future<List<Map<String, dynamic>>> getUnpaidOrders(
       String restaurantId) async {
     final db = await database;

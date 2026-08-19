@@ -79,12 +79,27 @@ class _CartPanelState extends State<CartPanel> {
         if (row != null) {
           final customerId = row['id'] as String? ?? '';
           final addresses = await loadLocalAddresses(customerId);
+          // Count the orders this device holds rather than trusting the
+          // stored column: total_orders is only written from a server
+          // response, so it stays at whatever the last sync said — commonly
+          // zero — no matter how many times the customer orders at the till.
+          final stats =
+              await OfflineDatabaseService.getCustomerOrderStats(phone);
+          final storedOrders = (row['total_orders'] as num?)?.toInt() ?? 0;
+          final storedSpent = (row['total_spent'] as num?)?.toDouble() ?? 0.0;
+          final countedOrders = (stats['orders'] ?? 0).toInt();
+          final countedSpent = (stats['spent'] ?? 0).toDouble();
           final base = Customer.fromJson({
             'id': customerId,
             'phone': row['phone'] ?? phone,
             'name': row['name'],
-            'totalOrders': row['total_orders'] ?? 0,
-            'totalSpent': row['total_spent'] ?? 0.0,
+            // Whichever is larger: the device may hold orders the server has
+            // not seen yet, and the server may hold history this device never
+            // synced. Neither source alone is complete.
+            'totalOrders':
+                countedOrders > storedOrders ? countedOrders : storedOrders,
+            'totalSpent':
+                countedSpent > storedSpent ? countedSpent : storedSpent,
             'firstOrderAt': row['first_order_at'],
             'lastOrderAt': row['last_order_at'],
             'addresses': addresses,
@@ -154,12 +169,23 @@ class _CartPanelState extends State<CartPanel> {
     try {
       final withAddr = await api.getCustomerWithAddress(phone);
       if (withAddr != null) {
+        // Same reconciliation as the local branch: orders taken at this till
+        // and not yet synced would otherwise vanish from the count the moment
+        // the server answers.
+        final apiStats =
+            await OfflineDatabaseService.getCustomerOrderStats(phone);
+        final apiCounted = (apiStats['orders'] ?? 0).toInt();
+        final apiCountedSpent = (apiStats['spent'] ?? 0).toDouble();
         final customer = Customer(
           id: withAddr.id,
           phone: withAddr.phone,
           name: withAddr.name,
-          totalOrders: withAddr.totalOrders,
-          totalSpent: withAddr.totalSpent,
+          totalOrders: apiCounted > withAddr.totalOrders
+              ? apiCounted
+              : withAddr.totalOrders,
+          totalSpent: apiCountedSpent > withAddr.totalSpent
+              ? apiCountedSpent
+              : withAddr.totalSpent,
           addresses: withAddr.allAddresses,
         );
         if (restaurantId.isNotEmpty) {
