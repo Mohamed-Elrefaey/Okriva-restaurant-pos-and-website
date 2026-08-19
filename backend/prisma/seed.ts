@@ -4,7 +4,15 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 const SEED_MODE               = process.env.SEED_MODE               ?? 'minimal';
-const SEED_ADMIN_PIN          = process.env.SEED_ADMIN_PIN          ?? process.env.ADMIN_PIN ?? '1234';
+/**
+ * PIN for the admin created on a fresh install.
+ *
+ * Deliberately has no default. It used to fall back to '1234', which meant a
+ * database that reached this code without the variable set got a full-rights
+ * admin on a PIN anyone would guess — and nothing on screen said so. Same
+ * stance as ADMIN_DEV_PASSWORD: unset means the account is not created.
+ */
+const SEED_ADMIN_PIN          = process.env.SEED_ADMIN_PIN          ?? process.env.ADMIN_PIN ?? '';
 const SEED_ADMIN_NAME         = process.env.SEED_ADMIN_NAME         ?? process.env.ADMIN_NAME ?? 'Admin';
 const SEED_RESTAURANT_NAME    = process.env.SEED_RESTAURANT_NAME    ?? process.env.RESTAURANT_NAME ?? 'My Restaurant';
 const SEED_RESTAURANT_NAME_AR = process.env.SEED_RESTAURANT_NAME_AR ?? process.env.RESTAURANT_NAME_AR ?? 'مطعمي';
@@ -121,6 +129,16 @@ async function seedMinimal() {
   });
   console.log(`   ✅ Branch: ${branch.nameAr}`);
 
+  if (!SEED_ADMIN_PIN) {
+    console.warn('');
+    console.warn('⚠️  No admin created: SEED_ADMIN_PIN is not set.');
+    console.warn('   Set SEED_ADMIN_PIN (or ADMIN_PIN) to a strong value and');
+    console.warn('   restart. Refusing to invent a weak default PIN.');
+    console.warn('');
+    console.log('Minimal seeding complete (branch only).');
+    return;
+  }
+
   const hashedPin = await bcrypt.hash(SEED_ADMIN_PIN, 10);
   const admin = await prisma.user.upsert({
     where: { id: `admin-${restaurant.slug}` },
@@ -134,7 +152,8 @@ async function seedMinimal() {
       branchId: branch.id,
     },
   });
-  console.log(`   ✅ Admin: ${admin.name} (PIN: ${SEED_ADMIN_PIN})`);
+  // The PIN itself is not logged: deploy logs are retained and widely readable.
+  console.log(`   ✅ Admin: ${admin.name} (PIN taken from SEED_ADMIN_PIN)`);
 
   console.log('\n✅ Minimal seeding complete.');
 }
