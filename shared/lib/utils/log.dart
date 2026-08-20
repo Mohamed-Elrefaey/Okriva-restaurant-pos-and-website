@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'log_sink.dart';
+
 /// Leveled logging.
 ///
 /// The codebase had 534 bare `debugPrint` calls with no levels and no way to
@@ -28,9 +30,17 @@ class Log {
 
   static bool _enabled(LogLevel level) => level.index >= minLevel.index;
 
+  /// Lowest level written to the log file, independent of what reaches the
+  /// console. Release builds print at `warn` and nobody standing at a till can
+  /// see a console anyway, so the file keeps more than the screen does — it is
+  /// the only way a field problem gets diagnosed rather than guessed at.
+  static LogLevel fileLevel = LogLevel.info;
+
   static void _emit(LogLevel level, String tag, String message,
       [Object? error, StackTrace? stackTrace]) {
-    if (!_enabled(level)) return;
+    final toConsole = _enabled(level);
+    final toFile = level.index >= fileLevel.index;
+    if (!toConsole && !toFile) return;
     final label = switch (level) {
       LogLevel.debug => 'D',
       LogLevel.info => 'I',
@@ -38,6 +48,11 @@ class Log {
       LogLevel.error => 'E',
       LogLevel.none => '?',
     };
+    if (toFile) {
+      LogSink.write('[$label][$tag] $message'
+          '${error != null ? '  cause: $error' : ''}');
+    }
+    if (!toConsole) return;
     debugPrint('[$label][$tag] $message');
     if (error != null) debugPrint('[$label][$tag]   cause: $error');
     // Stack traces only in debug — they are long and rarely actionable in the

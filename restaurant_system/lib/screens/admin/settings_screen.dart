@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:quickserve_shared/utils/log_sink.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/providers/settings_provider.dart';
@@ -402,6 +404,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  /// Shows where the diagnostic log lives and copies the path.
+  ///
+  /// Release builds log to a console no one standing at a till can see, so a
+  /// fault in the field could only be described second-hand. The file makes it
+  /// something that can be read and sent.
+  Widget _buildLogSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: const [
+          Icon(Icons.article_outlined, size: 18),
+          SizedBox(width: 6),
+          Text('سجل التشخيص',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        ]),
+        const SizedBox(height: 6),
+        const Text(
+          'ملف يسجّل الأخطاء والتحذيرات. أرسله عند الإبلاغ عن مشكلة.',
+          style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+        ),
+        const SizedBox(height: 8),
+        FutureBuilder<String?>(
+          future: LogSink.path(),
+          builder: (context, snapshot) {
+            final path = snapshot.data;
+            if (path == null) {
+              return const Text('— لم يُنشأ الملف بعد',
+                  style: TextStyle(fontSize: 11));
+            }
+            return Row(children: [
+              Expanded(
+                child: SelectableText(path,
+                    style: const TextStyle(fontSize: 11), maxLines: 2),
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('نسخ'),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: path));
+                  _snack('تم نسخ مسار الملف');
+                },
+              ),
+            ]);
+          },
+        ),
+      ],
     );
   }
 
@@ -879,6 +930,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _buildNameSection(),
                       const Divider(height: 40),
                       _buildSlugSection(),
+                      const Divider(height: 40),
+                      _buildLogSection(),
                       const Divider(height: 40),
                       _buildPhonesSection(),
                       const Divider(height: 40),

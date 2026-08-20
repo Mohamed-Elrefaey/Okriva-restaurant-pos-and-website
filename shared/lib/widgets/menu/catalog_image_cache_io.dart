@@ -38,6 +38,10 @@ class CatalogImageCache {
       final folder = await _dir();
       final file = File(p.join(folder.path, '${_safeKey(key)}.img'));
       if (await file.exists() && await file.length() > 0) return file;
+      // A miss is worth recording: it is the difference between "the image is
+      // not on this machine" and "it is here but something failed to read it",
+      // which is exactly what could not be told apart from the outside.
+      Log.i('CatalogImages', 'cache miss for $key — fetching');
       return await _download(file, imageUrl);
     } catch (e) {
       Log.w('CatalogImages', 'fileFor($key) failed', e);
@@ -82,6 +86,8 @@ class CatalogImageCache {
     var fetched = 0;
     try {
       final folder = await _dir();
+      Log.i('CatalogImages',
+          'prefetch: checking ${entries.length} image(s) in ${folder.path}');
       for (final entry in entries.entries) {
         final url = entry.value.trim();
         if (url.isEmpty) continue;
@@ -95,7 +101,7 @@ class CatalogImageCache {
       Log.w('CatalogImages', 'prefetch failed', e);
     }
     if (fetched > 0) {
-      Log.d('CatalogImages', 'prefetched $fetched image(s) for offline use');
+      Log.i('CatalogImages', 'prefetched $fetched image(s) for offline use');
     }
     return fetched;
   }
