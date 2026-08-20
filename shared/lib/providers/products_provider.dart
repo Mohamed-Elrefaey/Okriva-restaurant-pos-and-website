@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:quickserve_shared/models/product_model.dart';
 import 'package:quickserve_shared/models/category_model.dart';
@@ -6,6 +8,7 @@ import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/services/api_service.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import '../utils/log.dart';
+import '../widgets/menu/catalog_image_cache.dart';
 
 class ProductsProvider extends ChangeNotifier {
   final ApiService _apiService;
@@ -107,6 +110,12 @@ class ProductsProvider extends ChangeNotifier {
 
       // Persist to local cache for offline use
       await _saveToLocalCache(serverCategories, serverProducts);
+
+      // Pull the pictures down too, while there is still a connection. The
+      // catalog rows only carry URLs, so without this an image reached the
+      // machine solely because someone scrolled its tile into view — and the
+      // first offline shift showed blanks for everything nobody had looked at.
+      unawaited(_prefetchCatalogImages());
     } catch (e) {
       _error = e.toString();
       Log.e('Products',
@@ -118,6 +127,23 @@ class ProductsProvider extends ChangeNotifier {
 
     _isLoading = false;
     notifyListeners();
+  }
+
+  /// Download any catalog image this machine does not already hold.
+  ///
+  /// Keyed the same way the menu widget asks for them, so a product without
+  /// its own picture shares the one copy of its category's.
+  Future<void> _prefetchCatalogImages() async {
+    final entries = <String, String>{};
+    for (final category in _categories) {
+      final url = category.imageUrl?.trim() ?? '';
+      if (url.isNotEmpty) entries['category_${category.id}'] = url;
+    }
+    for (final product in _products) {
+      final url = product.imageUrl?.trim() ?? '';
+      if (url.isNotEmpty) entries['product_${product.id}'] = url;
+    }
+    await CatalogImageCache.prefetch(entries);
   }
 
   Future<void> _saveToLocalCache(

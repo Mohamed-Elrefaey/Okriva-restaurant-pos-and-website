@@ -1,10 +1,16 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import '../../utils/url_helper.dart';
+import 'catalog_image_cache_io.dart';
 
+/// A catalog image backed by an on-disk copy, so it survives going offline.
+///
+/// The disk is consulted before the network, not after. The previous version
+/// rendered `Image.network` on the first frame and only swapped to the file
+/// once an async lookup finished — so with no connection every tile flashed
+/// its fallback icon, and any tile scrolled away before the lookup returned
+/// (`mounted` false, `setState` dropped) simply kept the icon. The bytes were
+/// on the machine the whole time; nothing ever got round to reading them.
 class CachedCatalogImage extends StatefulWidget {
   final String imageUrl;
   final String cacheKey;
@@ -26,6 +32,11 @@ class CachedCatalogImage extends StatefulWidget {
 
 class _CachedCatalogImageState extends State<CachedCatalogImage> {
   File? _file;
+
+  /// True until the disk has been checked. Keeps the widget from reaching for
+  /// the network before it knows whether it needs to.
+  bool _resolving = true;
+
   @override
   void initState() {
     super.initState();
@@ -36,40 +47,39 @@ class _CachedCatalogImageState extends State<CachedCatalogImage> {
   void didUpdateWidget(covariant CachedCatalogImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imageUrl != widget.imageUrl ||
-        oldWidget.cacheKey != widget.cacheKey) _load();
+        oldWidget.cacheKey != widget.cacheKey) {
+      _file = null;
+      _resolving = true;
+      _load();
+    }
   }
 
-  String _safeKey() =>
-      widget.cacheKey.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
   Future<void> _load() async {
-    final dir = await getApplicationSupportDirectory();
-    final folder = Directory(p.join(dir.path, 'catalog_images'));
-    final file = File(p.join(folder.path, '${_safeKey()}.img'));
-    if (await file.exists() && await file.length() > 0) {
-      if (mounted) setState(() => _file = file);
-      return;
-    }
-    try {
-      await folder.create(recursive: true);
-      final request = await HttpClient()
-          .getUrl(Uri.parse(UrlHelper.fixImageUrl(widget.imageUrl)));
-      final response = await request.close();
-      if (response.statusCode != 200) return;
-      final bytes = await consolidateHttpClientResponseBytes(response);
-      if (bytes.isEmpty) return;
-      await file.writeAsBytes(bytes, flush: true);
-      if (mounted) setState(() => _file = file);
-    } catch (_) {}
+    final file = await CatalogImageCache.fileFor(
+      widget.cacheKey,
+      widget.imageUrl,
+    );
+    if (!mounted) return;
+    setState(() {
+      _file = file;
+      _resolving = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_file != null)
+    if (_file != null) {
       return Image.file(_file!,
           width: widget.width,
           height: widget.height,
           fit: widget.fit,
           errorBuilder: (_, __, ___) => widget.errorWidget);
+    }
+    // Nothing to show yet, and no reason to guess: a blank box for the instant
+    // the lookup takes beats a failed request and a flash of the fallback.
+    if (_resolving) {
+      return SizedBox(width: widget.width, height: widget.height);
+    }
     return Image.network(UrlHelper.fixImageUrl(widget.imageUrl),
         width: widget.width,
         height: widget.height,
