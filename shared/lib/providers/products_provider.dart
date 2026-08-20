@@ -161,6 +161,9 @@ class ProductsProvider extends ChangeNotifier {
       Log.d('Products',
           'ProductsProvider: cached ${categories.length} categories, ${products.length} products');
     } catch (e) {
+      // Loud on purpose: a failed cache write leaves the offline catalog
+      // frozen at whatever it already held, which looks like nothing is wrong
+      // until the connection drops.
       Log.e('Products', 'ProductsProvider: cache save failed: $e');
     }
   }
@@ -304,11 +307,25 @@ class ProductsProvider extends ChangeNotifier {
     }
   }
 
+  /// The local restaurant row's id.
+  ///
+  /// The signed-in user's restaurantId is only trusted when a row with that id
+  /// actually exists here. It can be the server's id for the restaurant, or —
+  /// on an offline login — the branch id, and neither is necessarily a row in
+  /// the local restaurant table. Handing an id that is not there to a write
+  /// fails the foreign key and loses the whole sync.
   Future<String?> _resolveRestaurantId() async {
-    final fromAuth = _authProvider.currentUser?.restaurantId;
-    if (fromAuth != null && fromAuth.isNotEmpty) return fromAuth;
     try {
       final db = await OfflineDatabaseService.database;
+      final fromAuth = _authProvider.currentUser?.restaurantId;
+      if (fromAuth != null && fromAuth.isNotEmpty) {
+        final match = await db.query('restaurant',
+            columns: ['id'], where: 'id = ?', whereArgs: [fromAuth], limit: 1);
+        if (match.isNotEmpty) return fromAuth;
+        Log.w('Products',
+            'restaurantId "$fromAuth" from the session is not a local '
+            'restaurant row — using the local one instead');
+      }
       final rows = await db.query('restaurant', columns: ['id'], limit: 1);
       if (rows.isNotEmpty) return rows.first['id'] as String?;
     } catch (e) {
@@ -317,9 +334,24 @@ class ProductsProvider extends ChangeNotifier {
     return null;
   }
 
+  /// The id catalog rows are *written* under.
+  ///
+  /// Deliberately not the first entry of [_resolveCatalogIds]: that list is
+  /// ordered for reading, and it starts with the branch id. Writing under the
+  /// branch id fails outright — category.restaurant_id and product.restaurant_id
+  /// are foreign keys onto the restaurant table, and a branch is not a row in
+  /// it. Every sync therefore ended in
+  /// "cache save failed: FOREIGN KEY constraint failed", leaving the offline
+  /// catalog frozen at whatever it held before — which is why image URLs never
+  /// reached it and the tills showed icons with no connection.
   Future<String?> _resolveCatalogId() async {
-    final ids = await _resolveCatalogIds();
-    return ids.isEmpty ? null : ids.first;
+    final restaurantId = await _resolveRestaurantId();
+    if (restaurantId != null && restaurantId.isNotEmpty) return restaurantId;
+    // Nothing in the restaurant table yet: fall back to whichever id already
+    // holds rows, so a device that has been writing under some other key keeps
+    // using it rather than splitting the catalog in two.
+    final cached = await _cachedCatalogIds();
+    return cached.isEmpty ? null : cached.first;
   }
 
   /// Catalog rows are branch-scoped. Keep restaurant ID as a fallback for
