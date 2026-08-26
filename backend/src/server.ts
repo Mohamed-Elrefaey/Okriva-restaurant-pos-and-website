@@ -4,7 +4,6 @@ import path from 'path';
 import fs from 'fs';
 import cookieParser from 'cookie-parser';
 import bcrypt from 'bcryptjs';
-import { hashSecret } from './password';
 
 import { SERVER_START_TIME }    from './constants';
 import { isPosSocketConnected } from './socket';
@@ -950,7 +949,7 @@ export function buildApp(): express.Express {
       const created = await prisma.user.create({
         data: {
           name: String(name).trim(),
-          pin: await hashSecret(String(pin)),
+          pin: await bcrypt.hash(String(pin), 10),
           role: role_,
           branchId: branchId || null,
           phone: phone || null,
@@ -1020,7 +1019,7 @@ export function buildApp(): express.Express {
             return res.status(400).json({ error: 'هذا الـPIN مستخدم بالفعل' });
           }
         }
-        data.pin = await hashSecret(String(pin));
+        data.pin = await bcrypt.hash(String(pin), 10);
       }
 
       await prisma.user.update({ where: { id: req.params.id }, data });

@@ -139,7 +139,7 @@ async function seedMinimal() {
     return;
   }
 
-  const hashedPin = await bcrypt.hash(SEED_ADMIN_PIN, 12);
+  const hashedPin = await bcrypt.hash(SEED_ADMIN_PIN, 10);
   const admin = await prisma.user.upsert({
     where: { id: `admin-${restaurant.slug}` },
     update: {},

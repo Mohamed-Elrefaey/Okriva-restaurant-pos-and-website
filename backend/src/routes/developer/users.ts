@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import { hashSecret } from '../../password';
 import { forceUserLogout } from '../../socket';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../../db';
@@ -74,7 +73,7 @@ router.post('/', requireDeveloper, async (req: any, res) => {
       return res.status(400).json({ error: 'Invalid role' });
     }
 
-    const hash = await hashSecret(String(pin));
+    const hash = await bcrypt.hash(String(pin), 10);
     const user = await prisma.user.create({
       data: {
         name,
@@ -123,7 +122,7 @@ router.put('/:id', requireDeveloper, async (req: any, res) => {
       if (!/^\d{4,6}$/.test(String(pin))) {
         return res.status(400).json({ error: 'PIN must be 4-6 digits' });
       }
-      data.pin = await hashSecret(String(pin));
+      data.pin = await bcrypt.hash(String(pin), 10);
     }
 
     console.log(`[DEVELOPER] Updating user ${req.params.id}:`, JSON.stringify(data));
