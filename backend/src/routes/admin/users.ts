@@ -1,5 +1,6 @@
 import { Router, Request } from 'express';
 import bcrypt from 'bcryptjs';
+import { hashSecret } from '../../password';
 import jwt from 'jsonwebtoken';
 import { getSession } from '../../session';
 import { prisma } from '../../db';
@@ -134,7 +135,7 @@ router.post('/', async (req: Request, res) => {
     if (role === 'DEVELOPER') {
       return res.status(403).json({ error: 'Cannot create DEVELOPER via admin endpoint' });
     }
-    const hash = await bcrypt.hash(String(pin), 10);
+    const hash = await hashSecret(String(pin));
     const user = await prisma.user.create({
       data: {
         name,
@@ -184,7 +185,7 @@ router.put('/:id', async (req: Request, res) => {
       if (!/^\d{4,6}$/.test(String(pin))) {
         return res.status(400).json({ error: 'PIN must be 4-6 digits' });
       }
-      data.pin = await bcrypt.hash(String(pin), 10);
+      data.pin = await hashSecret(String(pin));
     }
 
     const user = await prisma.user.update({

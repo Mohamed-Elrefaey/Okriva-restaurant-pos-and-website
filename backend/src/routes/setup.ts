@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import { hashSecret } from '../password';
 import { prisma } from '../db';
 import { fail } from '../http-errors';
 
@@ -25,7 +26,7 @@ router.post('/first-user', async (req, res) => {
       return res.status(400).json({ error: 'PIN must be 4-6 digits' });
     }
 
-    const hash = await bcrypt.hash(String(pin), 10);
+    const hash = await hashSecret(String(pin));
     const user = await prisma.user.create({
       data: {
         name,

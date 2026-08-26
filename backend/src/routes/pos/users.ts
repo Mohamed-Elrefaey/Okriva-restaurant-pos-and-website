@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import { hashSecret } from '../../password';
 import { requireRoles, type AuthRequest } from '../../middleware/auth';
 import { prisma } from '../../db';
 import { fail } from '../../http-errors';
@@ -131,7 +132,7 @@ router.post('/', async (req: AuthRequest, res) => {
     if (!/^\d{4,6}$/.test(String(pin))) {
       return res.status(400).json({ error: 'PIN must be 4-6 digits' });
     }
-    const hash = await bcrypt.hash(String(pin), 10);
+    const hash = await hashSecret(String(pin));
     const user = await prisma.user.create({
       data: {
         name,
@@ -167,7 +168,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
       if (!/^\d{4,6}$/.test(String(pin))) {
         return res.status(400).json({ error: 'PIN must be 4-6 digits' });
       }
-      data.pin = await bcrypt.hash(String(pin), 10);
+      data.pin = await hashSecret(String(pin));
     }
 
     const user = await prisma.user.update({
