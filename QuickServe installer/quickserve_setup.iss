@@ -4,7 +4,7 @@
 
 #define MyAppName "RestoPOS"
 #define MyAppNameAr "RestoPOS"
-#define MyAppVersion "1.0.61"
+#define MyAppVersion "1.0.62"
 #define MyAppPublisher "Cortex Studio"
 #define MyAppURL "https://cortexstudio.com"
 #define MyAppExeName "restaurant_system.exe"

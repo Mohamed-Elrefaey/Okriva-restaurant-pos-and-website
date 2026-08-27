@@ -77,7 +77,10 @@ class GlobalExtrasProvider extends ChangeNotifier {
       final serverExtras = await _apiService
           .getGlobalExtras()
           .timeout(const Duration(seconds: 8));
-      if (serverExtras.isEmpty && localExtras.isNotEmpty) {
+      // An empty list is a response we could not read far more often than it
+      // is a branch with no extras, and acting on one wipes the cache and
+      // hides the button. Treated as a failure so the cached copy stands.
+      if (serverExtras.isEmpty) {
         throw StateError('Received an empty extras list from the server');
       }
 
@@ -129,9 +132,30 @@ class GlobalExtrasProvider extends ChangeNotifier {
     return [];
   }
 
+  /// The id extras are *written* under.
+  ///
+  /// global_extra.restaurant_id is a foreign key onto the restaurant table,
+  /// and the session's restaurantId is not always a row in it — the log shows
+  /// it arriving as "branch-my-restaurant", which is a branch. Writing that
+  /// fails the constraint, the cache stays empty, and with no cached extras
+  /// the till hides the "add extras" button entirely.
   Future<String?> _resolvePrimaryCacheId() async {
-    final restaurantId = _authProvider.currentUser?.restaurantId;
-    if (restaurantId != null && restaurantId.isNotEmpty) return restaurantId;
+    try {
+      final db = await OfflineDatabaseService.database;
+      final fromAuth = _authProvider.currentUser?.restaurantId;
+      if (fromAuth != null && fromAuth.isNotEmpty) {
+        final match = await db.query('restaurant',
+            columns: ['id'], where: 'id = ?', whereArgs: [fromAuth], limit: 1);
+        if (match.isNotEmpty) return fromAuth;
+        Log.w('GlobalExtras',
+            'restaurantId "$fromAuth" from the session is not a local '
+            'restaurant row — using the local one instead');
+      }
+      final rows = await db.query('restaurant', columns: ['id'], limit: 1);
+      if (rows.isNotEmpty) return rows.first['id'] as String?;
+    } catch (e) {
+      Log.w('GlobalExtras', '_resolvePrimaryCacheId failed', e);
+    }
     final ids = await _resolveCacheIds();
     return ids.isEmpty ? null : ids.first;
   }
