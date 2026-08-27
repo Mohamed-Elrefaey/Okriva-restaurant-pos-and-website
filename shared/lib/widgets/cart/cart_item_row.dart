@@ -372,7 +372,7 @@ class _CartItemRowState extends State<CartItemRow> {
     final newExtras = widget.item.extras
         .where((e) => e.extraId != extra.extraId)
         .toList();
-    final extrasTotal = newExtras.fold<double>(0, (s, e) => s + e.unitPrice);
+    final extrasTotal = newExtras.fold<double>(0, (s, e) => s + e.totalPrice);
     final newUnitPrice = widget.item.sizePrice + extrasTotal;
     final newTotalPrice = newUnitPrice * widget.item.quantity;
     cart.replaceItem(
@@ -480,7 +480,8 @@ class _CartItemRowState extends State<CartItemRow> {
     final result = await SizeSelectionDialog.show(context, prod, initialSize: currentSize);
     if (result == null || !mounted) return;
     final cart = context.read<CartProvider>();
-    final extrasTotal = widget.item.extras.fold<double>(0, (s, e) => s + e.unitPrice);
+    final extrasTotal =
+        widget.item.extras.fold<double>(0, (s, e) => s + e.totalPrice);
     final newUnitPrice = result.price + extrasTotal;
     final newTotalPrice = newUnitPrice * widget.item.quantity;
     cart.replaceItem(
@@ -518,10 +519,20 @@ class _CartItemRowState extends State<CartItemRow> {
     final prod = widget.displayProduct;
     if (prod == null) return;
     final currentIds = widget.item.extras.map((e) => e.extraId).toSet();
-    final result = await ExtrasSelectionSheet.show(context, prod, initialSelectedIds: currentIds);
+    // Counts travel with the ids, otherwise editing a line silently reset every
+    // extra on it back to a single helping.
+    final currentQuantities = {
+      for (final e in widget.item.extras) e.extraId: e.quantity,
+    };
+    final result = await ExtrasSelectionSheet.show(
+      context,
+      prod,
+      initialSelectedIds: currentIds,
+      initialQuantities: currentQuantities,
+    );
     if (result == null || !mounted) return;
     final cart = context.read<CartProvider>();
-    final extrasTotal = result.fold<double>(0, (s, e) => s + e.unitPrice);
+    final extrasTotal = result.fold<double>(0, (s, e) => s + e.totalPrice);
     final newUnitPrice = widget.item.sizePrice + extrasTotal;
     final newTotalPrice = newUnitPrice * widget.item.quantity;
     cart.replaceItem(
@@ -544,7 +555,7 @@ class _CartItemRowState extends State<CartItemRow> {
     );
     if (result == null || !mounted) return;
     final cart = context.read<CartProvider>();
-    final extrasTotal = result.fold<double>(0, (s, e) => s + e.unitPrice);
+    final extrasTotal = result.fold<double>(0, (s, e) => s + e.totalPrice);
     final newUnitPrice = widget.item.sizePrice + extrasTotal;
     final newTotalPrice = newUnitPrice * widget.item.quantity;
     cart.replaceItem(

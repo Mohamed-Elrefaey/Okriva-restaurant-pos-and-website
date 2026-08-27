@@ -54,27 +54,52 @@ class GlobalExtrasSelectionSheet extends StatefulWidget {
 
 class _GlobalExtrasSelectionSheetState
     extends State<GlobalExtrasSelectionSheet> {
-  late final Set<String> _selectedIds;
+  /// Extra id to how many were asked for. Absent means not chosen, and a count
+  /// never sits at zero while present, so membership alone answers "selected".
+  late final Map<String, int> _quantities;
+
+  Set<String> get _selectedIds => _quantities.keys.toSet();
+
+  int _qtyOf(String id) => _quantities[id] ?? 0;
+
+  void _setQty(String id, int qty) {
+    setState(() {
+      if (qty <= 0) {
+        _quantities.remove(id);
+      } else {
+        _quantities[id] = qty;
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    _selectedIds = widget.initialSelected.map((e) => e.extraId).toSet();
+    // Existing counts are carried in, so reopening the sheet on a line that
+    // already has double cheese shows two rather than resetting it to one.
+    _quantities = {
+      for (final e in widget.initialSelected)
+        e.extraId: e.quantity < 1 ? 1 : e.quantity,
+    };
   }
 
   List<ExtraSelection> get _result => widget.allExtras
-      .where((e) => e.isActive && _selectedIds.contains(e.id))
-      .map((e) => ExtraSelection(
-            extraId: e.id,
-            extraName: e.nameAr.isNotEmpty ? e.nameAr : e.name,
-            unitPrice: e.price,
-            totalPrice: e.price,
-          ))
+      .where((e) => e.isActive && _quantities.containsKey(e.id))
+      .map((e) {
+        final qty = _qtyOf(e.id);
+        return ExtraSelection(
+          extraId: e.id,
+          extraName: e.nameAr.isNotEmpty ? e.nameAr : e.name,
+          quantity: qty,
+          unitPrice: e.price,
+          totalPrice: e.price * qty,
+        );
+      })
       .toList();
 
   double get _extrasTotal => widget.allExtras
-      .where((e) => e.isActive && _selectedIds.contains(e.id))
-      .fold(0.0, (sum, e) => sum + e.price);
+      .where((e) => e.isActive && _quantities.containsKey(e.id))
+      .fold(0.0, (sum, e) => sum + e.price * _qtyOf(e.id));
 
   double get _totalPrice => widget.basePrice + _extrasTotal;
 
@@ -150,18 +175,13 @@ class _GlobalExtrasSelectionSheetState
                   itemCount: active.length,
                   itemBuilder: (_, i) {
                     final extra = active[i];
-                    final selected = _selectedIds.contains(extra.id);
                     return _GlobalExtraItem(
                       nameAr: extra.nameAr.isNotEmpty ? extra.nameAr : extra.name,
                       price: extra.price,
-                      selected: selected,
-                      onChanged: (v) => setState(() {
-                        if (v == true) {
-                          _selectedIds.add(extra.id);
-                        } else {
-                          _selectedIds.remove(extra.id);
-                        }
-                      }),
+                      quantity: _qtyOf(extra.id),
+                      onChanged: (v) =>
+                          _setQty(extra.id, v == true ? 1 : 0),
+                      onQuantityChanged: (q) => _setQty(extra.id, q),
                     );
                   },
                 ),
@@ -230,15 +250,21 @@ class _GlobalExtrasSelectionSheetState
 class _GlobalExtraItem extends StatelessWidget {
   final String nameAr;
   final double price;
-  final bool selected;
+
+  /// Zero means not chosen; above one is a repeat helping.
+  final int quantity;
   final ValueChanged<bool?> onChanged;
+  final ValueChanged<int> onQuantityChanged;
 
   const _GlobalExtraItem({
     required this.nameAr,
     required this.price,
-    required this.selected,
+    required this.quantity,
     required this.onChanged,
+    required this.onQuantityChanged,
   });
+
+  bool get selected => quantity > 0;
 
   @override
   Widget build(BuildContext context) {
@@ -279,8 +305,33 @@ class _GlobalExtraItem extends StatelessWidget {
                 ),
               ),
             ),
+            // Stepper appears only once chosen, so an unselected row stays a
+            // single tap rather than a control to read.
+            if (selected) ...[
+              _GlobalStepButton(
+                icon: Icons.remove,
+                // Minus at one clears the extra: a row reading zero is a
+                // decision left half-made.
+                onTap: () => onQuantityChanged(quantity - 1),
+              ),
+              SizedBox(
+                width: 26,
+                child: Text(
+                  '$quantity',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.bold),
+                ),
+              ),
+              _GlobalStepButton(
+                icon: Icons.add,
+                onTap: () => onQuantityChanged(quantity + 1),
+              ),
+              const SizedBox(width: 8),
+            ],
             Text(
-              '+${price.toStringAsFixed(0)} ج.م',
+              // The line's own total, so two helpings do not read as one.
+              '+${(price * (quantity > 0 ? quantity : 1)).toStringAsFixed(0)} ج.م',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.bold,
@@ -289,6 +340,32 @@ class _GlobalExtraItem extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+
+/// Small square +/- control for the global extras stepper.
+class _GlobalStepButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  const _GlobalStepButton({required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: theme.colorScheme.primary.withAlpha(90)),
+        ),
+        child: Icon(icon, size: 16, color: theme.colorScheme.primary),
       ),
     );
   }

@@ -43,7 +43,7 @@ class _ProductModalState extends State<ProductModal> {
   }
 
   double get _extrasTotal {
-    return _selectedExtras.fold(0, (sum, e) => sum + e.unitPrice);
+    return _selectedExtras.fold(0, (sum, e) => sum + e.totalPrice);
   }
 
   double get _totalPrice {

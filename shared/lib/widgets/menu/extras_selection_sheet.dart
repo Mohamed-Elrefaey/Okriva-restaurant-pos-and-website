@@ -5,12 +5,17 @@ import 'package:quickserve_shared/models/display_product.dart';
 class ExtrasSelectionSheet extends StatefulWidget {
   final DisplayProduct product;
   final Set<String>? initialSelectedIds;
+
+  /// Counts already on the line, so reopening the sheet on an item with double
+  /// cheese shows two rather than resetting it to one.
+  final Map<String, int>? initialQuantities;
   final double? basePrice;
 
   const ExtrasSelectionSheet({
     super.key,
     required this.product,
     this.initialSelectedIds,
+    this.initialQuantities,
     this.basePrice,
   });
 
@@ -21,6 +26,7 @@ class ExtrasSelectionSheet extends StatefulWidget {
     BuildContext context,
     DisplayProduct product, {
     Set<String>? initialSelectedIds,
+    Map<String, int>? initialQuantities,
     double? basePrice,
   }) {
     return showModalBottomSheet<List<ExtraSelection>>(
@@ -33,6 +39,7 @@ class ExtrasSelectionSheet extends StatefulWidget {
       builder: (_) => ExtrasSelectionSheet(
         product: product,
         initialSelectedIds: initialSelectedIds,
+        initialQuantities: initialQuantities,
         basePrice: basePrice,
       ),
     );
@@ -66,7 +73,8 @@ class _ExtrasSelectionSheetState extends State<ExtrasSelectionSheet> {
   void initState() {
     super.initState();
     _quantities = {
-      for (final id in widget.initialSelectedIds ?? const <String>{}) id: 1,
+      for (final id in widget.initialSelectedIds ?? const <String>{})
+        id: widget.initialQuantities?[id] ?? 1,
     };
   }
 

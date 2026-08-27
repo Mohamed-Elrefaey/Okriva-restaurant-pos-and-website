@@ -365,7 +365,9 @@ class CartProvider extends ChangeNotifier {
       Product product, ProductSize? size, List<ExtraSelection>? extras) {
     double price = size?.price ?? product.displayPrice;
     if (extras != null) {
-      price += extras.fold(0, (sum, e) => sum + e.unitPrice);
+      // totalPrice, not unitPrice: it already accounts for how many of the
+      // extra were asked for, and summing the unit price charged for one.
+      price += extras.fold(0, (sum, e) => sum + e.totalPrice);
     }
     return price;
   }
