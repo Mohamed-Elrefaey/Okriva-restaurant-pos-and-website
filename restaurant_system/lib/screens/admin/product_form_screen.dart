@@ -12,6 +12,7 @@ import 'package:quickserve_shared/models/product_model.dart';
 import 'package:quickserve_shared/models/category_model.dart';
 import 'package:quickserve_shared/models/product_size_model.dart';
 import 'package:quickserve_shared/utils/url_helper.dart';
+import 'package:restaurant_system/services/local_database.dart';
 import 'package:restaurant_system/services/restaurant_api_service.dart';
 import 'package:quickserve_shared/utils/log.dart';
 
@@ -297,8 +298,18 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     try {
       final api = context.read<RestaurantApiService>();
       if (widget.product != null) {
-        await api.updateProduct(widget.product!.id, data);
+        // Local first, then the server — and queued for retry if it cannot be
+        // reached. Calling the API directly meant an edit made with no
+        // connection threw and was lost, which made changing a price
+        // impossible until the line was back.
+        await LocalDatabase.updateProductWithServer(
+          widget.product!.id,
+          data,
+          api: api,
+        );
       } else {
+        // Creating still needs the server: a new product has no id until it
+        // answers, and inventing one locally would collide on sync.
         await api.createProduct(data);
       }
       await productsProvider.loadData();

@@ -94,7 +94,7 @@ class OfflineDatabaseService {
       try {
         return await openDatabase(
           path,
-          version: 18,
+          version: 19,
           onConfigure: (db) async {
             await db.execute('PRAGMA busy_timeout = 15000');
             await db.execute('PRAGMA journal_mode = WAL');
@@ -199,6 +199,7 @@ class OfflineDatabaseService {
         is_available INTEGER,
         show_on_web INTEGER DEFAULT 1,
         updated_at INTEGER,
+        has_pending_changes INTEGER DEFAULT 0,
         FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
         FOREIGN KEY (category_id) REFERENCES category(id)
       )
@@ -556,6 +557,107 @@ class OfflineDatabaseService {
             'OfflineDatabase', 'DB migration v18: added image_url to category');
       }
     }
+    if (oldVersion < 19) {
+      final productCols = await db.rawQuery('PRAGMA table_info(product)');
+      if (!productCols.any((c) => c['name'] == 'has_pending_changes')) {
+        await db.execute(
+            'ALTER TABLE product ADD COLUMN has_pending_changes INTEGER DEFAULT 0');
+        Log.d('OfflineDatabase',
+            'DB migration v19: added has_pending_changes to product');
+      }
+    }
+  }
+
+  /// Apply an edit to a product held on this device.
+  ///
+  /// Written before the server is contacted, so the till shows a new price the
+  /// moment it is saved whether or not there is a connection. The row is marked
+  /// as carrying an unsent change; [syncProducts] then leaves it alone until
+  /// the change has been pushed, otherwise the next catalog sync would pull the
+  /// old price back down and quietly undo the edit.
+  static Future<bool> updateProductLocally(
+    String productId,
+    Map<String, dynamic> data,
+  ) async {
+    if (productId.isEmpty) return false;
+    final db = await database;
+
+    // Only the fields actually supplied are touched, so a caller changing a
+    // price cannot blank a description it never sent.
+    final row = <String, dynamic>{
+      'has_pending_changes': 1,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    };
+    void put(String column, Object? value) {
+      if (value != null) row[column] = value;
+    }
+
+    put('name', data['name']);
+    put('name_ar', data['nameAr'] ?? data['name_ar']);
+    put('description', data['description']);
+    put('image_url', data['imageUrl'] ?? data['image_url']);
+    put('category_id', data['categoryId'] ?? data['category_id']);
+    put('price', (data['price'] as num?)?.toDouble());
+    if (data['isActive'] != null) {
+      row['is_active'] = data['isActive'] == true ? 1 : 0;
+    }
+    if (data['isAvailable'] != null) {
+      row['is_available'] = data['isAvailable'] == true ? 1 : 0;
+    }
+    if (data['showOnWeb'] != null) {
+      row['show_on_web'] = data['showOnWeb'] == true ? 1 : 0;
+    }
+
+    final count = await db.update('product', row,
+        where: 'id = ?', whereArgs: [productId]);
+
+    // Sizes carry their own prices, and a size price is the one most often
+    // edited. Updated in place so ids survive.
+    final sizes = data['sizes'];
+    if (sizes is List) {
+      for (final raw in sizes) {
+        if (raw is! Map) continue;
+        final sizeId = raw['id'] as String?;
+        if (sizeId == null || sizeId.isEmpty) continue;
+        final sizeRow = <String, dynamic>{};
+        if (raw['price'] != null) {
+          sizeRow['price'] = (raw['price'] as num).toDouble();
+        }
+        if (raw['name'] != null) sizeRow['name'] = raw['name'];
+        if (raw['nameAr'] != null) sizeRow['name_ar'] = raw['nameAr'];
+        if (raw['isAvailable'] != null) {
+          sizeRow['is_available'] = raw['isAvailable'] == true ? 1 : 0;
+        }
+        if (sizeRow.isEmpty) continue;
+        await db.update('product_size', sizeRow,
+            where: 'id = ?', whereArgs: [sizeId]);
+      }
+    }
+
+    Log.i('OfflineDatabase',
+        'updateProductLocally: $productId updated locally, pending push');
+    return count > 0;
+  }
+
+  /// Clear the pending flag once the edit has reached the server.
+  static Future<void> clearProductPendingFlag(String productId) async {
+    if (productId.isEmpty) return;
+    final db = await database;
+    await db.update('product', {'has_pending_changes': 0},
+        where: 'id = ?', whereArgs: [productId]);
+  }
+
+  /// Ids of products holding an edit that has not been pushed yet.
+  static Future<Set<String>> productsWithPendingChanges() async {
+    try {
+      final db = await database;
+      final rows = await db.query('product',
+          columns: ['id'], where: 'has_pending_changes = 1');
+      return rows.map((r) => r['id'] as String).toSet();
+    } catch (e) {
+      Log.w('OfflineDatabase', 'productsWithPendingChanges failed', e);
+      return <String>{};
+    }
   }
 
   // ============ SYNC METHODS ============
@@ -631,6 +733,8 @@ class OfflineDatabaseService {
       List<Map<String, dynamic>> products, String restaurantId) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
+    // Read before the transaction so the skip list is settled up front.
+    final pendingIds = await productsWithPendingChanges();
     await db.transaction((txn) async {
       final serverIds = products.map((p) => p['id'] as String).toSet();
 
@@ -664,6 +768,15 @@ class OfflineDatabaseService {
       }
 
       for (final product in products) {
+        // A product holding an unsent edit keeps what the cashier typed. The
+        // server's copy is by definition the value before that edit, so
+        // writing it here would undo the change and put the old price back on
+        // screen — the edit would appear to save and then silently revert.
+        if (pendingIds.contains(product['id'])) {
+          Log.i('OfflineDatabase',
+              'syncProducts: keeping local edit for ${product['id']}');
+          continue;
+        }
         await txn.insert(
             'product',
             {

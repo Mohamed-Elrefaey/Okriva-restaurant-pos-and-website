@@ -4137,6 +4137,47 @@ class LocalDatabase {
   //   );
 
   /// Delete a product locally + server API + queue retry.
+  /// Save a product edit locally, then push it — or queue it if there is no
+  /// connection.
+  ///
+  /// The local write happens first and unconditionally, so the till reflects a
+  /// new price immediately instead of waiting on a round trip that may never
+  /// complete. Mirrors deleteProductWithServer, which already worked this way.
+  static Future<bool> updateProductWithServer(
+    String id,
+    Map<String, dynamic> data, {
+    required Object api,
+  }) async {
+    final saved = await OfflineDatabaseService.updateProductLocally(id, data);
+    if (!saved) return false;
+
+    try {
+      final ok = await (api as dynamic).updateProduct(id, data) as bool?;
+      if (ok == true) {
+        await OfflineDatabaseService.clearProductPendingFlag(id);
+        Log.i('LocalDatabase', 'updateProductWithServer: $id pushed');
+        return true;
+      }
+      // A refusal is not a transport failure, but queueing costs nothing and
+      // the retry will surface a persistent rejection in the log.
+      Log.w('LocalDatabase',
+          'updateProductWithServer: server declined $id — queued for retry');
+    } catch (e) {
+      Log.w('LocalDatabase',
+          'updateProductWithServer: $id saved locally, queued for retry', e);
+    }
+
+    await enqueue(
+      entity: 'products',
+      entityId: id,
+      action: 'UPDATE',
+      // The whole payload is stored: the queue runs later, by which time the
+      // in-memory copy of the edit is long gone.
+      data: {...data, 'id': id},
+    );
+    return true;
+  }
+
   static Future<bool> deleteProductWithServer(
     String id, {
     required Object api,

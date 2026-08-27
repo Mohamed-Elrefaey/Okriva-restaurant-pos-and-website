@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'local_database.dart';
 import 'restaurant_api_service.dart';
 import '../services/connectivity_service.dart';
+import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/utils/log.dart';
 
 class BackgroundSyncService {
@@ -71,6 +72,9 @@ class BackgroundSyncService {
         // Catalog deletes queued by LocalDatabase.delete*WithServer when the
         // server call failed. These used to fall into `default` and get marked
         // synced without ever being sent, so an offline delete vanished for good.
+        case 'products:UPDATE':
+          ok = await _syncProductUpdate(data);
+          break;
         case 'products:DELETE':
           ok = await _syncDelete(data, _api.deleteProduct);
           break;
@@ -135,6 +139,28 @@ class BackgroundSyncService {
 
   /// Shared shape for the queued catalog deletes: every one of them carries
   /// just `{'id': ...}` and calls a `Future<bool> Function(String)` on the API.
+  /// Push a product edit made while offline.
+  ///
+  /// On success the pending flag is cleared, which is what lets the next
+  /// catalog sync overwrite the row again — until then it is protected so the
+  /// server's older price cannot come back and undo the edit.
+  Future<bool> _syncProductUpdate(Map<String, dynamic> data) async {
+    final id = data['id'] as String?;
+    if (id == null || id.isEmpty) return false;
+    try {
+      final payload = Map<String, dynamic>.from(data)..remove('id');
+      final ok = await _api.updateProduct(id, payload);
+      if (ok) {
+        await OfflineDatabaseService.clearProductPendingFlag(id);
+        Log.i('BackgroundSync', 'product $id updated on the server');
+      }
+      return ok;
+    } catch (e) {
+      Log.w('BackgroundSync', 'product $id update failed — will retry', e);
+      return false;
+    }
+  }
+
   Future<bool> _syncDelete(
     Map<String, dynamic> data,
     Future<bool> Function(String id) call,
