@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:quickserve_shared/models/global_extra_model.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
@@ -15,10 +17,26 @@ class GlobalExtrasProvider extends ChangeNotifier {
   String? _error;
   Future<void>? _loadFuture;
 
-  /// When the last attempt finished empty. Paired with [_retryAfter] it lets a
+  /// When the last attempt finished empty. Paired with [needsLoad] it lets a
   /// failed load be retried without the screen asking on every single rebuild,
   /// which would hammer the server for a branch that genuinely has no extras.
   DateTime? _retryAfter;
+
+  /// Drives the retry itself rather than waiting to be asked.
+  ///
+  /// The previous attempt relied on the cart rebuilding after the backoff had
+  /// passed. A till sitting idle never rebuilds, so the retry never ran and the
+  /// extras button stayed missing until someone signed out and back in.
+  Timer? _retryTimer;
+
+  /// Bounded, so a branch with genuinely no extras stops asking.
+  ///
+  /// Starts full rather than empty. The first load of a session is triggered by
+  /// the cart, not by a sign-in, so a counter starting at zero made that very
+  /// first attempt — the one racing the token on a fresh launch — the one that
+  /// gave up immediately.
+  int _retriesLeft = _maxRetries;
+  static const int _maxRetries = 5;
 
   GlobalExtrasProvider(this._apiService, this._authProvider) {
     _authProvider.addListener(_onAuthChanged);
@@ -32,6 +50,8 @@ class GlobalExtrasProvider extends ChangeNotifier {
 
   void _onAuthChanged() {
     if (_authProvider.isLoggedIn) {
+      // A fresh sign-in earns a fresh set of attempts.
+      _retriesLeft = _maxRetries;
       loadExtras();
     }
   }
@@ -45,8 +65,28 @@ class GlobalExtrasProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _retryTimer?.cancel();
     _authProvider.removeListener(_onAuthChanged);
     super.dispose();
+  }
+
+  /// Try again shortly, on our own schedule.
+  void _scheduleRetry() {
+    _retryTimer?.cancel();
+    if (_retriesLeft <= 0) {
+      Log.w('GlobalExtras',
+          'no extras after $_maxRetries attempts — giving up until the next '
+          'sign-in');
+      return;
+    }
+    _retriesLeft--;
+    // Widening gap: the first launch of the day usually just needs the token,
+    // which lands in a second or two.
+    final delay = Duration(seconds: (_maxRetries - _retriesLeft) * 3);
+    Log.i('GlobalExtras',
+        'extras came back empty — retrying in ${delay.inSeconds}s '
+        '($_retriesLeft attempt(s) left)');
+    _retryTimer = Timer(delay, loadExtras);
   }
 
   /// True when the cart should ask for extras again.
@@ -125,10 +165,14 @@ class GlobalExtrasProvider extends ChangeNotifier {
     // back empty, and the extras button stayed hidden until a sign-out and
     // sign-in built the provider again.
     _hasLoadedOnce = _extras.isNotEmpty;
-    _retryAfter = _hasLoadedOnce
-        ? null
-        : DateTime.now().add(const Duration(seconds: 10));
     _isLoading = false;
+    if (_hasLoadedOnce) {
+      _retryAfter = null;
+      _retryTimer?.cancel();
+    } else {
+      _retryAfter = DateTime.now().add(const Duration(seconds: 3));
+      _scheduleRetry();
+    }
     notifyListeners();
   }
 
