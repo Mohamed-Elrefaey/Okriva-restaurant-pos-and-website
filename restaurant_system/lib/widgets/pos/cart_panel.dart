@@ -756,7 +756,10 @@ class _CartPanelState extends State<CartPanel> {
     final areas = pos.areas;
     // Global extras — load on first access (no-op if already loaded).
     final extrasProvider = context.watch<GlobalExtrasProvider>();
-    if (!extrasProvider.hasLoadedOnce && !extrasProvider.isLoading) {
+    // needsLoad, not !hasLoadedOnce: a load that failed no longer counts as
+    // done, so the first launch of the day recovers on its own instead of
+    // needing a sign-out and sign-in to show the extras button.
+    if (extrasProvider.needsLoad) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => extrasProvider.loadExtras(),
       );

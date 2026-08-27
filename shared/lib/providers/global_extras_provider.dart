@@ -15,6 +15,11 @@ class GlobalExtrasProvider extends ChangeNotifier {
   String? _error;
   Future<void>? _loadFuture;
 
+  /// When the last attempt finished empty. Paired with [_retryAfter] it lets a
+  /// failed load be retried without the screen asking on every single rebuild,
+  /// which would hammer the server for a branch that genuinely has no extras.
+  DateTime? _retryAfter;
+
   GlobalExtrasProvider(this._apiService, this._authProvider) {
     _authProvider.addListener(_onAuthChanged);
   }
@@ -42,6 +47,16 @@ class GlobalExtrasProvider extends ChangeNotifier {
   void dispose() {
     _authProvider.removeListener(_onAuthChanged);
     super.dispose();
+  }
+
+  /// True when the cart should ask for extras again.
+  ///
+  /// Not simply `!hasLoadedOnce`: a branch with no extras at all would then be
+  /// asked on every rebuild. A short backoff keeps the retry honest.
+  bool get needsLoad {
+    if (_hasLoadedOnce || _isLoading) return false;
+    final after = _retryAfter;
+    return after == null || DateTime.now().isAfter(after);
   }
 
   Future<void> loadExtras() async {
@@ -100,7 +115,19 @@ class GlobalExtrasProvider extends ChangeNotifier {
         _isOffline = true;
       }
     }
-    _hasLoadedOnce = true;
+    // Only a load that produced something counts as having loaded.
+    //
+    // The cart uses hasLoadedOnce to decide whether to ask again, so setting it
+    // after a failure meant one bad attempt disabled every retry for the life
+    // of the session. On the first launch of the day the request goes out
+    // before the token is ready — the same race the log shows as
+    // "Authentication is required for getCashiersForOffline" — the list came
+    // back empty, and the extras button stayed hidden until a sign-out and
+    // sign-in built the provider again.
+    _hasLoadedOnce = _extras.isNotEmpty;
+    _retryAfter = _hasLoadedOnce
+        ? null
+        : DateTime.now().add(const Duration(seconds: 10));
     _isLoading = false;
     notifyListeners();
   }
