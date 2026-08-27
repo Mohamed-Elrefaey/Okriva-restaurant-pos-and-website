@@ -88,11 +88,21 @@ class ProductsProvider extends ChangeNotifier {
       final serverProducts = results[1] as List<Product>;
 
       // Never let a transient empty/partial response erase a usable catalog.
+      //
+      // The two calls are made together with a shared 8 second timeout, so one
+      // can arrive while the other does not — 166 products take longer than 10
+      // categories. Whichever half is missing, the answer is incomplete and
+      // must not be written over what the device already has.
       if (serverCategories.isEmpty && serverProducts.isEmpty) {
         throw StateError('Received an empty catalog from the server');
       }
       if (serverProducts.isNotEmpty && serverCategories.isEmpty) {
         throw StateError('Received products without their categories');
+      }
+      // The gap that actually bit: categories arrived, products did not, both
+      // guards passed, and the save then cleared every product on the till.
+      if (serverCategories.isNotEmpty && serverProducts.isEmpty) {
+        throw StateError('Received categories without any products');
       }
 
       _categories = serverCategories;

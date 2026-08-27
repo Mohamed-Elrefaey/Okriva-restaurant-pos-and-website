@@ -582,18 +582,27 @@ class OfflineDatabaseService {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
     await db.transaction((txn) async {
-      // Remove categories that are no longer on the server
+      // Remove categories that are no longer on the server.
+      //
+      // An empty list used to clear the branch outright. That treats "the
+      // server sent nothing" as "the restaurant has nothing", and those are
+      // not the same thing — a truncated response, a restart mid-request or a
+      // timeout all arrive as an empty list, and the till was left with no
+      // menu until the next successful sync. A caller with nothing to say gets
+      // nothing done rather than everything undone; genuinely deleted rows are
+      // still removed by the NOT IN below on any real response.
       final serverIds = categories.map((c) => c['id'] as String).toSet();
-      if (serverIds.isNotEmpty) {
-        final placeholders = List.filled(serverIds.length, '?').join(',');
-        await txn.rawDelete(
-          'DELETE FROM category WHERE restaurant_id = ? AND id NOT IN ($placeholders)',
-          [restaurantId, ...serverIds],
-        );
-      } else {
-        await txn.delete('category',
-            where: 'restaurant_id = ?', whereArgs: [restaurantId]);
+      if (serverIds.isEmpty) {
+        Log.w('OfflineDatabase',
+            'syncCategories called with an empty list — leaving the cached '
+            'catalog alone');
+        return;
       }
+      final placeholders = List.filled(serverIds.length, '?').join(',');
+      await txn.rawDelete(
+        'DELETE FROM category WHERE restaurant_id = ? AND id NOT IN ($placeholders)',
+        [restaurantId, ...serverIds],
+      );
       for (final cat in categories) {
         await txn.insert(
             'category',
@@ -625,8 +634,18 @@ class OfflineDatabaseService {
     await db.transaction((txn) async {
       final serverIds = products.map((p) => p['id'] as String).toSet();
 
+      // Same reasoning as syncCategories: an empty list is a response we could
+      // not read, not an empty menu, and wiping the branch on one made the
+      // till unusable offline until it next reached the server.
+      if (serverIds.isEmpty) {
+        Log.w('OfflineDatabase',
+            'syncProducts called with an empty list — leaving the cached '
+            'catalog alone');
+        return;
+      }
+
       // Remove products not on server (cascades sizes+extras via DELETE below)
-      if (serverIds.isNotEmpty) {
+      {
         final placeholders = List.filled(serverIds.length, '?').join(',');
         await txn.rawDelete(
           'DELETE FROM product_size WHERE product_id IN '
@@ -642,17 +661,6 @@ class OfflineDatabaseService {
           'DELETE FROM product WHERE restaurant_id = ? AND id NOT IN ($placeholders)',
           [restaurantId, ...serverIds],
         );
-      } else {
-        await txn.rawDelete(
-            'DELETE FROM product_size WHERE product_id IN '
-            '(SELECT id FROM product WHERE restaurant_id = ?)',
-            [restaurantId]);
-        await txn.rawDelete(
-            'DELETE FROM product_extra_relation WHERE product_id IN '
-            '(SELECT id FROM product WHERE restaurant_id = ?)',
-            [restaurantId]);
-        await txn.delete('product',
-            where: 'restaurant_id = ?', whereArgs: [restaurantId]);
       }
 
       for (final product in products) {
