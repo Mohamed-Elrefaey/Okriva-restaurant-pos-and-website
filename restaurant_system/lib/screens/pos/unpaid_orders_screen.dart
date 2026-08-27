@@ -760,7 +760,8 @@ class _UnpaidOrdersScreenState extends State<UnpaidOrdersScreen>
                           ),
                           ...item.extras.map(
                             (extra) => Text(
-                              '+ ${extra.extraName}',
+                              '+ ${extra.extraName}'
+                              '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
                               textAlign: TextAlign.right,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

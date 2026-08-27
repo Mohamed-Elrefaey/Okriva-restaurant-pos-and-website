@@ -1755,7 +1755,8 @@ class _OrdersScreenState extends State<OrdersScreen>
                           ),
                           ...item.extras.map(
                             (extra) => Text(
-                              '+ ${extra.extraName}',
+                              '+ ${extra.extraName}'
+                              '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
                               style: TextStyle(
                                 fontSize: 10,
                                 color: Colors.orange[700],
@@ -2316,7 +2317,9 @@ class _OrdersScreenState extends State<OrdersScreen>
                                           ),
                                         ...item.extras.map(
                                           (e) => Text(
-                                            '+ ${e.extraName}  +${e.unitPrice.toStringAsFixed(0)} ج.م',
+                                            '+ ${e.extraName}'
+                                            '${e.quantity > 1 ? ' ×${e.quantity}' : ''}'
+                                            '  +${e.totalPrice.toStringAsFixed(0)} ج.م',
                                             style: TextStyle(
                                               fontSize: 11,
                                               color: Colors.orange[700],

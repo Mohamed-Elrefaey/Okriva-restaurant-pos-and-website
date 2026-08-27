@@ -79,7 +79,8 @@ class EscPosHelper {
           0x0A,
         ],
         for (final ex in item.extras) ...[
-          ...utf8Bytes('  + ${ex.extraName}'),
+          ...utf8Bytes('  + ${ex.extraName}'
+              '${ex.quantity > 1 ? ' ×${ex.quantity}' : ''}'),
           0x0A,
         ],
         if (item.notes != null && item.notes!.isNotEmpty) ...[
@@ -186,7 +187,9 @@ class EscPosHelper {
       }
       for (final ex in item.extras) {
         bytes.addAll(utf8Bytes(
-          '  + ${ex.extraName}  ${_formatPrice(ex.totalPrice)}',
+          '  + ${ex.extraName}'
+          '${ex.quantity > 1 ? ' ×${ex.quantity}' : ''}'
+          '  ${_formatPrice(ex.totalPrice)}',
         ));
         bytes.add(0x0A);
       }

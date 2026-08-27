@@ -1406,7 +1406,11 @@ class _CartDrawerItem extends StatelessWidget {
                   ),
                 if (item.extras != null && item.extras.isNotEmpty)
                   Text(
-                    item.extras.map((e) => e.extraName).join(', '),
+                    item.extras
+                        .map((e) => e.quantity > 1
+                            ? '${e.extraName} ×${e.quantity}'
+                            : e.extraName)
+                        .join(', '),
                     style: GoogleFonts.getFont(
                       CustomerFonts.bodyFont,
                       fontSize: CustomerFonts.bodySm,

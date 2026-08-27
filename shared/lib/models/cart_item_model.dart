@@ -1,26 +1,50 @@
 class ExtraSelection {
   final String extraId;
   final String extraName;
+
+  /// How many of this extra. Someone asking for double cheese is ordering the
+  /// same extra twice, not a different one — the order model has carried a
+  /// quantity all along, but the till could only ever say yes or no, so the
+  /// second helping was given away.
+  final int quantity;
   final double unitPrice;
   final double totalPrice;
 
   ExtraSelection({
     required this.extraId,
     required this.extraName,
+    this.quantity = 1,
     required this.unitPrice,
     required this.totalPrice,
   });
 
-  factory ExtraSelection.fromJson(Map<String, dynamic> json) => ExtraSelection(
-        extraId: json['extraId'],
-        extraName: json['extraName'],
-        unitPrice: (json['unitPrice'] ?? 0).toDouble(),
-        totalPrice: (json['totalPrice'] ?? 0).toDouble(),
+  factory ExtraSelection.fromJson(Map<String, dynamic> json) {
+    final unit = (json['unitPrice'] ?? 0).toDouble();
+    // Defaults to 1 so anything saved before quantities existed still reads
+    // back as one helping rather than none.
+    final qty = (json['quantity'] as num?)?.toInt() ?? 1;
+    return ExtraSelection(
+      extraId: json['extraId'],
+      extraName: json['extraName'],
+      quantity: qty < 1 ? 1 : qty,
+      unitPrice: unit,
+      // Recomputed when absent: older rows stored only the single-unit price.
+      totalPrice: (json['totalPrice'] as num?)?.toDouble() ?? unit * qty,
+    );
+  }
+
+  ExtraSelection copyWith({int? quantity}) => ExtraSelection(
+        extraId: extraId,
+        extraName: extraName,
+        quantity: quantity ?? this.quantity,
+        unitPrice: unitPrice,
+        totalPrice: unitPrice * (quantity ?? this.quantity),
       );
 
   Map<String, dynamic> toJson() => {
         'extraId': extraId,
         'extraName': extraName,
+        'quantity': quantity,
         'unitPrice': unitPrice,
         'totalPrice': totalPrice,
       };

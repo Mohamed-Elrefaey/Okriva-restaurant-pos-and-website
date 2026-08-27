@@ -43,13 +43,16 @@ class OrderSummary extends StatelessWidget {
                     child: Row(children: [
                       Expanded(
                         child: Text(
-                          '+ ${extra.extraName}',
+                          '+ ${extra.extraName}'
+                          '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
                           style: TextStyle(
                               fontSize: 11, color: Colors.orange[700]),
                         ),
                       ),
                       Text(
-                        '+${extra.unitPrice.toStringAsFixed(0)} ج.م',
+                        // The line's own total, so two helpings do not read
+                        // as the price of one.
+                        '+${extra.totalPrice.toStringAsFixed(0)} ج.م',
                         style: TextStyle(
                             fontSize: 11, color: Colors.orange[700]),
                       ),

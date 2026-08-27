@@ -1743,7 +1743,12 @@ try {
                       pw.Text(infoLine, maxLines: 2, style: sub()),
                     ...item.extras.map(
                       (ex) => pw.Text(
-                        '+ ${ex.extraName}  ${_formatPrice(ex.totalPrice)}',
+                        // ×N shown when there is more than one, matching the
+                        // ESC/POS receipt — the kitchen has to know whether
+                        // that is one helping or three.
+                        '+ ${ex.extraName}'
+                        '${ex.quantity > 1 ? ' ×${ex.quantity}' : ''}'
+                        '  ${_formatPrice(ex.totalPrice)}',
                         style: sub(),
                       ),
                     ),

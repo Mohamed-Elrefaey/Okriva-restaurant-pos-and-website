@@ -1540,6 +1540,9 @@ class UnifiedCartState extends State<UnifiedCart> {
               return <String, dynamic>{
                 'extraId': e.extraId,
                 'extraName': e.extraName,
+                // Carried through to the order: without it a double helping
+                // was priced correctly in the cart and then sent as one.
+                'quantity': e.quantity,
                 'unitPrice': e.unitPrice,
                 'totalPrice': e.totalPrice,
               };

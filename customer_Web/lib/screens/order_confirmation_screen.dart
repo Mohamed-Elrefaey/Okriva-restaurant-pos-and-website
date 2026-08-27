@@ -504,7 +504,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
                           if (item.extras.isNotEmpty)
                             Text(
                               item.extras
-                                  .map((e) => e.extraName)
+                                  .map((e) => e.quantity > 1 ? '${e.extraName} ×${e.quantity}' : e.extraName)
                                   .join(', '),
                               style: GoogleFonts.getFont(
                                 CustomerFonts.bodyFont,

@@ -132,7 +132,9 @@ class _CartItemRowState extends State<CartItemRow> {
     if (item.extras.isNotEmpty) {
       for (final e in item.extras) {
         children.add(Text(
-          '+ ${e.extraName} (${e.unitPrice.toStringAsFixed(0)} ج.م)',
+          '+ ${e.extraName}'
+          '${e.quantity > 1 ? ' ×${e.quantity}' : ''}'
+          ' (${e.totalPrice.toStringAsFixed(0)} ج.م)',
           style: TextStyle(fontSize: 11, color: Colors.orange[700]),
         ));
       }
@@ -342,14 +344,16 @@ class _CartItemRowState extends State<CartItemRow> {
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
-                  extra.extraName,
+                  '${extra.extraName}'
+                  '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
                   style: TextStyle(fontSize: 11, color: Colors.orange[800]),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               Text(
-                '+${extra.unitPrice.toStringAsFixed(0)} ج.م',
+                // Line total, not unit price: two helpings must not read as one.
+                '+${extra.totalPrice.toStringAsFixed(0)} ج.م',
                 style: TextStyle(
                   fontSize: 11,
                   color: Colors.orange[700],

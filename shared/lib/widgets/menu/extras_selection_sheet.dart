@@ -43,25 +43,46 @@ class ExtrasSelectionSheet extends StatefulWidget {
 }
 
 class _ExtrasSelectionSheetState extends State<ExtrasSelectionSheet> {
-  late final Set<String> _selectedIds;
+  /// Extra id to how many were asked for. An id absent from the map is not
+  /// selected; a count is never allowed to reach zero while still present, so
+  /// membership alone answers "is this chosen".
+  late final Map<String, int> _quantities;
+
+  Set<String> get _selectedIds => _quantities.keys.toSet();
+
+  int _qtyOf(String id) => _quantities[id] ?? 0;
+
+  void _setQty(String id, int qty) {
+    setState(() {
+      if (qty <= 0) {
+        _quantities.remove(id);
+      } else {
+        _quantities[id] = qty;
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    _selectedIds = widget.initialSelectedIds != null
-        ? Set.from(widget.initialSelectedIds!)
-        : {};
+    _quantities = {
+      for (final id in widget.initialSelectedIds ?? const <String>{}) id: 1,
+    };
   }
 
   List<ExtraSelection> get _selectedExtras => widget.product.extras
-      .where((e) => e.isActive && _selectedIds.contains(e.id))
-      .map((e) => ExtraSelection(
-            extraId: e.id,
-            extraName: e.nameAr.isNotEmpty ? e.nameAr : e.name,
-            // Use the minimum price — cheapest branch will fulfil the order.
-            unitPrice: e.price,
-            totalPrice: e.price,
-          ))
+      .where((e) => e.isActive && _quantities.containsKey(e.id))
+      .map((e) {
+        final qty = _qtyOf(e.id);
+        return ExtraSelection(
+          extraId: e.id,
+          extraName: e.nameAr.isNotEmpty ? e.nameAr : e.name,
+          quantity: qty,
+          // Use the minimum price — cheapest branch will fulfil the order.
+          unitPrice: e.price,
+          totalPrice: e.price * qty,
+        );
+      })
       .toList();
 
   double get _basePrice =>
@@ -71,8 +92,8 @@ class _ExtrasSelectionSheetState extends State<ExtrasSelectionSheet> {
           : widget.product.branchPrices.first.price);
 
   double get _extrasTotal => widget.product.extras
-      .where((e) => e.isActive && _selectedIds.contains(e.id))
-      .fold(0.0, (sum, e) => sum + e.price);
+      .where((e) => e.isActive && _quantities.containsKey(e.id))
+      .fold(0.0, (sum, e) => sum + e.price * _qtyOf(e.id));
 
   double get _totalPrice => _basePrice + _extrasTotal;
 
@@ -152,19 +173,13 @@ class _ExtrasSelectionSheetState extends State<ExtrasSelectionSheet> {
             itemCount: activeExtras.length,
             itemBuilder: (_, i) {
               final extra = activeExtras[i];
-              final selected = _selectedIds.contains(extra.id);
               return _ExtraItem(
                 nameAr: extra.nameAr.isNotEmpty ? extra.nameAr : extra.name,
                 price: extra.price,
                 maxPrice: extra.maxPrice,
-                selected: selected,
-                onChanged: (v) => setState(() {
-                  if (v == true) {
-                    _selectedIds.add(extra.id);
-                  } else {
-                    _selectedIds.remove(extra.id);
-                  }
-                }),
+                quantity: _qtyOf(extra.id),
+                onChanged: (v) => _setQty(extra.id, v == true ? 1 : 0),
+                onQuantityChanged: (q) => _setQty(extra.id, q),
               );
             },
           ),
@@ -234,16 +249,22 @@ class _ExtraItem extends StatelessWidget {
   final String nameAr;
   final double price;
   final double maxPrice;
-  final bool selected;
+
+  /// Zero means not chosen. Anything above one is a repeat helping.
+  final int quantity;
   final ValueChanged<bool?> onChanged;
+  final ValueChanged<int> onQuantityChanged;
 
   const _ExtraItem({
     required this.nameAr,
     required this.price,
     required this.maxPrice,
-    required this.selected,
+    required this.quantity,
     required this.onChanged,
+    required this.onQuantityChanged,
   });
+
+  bool get selected => quantity > 0;
 
   bool get _hasRange => maxPrice > price;
 
@@ -289,6 +310,30 @@ class _ExtraItem extends StatelessWidget {
                 ),
               ),
             ),
+            // Stepper, once chosen. Hidden until then so an unselected row
+            // stays a single tap rather than a control to read.
+            if (selected) ...[
+              _StepButton(
+                icon: Icons.remove,
+                // At one, the minus removes the extra rather than going to
+                // zero — a row that shows "0" is a decision left half-made.
+                onTap: () => onQuantityChanged(quantity - 1),
+              ),
+              SizedBox(
+                width: 26,
+                child: Text(
+                  '$quantity',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.bold),
+                ),
+              ),
+              _StepButton(
+                icon: Icons.add,
+                onTap: () => onQuantityChanged(quantity + 1),
+              ),
+              const SizedBox(width: 8),
+            ],
             // Price or range label
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -312,6 +357,32 @@ class _ExtraItem extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+
+/// Small square +/- control for the extras stepper.
+class _StepButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  const _StepButton({required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: theme.colorScheme.primary.withAlpha(90)),
+        ),
+        child: Icon(icon, size: 16, color: theme.colorScheme.primary),
       ),
     );
   }

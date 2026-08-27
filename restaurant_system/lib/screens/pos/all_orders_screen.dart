@@ -587,7 +587,8 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
                         style: const TextStyle(fontSize: 12),
                       ),
                       ...item.extras.map((extra) => Text(
-                        '+ ${extra.extraName}',
+                        '+ ${extra.extraName}'
+                        '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
                         textAlign: TextAlign.right,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 10, color: Colors.orange[700]),
@@ -1020,7 +1021,8 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    '+ ${extra.extraName}',
+                    '+ ${extra.extraName}'
+                        '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
                     style: TextStyle(fontSize: 11, color: Colors.orange[700]),
                   ),
                 ),

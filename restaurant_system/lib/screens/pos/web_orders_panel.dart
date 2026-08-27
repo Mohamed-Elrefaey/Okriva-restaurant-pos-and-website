@@ -855,7 +855,9 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
                                                         ),
                                                   ),
                                                   child: Text(
-                                                    '+ ${e.extraName} ${e.totalPrice.toStringAsFixed(0)} ج.م',
+                                                    '+ ${e.extraName}'
+                                                    '${e.quantity > 1 ? ' ×${e.quantity}' : ''}'
+                                                    ' ${e.totalPrice.toStringAsFixed(0)} ج.م',
                                                     style: TextStyle(
                                                       fontSize: 10,
                                                       color: Colors.brown[600],
