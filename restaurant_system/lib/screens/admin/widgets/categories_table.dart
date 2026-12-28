@@ -43,8 +43,9 @@ class CategoriesTable extends StatelessWidget {
   Widget _buildReorderableList(BuildContext context) {
     return ReorderableListView.builder(
       itemCount: categories.length,
-      onReorder: (oldIndex, newIndex) {
-        if (newIndex > oldIndex) newIndex -= 1;
+      // onReorderItem already adjusts newIndex for the removed item,
+      // so no manual `newIndex -= 1` is needed (onReorder is deprecated).
+      onReorderItem: (oldIndex, newIndex) {
         onReorder?.call(oldIndex, newIndex);
       },
       itemBuilder: (context, index) {
@@ -56,9 +57,15 @@ class CategoriesTable extends StatelessWidget {
           child: ListTile(
             leading: ReorderableDragStartListener(
               index: index,
-              child: const Icon(Icons.drag_handle, color: AppTheme.textSecondary),
+              child: const Icon(
+                Icons.drag_handle,
+                color: AppTheme.textSecondary,
+              ),
             ),
-            title: Text(cat.nameAr, style: const TextStyle(fontWeight: FontWeight.w500)),
+            title: Text(
+              cat.nameAr,
+              style: const TextStyle(fontWeight: FontWeight.w500),
+            ),
             subtitle: Text('${cat.name} • $count منتج'),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
@@ -66,14 +73,26 @@ class CategoriesTable extends StatelessWidget {
                 if (!cat.isActive)
                   const Padding(
                     padding: EdgeInsets.only(left: 4),
-                    child: Icon(Icons.visibility_off, color: AppTheme.errorColor, size: 18),
+                    child: Icon(
+                      Icons.visibility_off,
+                      color: AppTheme.errorColor,
+                      size: 18,
+                    ),
                   ),
                 IconButton(
-                  icon: const Icon(Icons.edit, size: 18, color: AppTheme.accentColor),
+                  icon: const Icon(
+                    Icons.edit,
+                    size: 18,
+                    color: AppTheme.accentColor,
+                  ),
                   onPressed: () => onEdit(cat),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.delete, size: 18, color: AppTheme.errorColor),
+                  icon: const Icon(
+                    Icons.delete,
+                    size: 18,
+                    color: AppTheme.errorColor,
+                  ),
                   onPressed: () => onDelete(cat),
                 ),
               ],
@@ -96,30 +115,52 @@ class CategoriesTable extends StatelessWidget {
         horizontalMargin: 0,
         columnSpacing: 16,
         columns: [
-          DataColumn(label: Text('#', style: const TextStyle(fontWeight: FontWeight.bold))),
+          const DataColumn(
+            label: Text('#', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
           DataColumn(
-            label: Text('القسم (عربي)', style: const TextStyle(fontWeight: FontWeight.bold)),
+            label: const Text(
+              'القسم (عربي)',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
             onSort: (col, asc) => onSort(col, asc),
           ),
           DataColumn(
-            label: Text('القسم (إنجليزي)', style: const TextStyle(fontWeight: FontWeight.bold)),
+            label: const Text(
+              'القسم (إنجليزي)',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
             onSort: (col, asc) => onSort(col, asc),
           ),
           DataColumn(
-            label: Text('عدد المنتجات', style: const TextStyle(fontWeight: FontWeight.bold)),
+            label: const Text(
+              'عدد المنتجات',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
             numeric: true,
             onSort: (col, asc) => onSort(col, asc),
           ),
           DataColumn(
-            label: Text('الترتيب', style: const TextStyle(fontWeight: FontWeight.bold)),
+            label: const Text(
+              'الترتيب',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
             numeric: true,
             onSort: (col, asc) => onSort(col, asc),
           ),
           DataColumn(
-            label: Text('الحالة', style: const TextStyle(fontWeight: FontWeight.bold)),
+            label: const Text(
+              'الحالة',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
             onSort: (col, asc) => onSort(col, asc),
           ),
-          const DataColumn(label: Text('الإجراءات', style: TextStyle(fontWeight: FontWeight.bold))),
+          const DataColumn(
+            label: Text(
+              'الإجراءات',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
         ],
         rows: List.generate(categories.length, (index) {
           final cat = categories[index];
@@ -130,26 +171,41 @@ class CategoriesTable extends StatelessWidget {
             ),
             cells: [
               DataCell(Text('${index + 1}')),
-              DataCell(Text(cat.nameAr, style: const TextStyle(fontWeight: FontWeight.w500))),
+              DataCell(
+                Text(
+                  cat.nameAr,
+                  style: const TextStyle(fontWeight: FontWeight.w500),
+                ),
+              ),
               DataCell(Text(cat.name)),
               DataCell(Text('$count', textAlign: TextAlign.center)),
               DataCell(Text('${cat.orderIndex}', textAlign: TextAlign.center)),
               DataCell(_buildStatusBadge(cat.isActive)),
-              DataCell(Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.edit, size: 18, color: AppTheme.accentColor),
-                    tooltip: 'تعديل',
-                    onPressed: () => onEdit(cat),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete, size: 18, color: AppTheme.errorColor),
-                    tooltip: 'حذف',
-                    onPressed: () => onDelete(cat),
-                  ),
-                ],
-              )),
+              DataCell(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: const Icon(
+                        Icons.edit,
+                        size: 18,
+                        color: AppTheme.accentColor,
+                      ),
+                      tooltip: 'تعديل',
+                      onPressed: () => onEdit(cat),
+                    ),
+                    IconButton(
+                      icon: const Icon(
+                        Icons.delete,
+                        size: 18,
+                        color: AppTheme.errorColor,
+                      ),
+                      tooltip: 'حذف',
+                      onPressed: () => onDelete(cat),
+                    ),
+                  ],
+                ),
+              ),
             ],
           );
         }),
@@ -173,24 +229,40 @@ class CategoriesTable extends StatelessWidget {
               child: Text(
                 cat.nameAr.substring(0, 1),
                 style: TextStyle(
-                  color: cat.isActive ? AppTheme.successColor : AppTheme.errorColor,
+                  color: cat.isActive
+                      ? AppTheme.successColor
+                      : AppTheme.errorColor,
                   fontWeight: FontWeight.bold,
                 ),
               ),
             ),
             title: Text(cat.nameAr),
-            subtitle: Text('${cat.name} • $count منتج • ترتيب ${cat.orderIndex}'),
+            subtitle: Text(
+              '${cat.name} • $count منتج • ترتيب ${cat.orderIndex}',
+            ),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (!cat.isActive)
-                  const Icon(Icons.visibility_off, color: AppTheme.errorColor, size: 18),
+                  const Icon(
+                    Icons.visibility_off,
+                    color: AppTheme.errorColor,
+                    size: 18,
+                  ),
                 IconButton(
-                  icon: const Icon(Icons.edit, size: 18, color: AppTheme.accentColor),
+                  icon: const Icon(
+                    Icons.edit,
+                    size: 18,
+                    color: AppTheme.accentColor,
+                  ),
                   onPressed: () => onEdit(cat),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.delete, size: 18, color: AppTheme.errorColor),
+                  icon: const Icon(
+                    Icons.delete,
+                    size: 18,
+                    color: AppTheme.errorColor,
+                  ),
                   onPressed: () => onDelete(cat),
                 ),
               ],
@@ -205,7 +277,9 @@ class CategoriesTable extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: isActive ? AppTheme.successColor.withAlpha(26) : AppTheme.errorColor.withAlpha(26),
+        color: isActive
+            ? AppTheme.successColor.withAlpha(26)
+            : AppTheme.errorColor.withAlpha(26),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(

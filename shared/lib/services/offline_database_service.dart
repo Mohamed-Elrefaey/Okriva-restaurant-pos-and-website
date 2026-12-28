@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'package:bcrypt/bcrypt.dart';
-import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart';
@@ -608,8 +607,8 @@ class OfflineDatabaseService {
       row['show_on_web'] = data['showOnWeb'] == true ? 1 : 0;
     }
 
-    final count = await db.update('product', row,
-        where: 'id = ?', whereArgs: [productId]);
+    final count = await db
+        .update('product', row, where: 'id = ?', whereArgs: [productId]);
 
     // Sizes carry their own prices, and a size price is the one most often
     // edited. Updated in place so ids survive.
@@ -695,9 +694,10 @@ class OfflineDatabaseService {
       // still removed by the NOT IN below on any real response.
       final serverIds = categories.map((c) => c['id'] as String).toSet();
       if (serverIds.isEmpty) {
-        Log.w('OfflineDatabase',
+        Log.w(
+            'OfflineDatabase',
             'syncCategories called with an empty list — leaving the cached '
-            'catalog alone');
+                'catalog alone');
         return;
       }
       final placeholders = List.filled(serverIds.length, '?').join(',');
@@ -742,9 +742,10 @@ class OfflineDatabaseService {
       // not read, not an empty menu, and wiping the branch on one made the
       // till unusable offline until it next reached the server.
       if (serverIds.isEmpty) {
-        Log.w('OfflineDatabase',
+        Log.w(
+            'OfflineDatabase',
             'syncProducts called with an empty list — leaving the cached '
-            'catalog alone');
+                'catalog alone');
         return;
       }
 
@@ -1277,7 +1278,8 @@ class OfflineDatabaseService {
   static Future<void> deleteCustomerAddressLocal(String addressId) async {
     if (addressId.isEmpty) return;
     final db = await database;
-    await db.delete('customer_address', where: 'id = ?', whereArgs: [addressId]);
+    await db
+        .delete('customer_address', where: 'id = ?', whereArgs: [addressId]);
   }
 
   /// Change the text (and optionally the area) of one saved address.
@@ -2254,22 +2256,29 @@ class OfflineDatabaseService {
     final update = <String, dynamic>{'last_modified': ts, 'is_synced': 0};
     if (data.containsKey('type')) update['type'] = data['type'];
     if (data.containsKey('status')) update['status'] = data['status'];
-    if (data.containsKey('isPaid'))
+    if (data.containsKey('isPaid')) {
       update['is_paid'] = data['isPaid'] == true ? 1 : 0;
-    if (data.containsKey('customerName'))
+    }
+    if (data.containsKey('customerName')) {
       update['customer_name'] = data['customerName'];
-    if (data.containsKey('customerPhone'))
+    }
+    if (data.containsKey('customerPhone')) {
       update['customer_phone'] = data['customerPhone'];
-    if (data.containsKey('deliveryAddress'))
+    }
+    if (data.containsKey('deliveryAddress')) {
       update['delivery_address'] = data['deliveryAddress'];
+    }
     if (data.containsKey('areaId')) update['area_id'] = data['areaId'];
     if (data.containsKey('notes')) update['notes'] = data['notes'];
-    if (data.containsKey('deliveryFee'))
+    if (data.containsKey('deliveryFee')) {
       update['delivery_fee'] = (data['deliveryFee'] as num?)?.toDouble() ?? 0;
-    if (data.containsKey('subtotal'))
+    }
+    if (data.containsKey('subtotal')) {
       update['subtotal'] = (data['subtotal'] as num?)?.toDouble();
-    if (data.containsKey('total'))
+    }
+    if (data.containsKey('total')) {
       update['total'] = (data['total'] as num?)?.toDouble();
+    }
 
     await db.update('"order"', update, where: 'id = ?', whereArgs: [orderId]);
 

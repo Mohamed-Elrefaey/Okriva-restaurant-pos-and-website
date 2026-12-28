@@ -29,28 +29,40 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: widget.order.customerName ?? '');
+    _nameController = TextEditingController(
+      text: widget.order.customerName ?? '',
+    );
     _phoneController = TextEditingController(text: widget.order.customerPhone);
-    _addressController = TextEditingController(text: widget.order.deliveryAddress ?? '');
-    _editableItems = widget.order.items.map((item) => {
-      'id': item.id,
-      'productId': item.productId,
-      'productName': item.productName,
-      'sizeId': item.sizeId,
-      'sizeName': item.sizeName,
-      'sizePrice': item.sizePrice,
-      'quantity': item.quantity,
-      'unitPrice': item.unitPrice,
-      'totalPrice': item.totalPrice,
-      'notes': item.notes ?? '',
-      'extras': item.extras.map((e) => {
-        'extraId': e.extraId,
-        'extraName': e.extraName,
-        'quantity': e.quantity,
-        'unitPrice': e.unitPrice,
-        'totalPrice': e.totalPrice,
-      }).toList(),
-    }).toList();
+    _addressController = TextEditingController(
+      text: widget.order.deliveryAddress ?? '',
+    );
+    _editableItems = widget.order.items
+        .map(
+          (item) => {
+            'id': item.id,
+            'productId': item.productId,
+            'productName': item.productName,
+            'sizeId': item.sizeId,
+            'sizeName': item.sizeName,
+            'sizePrice': item.sizePrice,
+            'quantity': item.quantity,
+            'unitPrice': item.unitPrice,
+            'totalPrice': item.totalPrice,
+            'notes': item.notes ?? '',
+            'extras': item.extras
+                .map(
+                  (e) => {
+                    'extraId': e.extraId,
+                    'extraName': e.extraName,
+                    'quantity': e.quantity,
+                    'unitPrice': e.unitPrice,
+                    'totalPrice': e.totalPrice,
+                  },
+                )
+                .toList(),
+          },
+        )
+        .toList();
     _loadData();
   }
 
@@ -79,27 +91,31 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
     setState(() => _isLoading = true);
     try {
       final subtotal = _editableItems.fold<double>(
-          0, (s, i) => s + (i['totalPrice'] as double));
+        0,
+        (s, i) => s + (i['totalPrice'] as double),
+      );
       final total = subtotal + widget.order.deliveryFee;
 
-      final updated = await context.read<OrdersProvider>().updateOrder(
-        widget.order.id,
-        {
-          'customerName':    _nameController.text.trim(),
-          'customerPhone':   _phoneController.text.trim(),
-          if (widget.order.type == 'DELIVERY')
-            'deliveryAddress': _addressController.text.trim(),
-          'items':     _editableItems,
-          'subtotal':  subtotal,
-          'total':     total,
-          'deliveryFee': widget.order.deliveryFee,
-        },
-      );
+      final updated = await context
+          .read<OrdersProvider>()
+          .updateOrder(widget.order.id, {
+            'customerName': _nameController.text.trim(),
+            'customerPhone': _phoneController.text.trim(),
+            if (widget.order.type == 'DELIVERY')
+              'deliveryAddress': _addressController.text.trim(),
+            'items': _editableItems,
+            'subtotal': subtotal,
+            'total': total,
+            'deliveryFee': widget.order.deliveryFee,
+          });
 
       if (!mounted) return;
       if (updated == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('فشل حفظ الطلب'), backgroundColor: Colors.red),
+          const SnackBar(
+            content: Text('فشل حفظ الطلب'),
+            backgroundColor: Colors.red,
+          ),
         );
       } else {
         Navigator.pop(context, true);
@@ -122,30 +138,41 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
       builder: (ctx) => AddProductToOrderSheet(
         products: _allProducts,
         categories: _allCategories,
-        onAdd: (Product product, ProductSize? size, int quantity, String notes, List<GlobalExtra> extras) {
-          setState(() {
-            final unitPrice = size?.price ?? product.displayPrice;
-            _editableItems.add({
-              'productId': product.id,
-              'productName': product.nameAr,
-              'sizeId': size?.id,
-              'sizeName': size?.nameAr,
-              'sizePrice': unitPrice,
-              'quantity': quantity,
-              'unitPrice': unitPrice,
-              'totalPrice': unitPrice * quantity,
-              'notes': notes,
-              'extras': extras.map((GlobalExtra e) => ({
-                'extraId': e.id,
-                'extraName': e.nameAr,
-                'quantity': 1,
-                'unitPrice': e.price,
-                'totalPrice': e.price,
-              })).toList(),
-            });
-          });
-          Navigator.pop(ctx);
-        },
+        onAdd:
+            (
+              Product product,
+              ProductSize? size,
+              int quantity,
+              String notes,
+              List<GlobalExtra> extras,
+            ) {
+              setState(() {
+                final unitPrice = size?.price ?? product.displayPrice;
+                _editableItems.add({
+                  'productId': product.id,
+                  'productName': product.nameAr,
+                  'sizeId': size?.id,
+                  'sizeName': size?.nameAr,
+                  'sizePrice': unitPrice,
+                  'quantity': quantity,
+                  'unitPrice': unitPrice,
+                  'totalPrice': unitPrice * quantity,
+                  'notes': notes,
+                  'extras': extras
+                      .map(
+                        (GlobalExtra e) => ({
+                          'extraId': e.id,
+                          'extraName': e.nameAr,
+                          'quantity': 1,
+                          'unitPrice': e.price,
+                          'totalPrice': e.price,
+                        }),
+                      )
+                      .toList(),
+                });
+              });
+              Navigator.pop(ctx);
+            },
       ),
     );
   }
@@ -190,7 +217,10 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
                 Expanded(
                   child: Text(
                     'تعديل الطلب ${widget.order.displayOrderNumber}',
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -236,7 +266,10 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
                       children: [
                         const Text(
                           'المنتجات',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
                         ),
                         const Spacer(),
                         TextButton.icon(
@@ -264,20 +297,30 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
                                   children: [
                                     Expanded(
                                       child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
                                           Text(
                                             item['productName'],
-                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 14,
+                                            ),
                                           ),
                                           if (item['sizeName'] != null)
                                             Text(
                                               item['sizeName'],
-                                              style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Colors.grey,
+                                              ),
                                             ),
                                           Text(
                                             '${(item['unitPrice'] as double).toStringAsFixed(0)} ج.م × ${item['quantity']}',
-                                            style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.grey,
+                                            ),
                                           ),
                                         ],
                                       ),
@@ -286,20 +329,39 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         IconButton(
-                                          icon: const Icon(Icons.remove_circle_outline),
-                                          onPressed: () => _updateQuantity(index, item['quantity'] - 1),
+                                          icon: const Icon(
+                                            Icons.remove_circle_outline,
+                                          ),
+                                          onPressed: () => _updateQuantity(
+                                            index,
+                                            item['quantity'] - 1,
+                                          ),
                                           iconSize: 20,
                                           visualDensity: VisualDensity.compact,
                                         ),
-                                        Text('${item['quantity']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                                        Text(
+                                          '${item['quantity']}',
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
                                         IconButton(
-                                          icon: const Icon(Icons.add_circle_outline),
-                                          onPressed: () => _updateQuantity(index, item['quantity'] + 1),
+                                          icon: const Icon(
+                                            Icons.add_circle_outline,
+                                          ),
+                                          onPressed: () => _updateQuantity(
+                                            index,
+                                            item['quantity'] + 1,
+                                          ),
                                           iconSize: 20,
                                           visualDensity: VisualDensity.compact,
                                         ),
                                         IconButton(
-                                          icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            color: Colors.red,
+                                          ),
                                           onPressed: () => _removeItem(index),
                                           iconSize: 20,
                                           visualDensity: VisualDensity.compact,
@@ -315,7 +377,10 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
                                     hintText: 'ملاحظة...',
                                     border: OutlineInputBorder(),
                                     isDense: true,
-                                    contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    contentPadding: EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
                                   ),
                                   onChanged: (v) {
                                     item['notes'] = v;
@@ -327,19 +392,31 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
                                     child: Wrap(
                                       spacing: 4,
                                       runSpacing: 2,
-                                      children: (item['extras'] as List).map<Widget>((extra) {
-                                        return Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: Colors.orange.withAlpha(26),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: Text(
-                                            '+ ${extra['extraName']} (${(extra['totalPrice'] as double).toStringAsFixed(0)} ج.م)',
-                                            style: const TextStyle(fontSize: 10, color: Colors.orange),
-                                          ),
-                                        );
-                                      }).toList(),
+                                      children: (item['extras'] as List)
+                                          .map<Widget>((extra) {
+                                            return Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 2,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: Colors.orange.withAlpha(
+                                                  26,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                '+ ${extra['extraName']} (${(extra['totalPrice'] as double).toStringAsFixed(0)} ج.م)',
+                                                style: const TextStyle(
+                                                  fontSize: 10,
+                                                  color: Colors.orange,
+                                                ),
+                                              ),
+                                            );
+                                          })
+                                          .toList(),
                                     ),
                                   ),
                               ],
@@ -357,7 +434,10 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
                       ),
                       child: Row(
                         children: [
-                          const Text('الإجمالي:', style: TextStyle(fontWeight: FontWeight.bold)),
+                          const Text(
+                            'الإجمالي:',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
                           const Spacer(),
                           Text(
                             '${_calculateTotal.toStringAsFixed(0)} ج.م',
@@ -387,7 +467,10 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
                   onPressed: _isLoading ? null : _saveChanges,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.green,
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 12,
+                    ),
                   ),
                   child: _isLoading
                       ? const SizedBox(
@@ -411,7 +494,14 @@ class _EditOrderDialogState extends State<EditOrderDialog> {
 class AddProductToOrderSheet extends StatefulWidget {
   final List<Product> products;
   final List<Category> categories;
-  final void Function(Product product, ProductSize? size, int quantity, String notes, List<GlobalExtra> extras) onAdd;
+  final void Function(
+    Product product,
+    ProductSize? size,
+    int quantity,
+    String notes,
+    List<GlobalExtra> extras,
+  )
+  onAdd;
 
   const AddProductToOrderSheet({
     super.key,
@@ -524,12 +614,18 @@ class _AddProductToOrderSheetState extends State<AddProductToOrderSheet> {
               height: 50,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 itemCount: widget.categories.length,
                 itemBuilder: (context, index) {
                   final category = widget.categories[index];
                   final isSelected = _selectedCategoryIndex == index;
-                  final icon = CategoryIcons.getIconForCategory(category.nameAr, category.name);
+                  final icon = CategoryIcons.getIconForCategory(
+                    category.nameAr,
+                    category.name,
+                  );
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
@@ -537,7 +633,9 @@ class _AddProductToOrderSheetState extends State<AddProductToOrderSheet> {
                       label: Text(category.nameAr),
                       selected: isSelected,
                       onSelected: (selected) => setState(() {
-                        _selectedCategoryIndex = selected ? index : _selectedCategoryIndex;
+                        _selectedCategoryIndex = selected
+                            ? index
+                            : _selectedCategoryIndex;
                         _searchQuery = '';
                         _searchController.clear();
                       }),
@@ -557,14 +655,16 @@ class _AddProductToOrderSheetState extends State<AddProductToOrderSheet> {
                   )
                 : GridView.builder(
                     padding: const EdgeInsets.all(12),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 4,
-                      childAspectRatio: 0.85,
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                    ),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 4,
+                          childAspectRatio: 0.85,
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                        ),
                     itemCount: products.length,
-                    itemBuilder: (context, index) => _buildProductCard(products[index]),
+                    itemBuilder: (context, index) =>
+                        _buildProductCard(products[index]),
                   ),
           ),
         ],
@@ -600,12 +700,18 @@ class _AddProductToOrderSheetState extends State<AddProductToOrderSheet> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 6),
               Text(
                 '${product.displayPrice.toStringAsFixed(0)} ج.م',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ],
           ),
@@ -619,12 +725,15 @@ class _AddProductToOrderSheetState extends State<AddProductToOrderSheet> {
 
 class _ProductConfigSheet extends StatefulWidget {
   final Product product;
-  final void Function(ProductSize? size, int quantity, String notes, List<GlobalExtra> extras) onConfirm;
+  final void Function(
+    ProductSize? size,
+    int quantity,
+    String notes,
+    List<GlobalExtra> extras,
+  )
+  onConfirm;
 
-  const _ProductConfigSheet({
-    required this.product,
-    required this.onConfirm,
-  });
+  const _ProductConfigSheet({required this.product, required this.onConfirm});
 
   @override
   State<_ProductConfigSheet> createState() => _ProductConfigSheetState();
@@ -639,7 +748,9 @@ class _ProductConfigSheetState extends State<_ProductConfigSheet> {
   @override
   void initState() {
     super.initState();
-    _selectedSize = widget.product.sizes.isNotEmpty ? widget.product.sizes.first : null;
+    _selectedSize = widget.product.sizes.isNotEmpty
+        ? widget.product.sizes.first
+        : null;
   }
 
   @override
@@ -649,13 +760,17 @@ class _ProductConfigSheetState extends State<_ProductConfigSheet> {
   }
 
   double get _unitPrice => _selectedSize?.price ?? widget.product.displayPrice;
-  double get _totalPrice => (_unitPrice * _quantity) + _selectedExtras.fold(0, (sum, e) => sum + e.price);
+  double get _totalPrice =>
+      (_unitPrice * _quantity) +
+      _selectedExtras.fold(0, (sum, e) => sum + e.price);
 
   @override
   Widget build(BuildContext context) {
     final hasMultipleSizes = widget.product.sizes.length > 1;
     return Container(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -667,7 +782,10 @@ class _ProductConfigSheetState extends State<_ProductConfigSheet> {
                 Expanded(
                   child: Text(
                     widget.product.nameAr,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -678,7 +796,10 @@ class _ProductConfigSheetState extends State<_ProductConfigSheet> {
             ),
             const SizedBox(height: 16),
             if (hasMultipleSizes) ...[
-              const Text('المقاس', style: TextStyle(fontWeight: FontWeight.bold)),
+              const Text(
+                'المقاس',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 8),
               Row(
                 children: widget.product.sizes.map((size) {
@@ -686,7 +807,9 @@ class _ProductConfigSheetState extends State<_ProductConfigSheet> {
                   return Padding(
                     padding: const EdgeInsets.only(left: 8),
                     child: ChoiceChip(
-                      label: Text('${size.nameAr} (${size.price.toStringAsFixed(0)} ج.م)'),
+                      label: Text(
+                        '${size.nameAr} (${size.price.toStringAsFixed(0)} ج.م)',
+                      ),
                       selected: isSelected,
                       onSelected: (v) {
                         if (v) setState(() => _selectedSize = size);
@@ -707,7 +830,13 @@ class _ProductConfigSheetState extends State<_ProductConfigSheet> {
                     if (_quantity > 1) setState(() => _quantity--);
                   },
                 ),
-                Text('$_quantity', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                Text(
+                  '$_quantity',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
                 IconButton(
                   icon: const Icon(Icons.add_circle_outline),
                   onPressed: () => setState(() => _quantity++),
@@ -726,12 +855,17 @@ class _ProductConfigSheetState extends State<_ProductConfigSheet> {
             ),
             if (widget.product.extras.isNotEmpty) ...[
               const SizedBox(height: 16),
-              const Text('الإضافات', style: TextStyle(fontWeight: FontWeight.bold)),
+              const Text(
+                'الإضافات',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 8),
               ...widget.product.extras.map((extra) {
                 final isSelected = _selectedExtras.contains(extra);
                 return CheckboxListTile(
-                  title: Text('${extra.nameAr} (+${extra.price.toStringAsFixed(0)} ج.م)'),
+                  title: Text(
+                    '${extra.nameAr} (+${extra.price.toStringAsFixed(0)} ج.م)',
+                  ),
                   value: isSelected,
                   dense: true,
                   controlAffinity: ListTileControlAffinity.trailing,
@@ -756,7 +890,10 @@ class _ProductConfigSheetState extends State<_ProductConfigSheet> {
               ),
               child: Row(
                 children: [
-                  const Text('الإجمالي:', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const Text(
+                    'الإجمالي:',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   const Spacer(),
                   Text(
                     '${_totalPrice.toStringAsFixed(0)} ج.م',
@@ -772,13 +909,21 @@ class _ProductConfigSheetState extends State<_ProductConfigSheet> {
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: () {
-                widget.onConfirm(_selectedSize, _quantity, _notesController.text.trim(), _selectedExtras);
+                widget.onConfirm(
+                  _selectedSize,
+                  _quantity,
+                  _notesController.text.trim(),
+                  _selectedExtras,
+                );
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.green,
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
-              child: const Text('إضافة إلى الطلب', style: TextStyle(fontSize: 16)),
+              child: const Text(
+                'إضافة إلى الطلب',
+                style: TextStyle(fontSize: 16),
+              ),
             ),
           ],
         ),

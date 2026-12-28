@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:quickserve_shared/utils/log.dart';
 
 class BluetoothDevice {
@@ -45,16 +44,28 @@ $bt | ForEach-Object {
             return [];
           }
           if (data is List) {
-            return data.map((d) => BluetoothDevice(
-              name: d['Name']?.toString() ?? d['FriendlyName']?.toString() ?? 'Unknown',
-              address: d['Address']?.toString() ?? d['InstanceId']?.toString() ?? '',
-            )).toList();
+            return data
+                .map(
+                  (d) => BluetoothDevice(
+                    name:
+                        d['Name']?.toString() ??
+                        d['FriendlyName']?.toString() ??
+                        'Unknown',
+                    address:
+                        d['Address']?.toString() ??
+                        d['InstanceId']?.toString() ??
+                        '',
+                  ),
+                )
+                .toList();
           }
           if (data is Map) {
-            return [BluetoothDevice(
-              name: data['Name']?.toString() ?? 'Unknown',
-              address: data['Address']?.toString() ?? '',
-            )];
+            return [
+              BluetoothDevice(
+                name: data['Name']?.toString() ?? 'Unknown',
+                address: data['Address']?.toString() ?? '',
+              ),
+            ];
           }
         }
       }
@@ -93,10 +104,14 @@ $devices | ForEach-Object {
             return [];
           }
           if (data is List) {
-            return data.map((d) => BluetoothDevice(
-              name: d['Name']?.toString() ?? 'Unknown',
-              address: d['Address']?.toString() ?? '',
-            )).toList();
+            return data
+                .map(
+                  (d) => BluetoothDevice(
+                    name: d['Name']?.toString() ?? 'Unknown',
+                    address: d['Address']?.toString() ?? '',
+                  ),
+                )
+                .toList();
           }
         }
       }

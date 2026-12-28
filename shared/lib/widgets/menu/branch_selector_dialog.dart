@@ -72,9 +72,7 @@ class BranchSelectorDialog extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: InkWell(
-        onTap: branch.isAvailable
-            ? () => Navigator.pop(context, branch)
-            : null,
+        onTap: branch.isAvailable ? () => Navigator.pop(context, branch) : null,
         borderRadius: BorderRadius.circular(12),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

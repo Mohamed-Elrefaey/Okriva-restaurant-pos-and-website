@@ -8,6 +8,7 @@ class GlobalExtra {
   // Maximum price across branches. Equals [price] when all branches charge the same.
   final double maxPrice;
   final bool isActive;
+
   /// Visibility on the customer website, independent of [isActive] (which
   /// controls whether the POS cashier can see and add the extra).
   final bool showOnWeb;
@@ -15,26 +16,18 @@ class GlobalExtra {
   final DateTime updatedAt;
 
   GlobalExtra({
-    required String id,
-    required String name,
-    required String nameAr,
-    String? description,
+    required this.id,
+    required this.name,
+    required this.nameAr,
+    this.description,
     required double price,
     double? maxPrice,
-    bool isActive = true,
-    bool showOnWeb = true,
-    required DateTime createdAt,
-    required DateTime updatedAt,
-  })  : id = id,
-        name = name,
-        nameAr = nameAr,
-        description = description,
-        price = price,
-        maxPrice = maxPrice ?? price,
-        isActive = isActive,
-        showOnWeb = showOnWeb,
-        createdAt = createdAt,
-        updatedAt = updatedAt;
+    this.isActive = true,
+    this.showOnWeb = true,
+    required this.createdAt,
+    required this.updatedAt,
+  })  : price = price,
+        maxPrice = maxPrice ?? price;
 
   bool get hasPriceRange => maxPrice > price;
 
@@ -49,7 +42,9 @@ class GlobalExtra {
         description: json['description'] as String?,
         // Support both legacy {price} and merged {minPrice, maxPrice} shapes.
         price: ((json['minPrice'] ?? json['price'] ?? 0) as num).toDouble(),
-        maxPrice: ((json['maxPrice'] ?? json['minPrice'] ?? json['price'] ?? 0) as num).toDouble(),
+        maxPrice: ((json['maxPrice'] ?? json['minPrice'] ?? json['price'] ?? 0)
+                as num)
+            .toDouble(),
         isActive: json['isActive'] ?? true,
         showOnWeb: json['showOnWeb'] ?? json['show_on_web'] ?? true,
         createdAt: json['createdAt'] != null

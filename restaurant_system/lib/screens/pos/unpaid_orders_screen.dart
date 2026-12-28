@@ -1103,7 +1103,8 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
     } catch (_) {
       rid = '';
     }
-    Log.d('UnpaidOrders', 
+    Log.d(
+      'UnpaidOrders',
       'DriverSelectionDialog: resolved restaurantId=$rid, branchId=${widget.branchId}',
     );
     if (rid.isNotEmpty) {
@@ -1125,11 +1126,15 @@ class _DriverSelectionDialogState extends State<_DriverSelectionDialog> {
             }),
           )
           .toList();
-      Log.d('UnpaidOrders', 
+      Log.d(
+        'UnpaidOrders',
         'DriverSelectionDialog: found ${drivers.length} drivers in local cache',
       );
     } else {
-      Log.d('UnpaidOrders', 'DriverSelectionDialog: could not resolve restaurantId');
+      Log.d(
+        'UnpaidOrders',
+        'DriverSelectionDialog: could not resolve restaurantId',
+      );
     }
     // In-memory dedup in case DB still has duplicates
     final seen = <String>{};

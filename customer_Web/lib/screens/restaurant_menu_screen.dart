@@ -112,7 +112,8 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
             ? null
             : RenderAbstractViewport.maybeOf(renderObject);
         if (renderObject == null || viewport == null) continue;
-        final sectionOffset = viewport.getOffsetToReveal(renderObject, 0).offset;
+        final sectionOffset =
+            viewport.getOffsetToReveal(renderObject, 0).offset;
         if (sectionOffset <= currentOffset + 74 &&
             sectionOffset > closestOffset) {
           closestOffset = sectionOffset;
@@ -362,7 +363,8 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
                       width: double.infinity,
                       // Slim bar: just tall enough for the logo, the name and
                       // the search button, with no incidental chrome height.
-                      padding: const EdgeInsetsDirectional.fromSTEB(14, 5, 6, 5),
+                      padding:
+                          const EdgeInsetsDirectional.fromSTEB(14, 5, 6, 5),
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
                           colors: [
@@ -722,7 +724,8 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
         .toList(growable: false);
     final visibleProducts = visibleCategories
         .expand((category) =>
-            productsByCategory[category['id'] as String] ?? const <DisplayProduct>[])
+            productsByCategory[category['id'] as String] ??
+            const <DisplayProduct>[])
         .toList(growable: false);
     _warmVisibleImageCache(visibleProducts);
     final selectedId = _selectedCategoryId ??
@@ -795,39 +798,40 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
               ),
             ),
             SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-            sliver: SliverLayoutBuilder(
-              builder: (context, constraints) {
-                final products =
-                    productsByCategory[category['id'] as String] ?? const <DisplayProduct>[];
-                final crossAxisCount = constraints.crossAxisExtent >= 1500
-                    ? 5
-                    : constraints.crossAxisExtent >= 1100
-                        ? 4
-                        : constraints.crossAxisExtent >= 760
-                            ? 3
-                            : constraints.crossAxisExtent >= 500
-                                ? 2
-                                : 1;
-                return SliverGrid(
-                  delegate: SliverChildBuilderDelegate(
-                    (ctx, i) => HorizontalProductCard(
-                      product: products[i],
-                      canOrder: canOrder,
-                      onAdd: () => _onAddToCart(context, products[i]),
-                      onTap: () => _onAddToCart(context, products[i]),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+              sliver: SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  final products =
+                      productsByCategory[category['id'] as String] ??
+                          const <DisplayProduct>[];
+                  final crossAxisCount = constraints.crossAxisExtent >= 1500
+                      ? 5
+                      : constraints.crossAxisExtent >= 1100
+                          ? 4
+                          : constraints.crossAxisExtent >= 760
+                              ? 3
+                              : constraints.crossAxisExtent >= 500
+                                  ? 2
+                                  : 1;
+                  return SliverGrid(
+                    delegate: SliverChildBuilderDelegate(
+                      (ctx, i) => HorizontalProductCard(
+                        product: products[i],
+                        canOrder: canOrder,
+                        onAdd: () => _onAddToCart(context, products[i]),
+                        onTap: () => _onAddToCart(context, products[i]),
+                      ),
+                      childCount: products.length,
                     ),
-                    childCount: products.length,
-                  ),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: crossAxisCount,
-                    mainAxisExtent: HorizontalProductCard.height,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                  ),
-                );
-              },
-            ),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: crossAxisCount,
+                      mainAxisExtent: HorizontalProductCard.height,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                    ),
+                  );
+                },
+              ),
             ),
           ],
         ],
@@ -843,7 +847,8 @@ class _RestaurantMenuScreenState extends State<RestaurantMenuScreen> {
   }) {
     final imageUrl = (category['imageUrl'] as String? ?? '').trim();
     final label =
-        (category['nameAr'] as String? ?? category['name'] as String? ?? '').trim();
+        (category['nameAr'] as String? ?? category['name'] as String? ?? '')
+            .trim();
     return Container(
       key: key,
       padding: const EdgeInsetsDirectional.fromSTEB(18, 20, 18, 10),

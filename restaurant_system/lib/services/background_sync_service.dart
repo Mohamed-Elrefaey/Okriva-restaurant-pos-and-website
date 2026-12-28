@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'local_database.dart';
 import 'restaurant_api_service.dart';
 import '../services/connectivity_service.dart';
@@ -186,9 +185,11 @@ class BackgroundSyncService {
       // Giving up drops the change for good, so say so loudly rather than
       // logging it like routine progress — the queue can't grow unbounded,
       // but the operator needs to know something never reached the server.
-      Log.w('BackgroundSync', 'GIVING UP after $retryCount retries — '
-        'queue id=$id (${row['entity']}:${row['sync_action']}) '
-        'was never sent to the server and is being discarded',
+      Log.w(
+        'BackgroundSync',
+        'GIVING UP after $retryCount retries — '
+            'queue id=$id (${row['entity']}:${row['sync_action']}) '
+            'was never sent to the server and is being discarded',
       );
       await LocalDatabase.markSynced(id);
     } else {

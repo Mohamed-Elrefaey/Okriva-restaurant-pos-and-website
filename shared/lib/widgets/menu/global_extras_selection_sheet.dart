@@ -84,8 +84,8 @@ class _GlobalExtrasSelectionSheetState
   }
 
   List<ExtraSelection> get _result => widget.allExtras
-      .where((e) => e.isActive && _quantities.containsKey(e.id))
-      .map((e) {
+          .where((e) => e.isActive && _quantities.containsKey(e.id))
+          .map((e) {
         final qty = _qtyOf(e.id);
         return ExtraSelection(
           extraId: e.id,
@@ -94,8 +94,7 @@ class _GlobalExtrasSelectionSheetState
           unitPrice: e.price,
           totalPrice: e.price * qty,
         );
-      })
-      .toList();
+      }).toList();
 
   double get _extrasTotal => widget.allExtras
       .where((e) => e.isActive && _quantities.containsKey(e.id))
@@ -176,11 +175,11 @@ class _GlobalExtrasSelectionSheetState
                   itemBuilder: (_, i) {
                     final extra = active[i];
                     return _GlobalExtraItem(
-                      nameAr: extra.nameAr.isNotEmpty ? extra.nameAr : extra.name,
+                      nameAr:
+                          extra.nameAr.isNotEmpty ? extra.nameAr : extra.name,
                       price: extra.price,
                       quantity: _qtyOf(extra.id),
-                      onChanged: (v) =>
-                          _setQty(extra.id, v == true ? 1 : 0),
+                      onChanged: (v) => _setQty(extra.id, v == true ? 1 : 0),
                       onQuantityChanged: (q) => _setQty(extra.id, q),
                     );
                   },
@@ -300,8 +299,7 @@ class _GlobalExtraItem extends StatelessWidget {
                 nameAr,
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight:
-                      selected ? FontWeight.bold : FontWeight.normal,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
                 ),
               ),
             ),
@@ -344,7 +342,6 @@ class _GlobalExtraItem extends StatelessWidget {
     );
   }
 }
-
 
 /// Small square +/- control for the global extras stepper.
 class _GlobalStepButton extends StatelessWidget {

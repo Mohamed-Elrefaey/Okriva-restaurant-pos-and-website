@@ -127,8 +127,9 @@ class PosProvider extends ChangeNotifier {
   }) async {
     _productsProvider = productsProvider;
     _ordersProvider = ordersProvider;
-    if (restaurantId != null && restaurantId.isNotEmpty)
+    if (restaurantId != null && restaurantId.isNotEmpty) {
       _restaurantId = restaurantId;
+    }
     await PosLocalStorage.init();
     await loadData(restaurantId: restaurantId, branchId: branchId);
   }
@@ -242,8 +243,9 @@ class PosProvider extends ChangeNotifier {
     // Persist so the value survives a server restart
     OfflineDatabaseService.getPreference('last_restaurant_slug')
         .then((slug) {
-          if (slug != null)
+          if (slug != null) {
             OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
+          }
         })
         .catchError((_) {});
   }
@@ -261,8 +263,9 @@ class PosProvider extends ChangeNotifier {
         final slug = await OfflineDatabaseService.getPreference(
           'last_restaurant_slug',
         );
-        if (slug != null)
+        if (slug != null) {
           await OfflineDatabaseService.updateWebOrdersStatus(slug, value);
+        }
       } catch (e) {
         Log.w('Pos', 'persistLocally failed', e);
       }
@@ -343,8 +346,9 @@ class PosProvider extends ChangeNotifier {
       if (_isCashierScreenActive) {
         _ordersProvider?.loadWebOrders();
       }
-      if (_restaurantId.isNotEmpty)
+      if (_restaurantId.isNotEmpty) {
         _ordersProvider?.loadLocalOrders(_restaurantId);
+      }
       _startHeartbeat();
       _checkResetVersion();
       Log.d('Pos', '📡 Socket connected & registered');
@@ -483,8 +487,9 @@ class PosProvider extends ChangeNotifier {
     if (reachable && wasOffline) {
       loadWebOrdersStatus();
       _ordersProvider?.loadWebOrders();
-      if (_restaurantId.isNotEmpty)
+      if (_restaurantId.isNotEmpty) {
         _ordersProvider?.loadLocalOrders(_restaurantId);
+      }
     }
   }
 
@@ -493,8 +498,9 @@ class PosProvider extends ChangeNotifier {
       final slug = await OfflineDatabaseService.getPreference(
         'last_restaurant_slug',
       );
-      if (slug != null)
+      if (slug != null) {
         await OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
+      }
     } catch (e) {
       Log.w('Pos', '_persistWebOrdersStatus failed', e);
     }

@@ -104,7 +104,7 @@ Future<void> handleForceLogout(Map<String, dynamic> data) async {
           onPressed: () {
             Navigator.of(context).pushAndRemoveUntil(
               MaterialPageRoute(
-                builder: (_) => LocalLoginScreen(
+                builder: (_) => const LocalLoginScreen(
                   adminDestination: AdminLayout(),
                   cashierDestination: PosLayout(),
                 ),
@@ -1628,17 +1628,19 @@ class _PosLayoutState extends State<PosLayout> {
   Future<void> _checkPrinterStatus() async {
     try {
       final ok = await context.read<PrintService>().hasReadyPrinter();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _printerOk = ok;
           _printerChecked = true;
         });
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _printerOk = false;
           _printerChecked = true;
         });
+      }
     }
   }
 
@@ -1692,8 +1694,8 @@ class _PosLayoutState extends State<PosLayout> {
                         size: 24,
                       ),
                       const SizedBox(width: 12),
-                      Expanded(
-                        child: const Text(
+                      const Expanded(
+                        child: Text(
                           'لا يوجد شيفت نشط — ابدأ الشيفت لإنشاء طلبات',
                           style: TextStyle(
                             color: Colors.orange,

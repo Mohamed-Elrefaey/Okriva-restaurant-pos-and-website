@@ -25,13 +25,12 @@ class _CustomersScreenState extends State<CustomersScreen>
   void onBranchChanged(String branchId) => _load(branchId);
 
   final _searchController = TextEditingController();
-  List<Map<String, dynamic>> _all      = [];
+  List<Map<String, dynamic>> _all = [];
   List<Map<String, dynamic>> _filtered = [];
-  bool    _showInactive = false;
-  String  _sortBy      = 'last_order_at';
-  bool    _sortAsc     = false;
+  bool _showInactive = false;
+  String _sortBy = 'last_order_at';
+  bool _sortAsc = false;
   String? _currentBranchId;
-
 
   @override
   void initState() {
@@ -49,8 +48,12 @@ class _CustomersScreenState extends State<CustomersScreen>
 
   void _setupSocketListeners() {
     try {
-      SocketService.on('customer:new',     (_) { if (mounted) _load(_currentBranchId); });
-      SocketService.on('customer:updated', (_) { if (mounted) _load(_currentBranchId); });
+      SocketService.on('customer:new', (_) {
+        if (mounted) _load(_currentBranchId);
+      });
+      SocketService.on('customer:updated', (_) {
+        if (mounted) _load(_currentBranchId);
+      });
     } catch (e) {
       Log.w('Customers', '_setupSocketListeners failed', e);
     }
@@ -67,14 +70,16 @@ class _CustomersScreenState extends State<CustomersScreen>
     // Kept on the row so the table can list them without a second lookup —
     // GET /api/admin/customers already includes addresses.
     'addresses': c.addresses
-        .map((a) => {
-              'id': a.id,
-              'label': a.label ?? '',
-              'address': a.address,
-              'building': a.building ?? '',
-              'landmark': a.landmark ?? '',
-              'is_default': a.isDefault ? 1 : 0,
-            })
+        .map(
+          (a) => {
+            'id': a.id,
+            'label': a.label ?? '',
+            'address': a.address,
+            'building': a.building ?? '',
+            'landmark': a.landmark ?? '',
+            'is_default': a.isDefault ? 1 : 0,
+          },
+        )
         .toList(),
   };
 
@@ -97,8 +102,10 @@ class _CustomersScreenState extends State<CustomersScreen>
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('حذف كل بيانات العملاء',
-              style: TextStyle(color: AppTheme.errorColor)),
+          title: const Text(
+            'حذف كل بيانات العملاء',
+            style: TextStyle(color: AppTheme.errorColor),
+          ),
           content: Text(
             'سيتم حذف $count عميل بكل عناوينهم من هذا الجهاز نهائياً.\n\n'
             'الطلبات السابقة ستبقى كما هي بدون اسم عميل، '
@@ -108,14 +115,18 @@ class _CustomersScreenState extends State<CustomersScreen>
           actionsAlignment: MainAxisAlignment.spaceBetween,
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('إلغاء')),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.errorColor),
+                backgroundColor: AppTheme.errorColor,
+              ),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('حذف الكل',
-                  style: TextStyle(color: Colors.white)),
+              child: const Text(
+                'حذف الكل',
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         ),
@@ -145,8 +156,9 @@ class _CustomersScreenState extends State<CustomersScreen>
         final storedOrders = (row['total_orders'] as num?)?.toInt() ?? 0;
         final storedSpent = (row['total_spent'] as num?)?.toDouble() ?? 0.0;
         row['total_orders'] = counted > storedOrders ? counted : storedOrders;
-        row['total_spent'] =
-            countedSpent > storedSpent ? countedSpent : storedSpent;
+        row['total_spent'] = countedSpent > storedSpent
+            ? countedSpent
+            : storedSpent;
       } catch (e) {
         Log.w('Customers', '_fillCountsFromOrders failed for $phone', e);
       }
@@ -231,8 +243,9 @@ class _CustomersScreenState extends State<CustomersScreen>
     final rows = <Map<String, dynamic>>[];
     for (final c in local) {
       final id = c['id'] as String? ?? '';
-      final addresses =
-          id.isEmpty ? const [] : await OfflineDatabaseService.getCustomerAddresses(id);
+      final addresses = id.isEmpty
+          ? const []
+          : await OfflineDatabaseService.getCustomerAddresses(id);
       rows.add({
         'id': id,
         'name': c['name'] as String? ?? '',
@@ -282,7 +295,7 @@ class _CustomersScreenState extends State<CustomersScreen>
 
   bool _isValid(Map<String, dynamic> r) {
     final phone = r['phone'] as String? ?? '';
-    final name  = r['name']  as String? ?? '';
+    final name = r['name'] as String? ?? '';
     return phone != '0000000000' && phone.isNotEmpty && name != 'عميل نقدي';
   }
 
@@ -294,35 +307,44 @@ class _CustomersScreenState extends State<CustomersScreen>
     final q = _searchController.text.trim().toLowerCase();
     if (q.isNotEmpty) {
       list = list.where((r) {
-        final name  = (r['name']  as String? ?? '').toLowerCase();
+        final name = (r['name'] as String? ?? '').toLowerCase();
         final phone = (r['phone'] as String? ?? '').toLowerCase();
         return name.contains(q) || phone.contains(q);
       }).toList();
     }
-    list = List.from(list)..sort((a, b) {
-      int cmp;
-      switch (_sortBy) {
-        case 'total_spent':
-          cmp = ((a['total_spent'] as num?) ?? 0)
-              .compareTo((b['total_spent'] as num?) ?? 0);
-        case 'total_orders':
-          cmp = ((a['total_orders'] as num?) ?? 0)
-              .compareTo((b['total_orders'] as num?) ?? 0);
-        case 'last_order_at':
-          final aRaw = a['last_order_at'];
-          final bRaw = b['last_order_at'];
-          final aMs = aRaw is int ? aRaw
-              : aRaw is String ? (DateTime.tryParse(aRaw)?.millisecondsSinceEpoch ?? 0)
-              : 0;
-          final bMs = bRaw is int ? bRaw
-              : bRaw is String ? (DateTime.tryParse(bRaw)?.millisecondsSinceEpoch ?? 0)
-              : 0;
-          cmp = aMs.compareTo(bMs);
-        default:
-          cmp = (a['name'] as String? ?? '').compareTo(b['name'] as String? ?? '');
-      }
-      return _sortAsc ? cmp : -cmp;
-    });
+    list = List.from(list)
+      ..sort((a, b) {
+        int cmp;
+        switch (_sortBy) {
+          case 'total_spent':
+            cmp = ((a['total_spent'] as num?) ?? 0).compareTo(
+              (b['total_spent'] as num?) ?? 0,
+            );
+          case 'total_orders':
+            cmp = ((a['total_orders'] as num?) ?? 0).compareTo(
+              (b['total_orders'] as num?) ?? 0,
+            );
+          case 'last_order_at':
+            final aRaw = a['last_order_at'];
+            final bRaw = b['last_order_at'];
+            final aMs = aRaw is int
+                ? aRaw
+                : aRaw is String
+                ? (DateTime.tryParse(aRaw)?.millisecondsSinceEpoch ?? 0)
+                : 0;
+            final bMs = bRaw is int
+                ? bRaw
+                : bRaw is String
+                ? (DateTime.tryParse(bRaw)?.millisecondsSinceEpoch ?? 0)
+                : 0;
+            cmp = aMs.compareTo(bMs);
+          default:
+            cmp = (a['name'] as String? ?? '').compareTo(
+              b['name'] as String? ?? '',
+            );
+        }
+        return _sortAsc ? cmp : -cmp;
+      });
     _filtered = list;
   }
 
@@ -331,7 +353,7 @@ class _CustomersScreenState extends State<CustomersScreen>
       if (_sortBy == field) {
         _sortAsc = !_sortAsc;
       } else {
-        _sortBy  = field;
+        _sortBy = field;
         _sortAsc = false;
       }
       _applyFilter();
@@ -355,141 +377,168 @@ class _CustomersScreenState extends State<CustomersScreen>
   }
 
   Widget _buildContent(String branchId, CustomersProvider provider) {
-    return Column(children: [
-      Container(
-        padding: const EdgeInsets.all(12),
-        decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: Colors.black12))),
-        child: LayoutBuilder(builder: (context, cs) {
-          final searchField = TextField(
-            controller: _searchController,
-            decoration: InputDecoration(
-              hintText:   'البحث بالاسم أو رقم الهاتف...',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _searchController.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() => _applyFilter());
-                      })
-                  : null,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8)),
-              isDense: true,
-            ),
-            onChanged: (_) => setState(() => _applyFilter()),
-          );
-          if (cs.maxWidth < 600) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  Text('العملاء (${_filtered.length})',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium
-                          ?.copyWith(fontWeight: FontWeight.bold)),
-                  const Spacer(),
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: Colors.black12)),
+          ),
+          child: LayoutBuilder(
+            builder: (context, cs) {
+              final searchField = TextField(
+                controller: _searchController,
+                decoration: InputDecoration(
+                  hintText: 'البحث بالاسم أو رقم الهاتف...',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _applyFilter());
+                          },
+                        )
+                      : null,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  isDense: true,
+                ),
+                onChanged: (_) => setState(() => _applyFilter()),
+              );
+              if (cs.maxWidth < 600) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'العملاء (${_filtered.length})',
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        const Spacer(),
+                        FilterChip(
+                          label: const Text(
+                            'غير النشطين',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                          selected: _showInactive,
+                          onSelected: (v) => setState(() {
+                            _showInactive = v;
+                            _applyFilter();
+                          }),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.refresh),
+                          onPressed: () => _load(branchId),
+                          tooltip: 'تحديث',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    searchField,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Text(
+                    'العملاء (${_filtered.length})',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(width: 300, child: searchField),
+                  const SizedBox(width: 8),
                   FilterChip(
-                    label: const Text('غير النشطين',
-                        style: TextStyle(fontSize: 11)),
+                    label: const Text(
+                      'غير النشطين',
+                      style: TextStyle(fontSize: 12),
+                    ),
                     selected: _showInactive,
-                    onSelected: (v) =>
-                        setState(() { _showInactive = v; _applyFilter(); }),
+                    onSelected: (v) => setState(() {
+                      _showInactive = v;
+                      _applyFilter();
+                    }),
                     visualDensity: VisualDensity.compact,
                   ),
+                  const Spacer(),
                   IconButton(
-                      icon: const Icon(Icons.refresh),
-                      onPressed: () => _load(branchId),
-                      tooltip: 'تحديث'),
-                ]),
-                const SizedBox(height: 8),
-                searchField,
-              ],
-            );
-          }
-          return Row(children: [
-            Text('العملاء (${_filtered.length})',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(width: 12),
-            SizedBox(width: 300, child: searchField),
-            const SizedBox(width: 8),
-            FilterChip(
-              label: const Text('غير النشطين',
-                  style: TextStyle(fontSize: 12)),
-              selected: _showInactive,
-              onSelected: (v) =>
-                  setState(() { _showInactive = v; _applyFilter(); }),
-              visualDensity: VisualDensity.compact,
-            ),
-            const Spacer(),
-            IconButton(
-                icon: const Icon(Icons.refresh),
-                onPressed: () => _load(branchId),
-                tooltip: 'تحديث'),
-            IconButton(
-              icon: const Icon(Icons.delete_sweep_outlined),
-              color: AppTheme.errorColor,
-              tooltip: 'حذف كل بيانات العملاء المحلية',
-              onPressed: () => _confirmWipeCustomers(branchId),
-            ),
-          ]);
-        }),
-      ),
-      const Divider(height: 1),
+                    icon: const Icon(Icons.refresh),
+                    onPressed: () => _load(branchId),
+                    tooltip: 'تحديث',
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                    color: AppTheme.errorColor,
+                    tooltip: 'حذف كل بيانات العملاء المحلية',
+                    onPressed: () => _confirmWipeCustomers(branchId),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        const Divider(height: 1),
 
-      if (provider.isLoading)
-        const Expanded(child: Center(child: CircularProgressIndicator()))
-      else if (provider.error != null)
-        Expanded(
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
-                const SizedBox(height: 12),
-                Text(provider.error!, textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.red[700], fontSize: 14)),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('إعادة المحاولة'),
-                  onPressed: () => _load(branchId),
-                ),
-              ],
+        if (provider.isLoading)
+          const Expanded(child: Center(child: CircularProgressIndicator()))
+        else if (provider.error != null)
+          Expanded(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
+                  const SizedBox(height: 12),
+                  Text(
+                    provider.error!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.red[700], fontSize: 14),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('إعادة المحاولة'),
+                    onPressed: () => _load(branchId),
+                  ),
+                ],
+              ),
             ),
-          ),
-        )
-      else if (_filtered.isEmpty)
-        Expanded(
-          child: Center(
-            child: Text(
-              _searchController.text.isNotEmpty
-                  ? 'لا توجد نتائج'
-                  : 'لا يوجد عملاء',
-              style: const TextStyle(color: AppTheme.textSecondary),
+          )
+        else if (_filtered.isEmpty)
+          Expanded(
+            child: Center(
+              child: Text(
+                _searchController.text.isNotEmpty
+                    ? 'لا توجد نتائج'
+                    : 'لا يوجد عملاء',
+                style: const TextStyle(color: AppTheme.textSecondary),
+              ),
             ),
-          ),
-        )
-      else
-        Expanded(child: _buildTable()),
-    ]);
+          )
+        else
+          Expanded(child: _buildTable()),
+      ],
+    );
   }
 
   Widget _buildTable() {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: IntrinsicWidth(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          _tableHeader(),
-          ..._filtered.map(_tableRow),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [_tableHeader(), ..._filtered.map(_tableRow)],
+        ),
       ),
     );
   }
@@ -498,23 +547,49 @@ class _CustomersScreenState extends State<CustomersScreen>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(color: Colors.grey.withAlpha(20)),
-      child: Row(children: [
-        const SizedBox(width: 40,
-            child: Text('#', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-        const SizedBox(width: 160,
-            child: Text('الاسم', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-        const SizedBox(width: 120,
-            child: Text('الهاتف', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-        _sortHeader('الطلبات',    'total_orders', 80),
-        _sortHeader('المشتريات', 'total_spent',  120),
-        _sortHeader('آخر طلب',   'last_order_at', 140),
-        const SizedBox(width: 260,
-            child: Text('العناوين', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-        const SizedBox(width: 70,
-            child: Text('إجراءات',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-      ]),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 40,
+            child: Text(
+              '#',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+          ),
+          const SizedBox(
+            width: 160,
+            child: Text(
+              'الاسم',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+          ),
+          const SizedBox(
+            width: 120,
+            child: Text(
+              'الهاتف',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+          ),
+          _sortHeader('الطلبات', 'total_orders', 80),
+          _sortHeader('المشتريات', 'total_spent', 120),
+          _sortHeader('آخر طلب', 'last_order_at', 140),
+          const SizedBox(
+            width: 260,
+            child: Text(
+              'العناوين',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+          ),
+          const SizedBox(
+            width: 70,
+            child: Text(
+              'إجراءات',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -523,24 +598,32 @@ class _CustomersScreenState extends State<CustomersScreen>
       width: width,
       child: InkWell(
         onTap: () => _sort(field),
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text(label,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-          if (_sortBy == field)
-            Icon(_sortAsc ? Icons.arrow_upward : Icons.arrow_downward,
-                size: 14, color: AppTheme.primaryColor),
-        ]),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            ),
+            if (_sortBy == field)
+              Icon(
+                _sortAsc ? Icons.arrow_upward : Icons.arrow_downward,
+                size: 14,
+                color: AppTheme.primaryColor,
+              ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _tableRow(Map<String, dynamic> r) {
-    final index     = _filtered.indexOf(r);
+    final index = _filtered.indexOf(r);
     final isInactive = (r['is_active'] as int? ?? 1) == 0;
-    final name      = r['name']  as String? ?? 'بدون اسم';
-    final phone     = r['phone'] as String? ?? '—';
-    final orders    = (r['total_orders']  as num?)?.toInt()    ?? 0;
-    final spent     = (r['total_spent']   as num?)?.toDouble() ?? 0.0;
+    final name = r['name'] as String? ?? 'بدون اسم';
+    final phone = r['phone'] as String? ?? '—';
+    final orders = (r['total_orders'] as num?)?.toInt() ?? 0;
+    final spent = (r['total_spent'] as num?)?.toDouble() ?? 0.0;
 
     String lastOrderStr = '-';
     final lastRaw = r['last_order_at'];
@@ -570,44 +653,72 @@ class _CustomersScreenState extends State<CustomersScreen>
                 : BorderSide.none,
           ),
         ),
-        child: Row(children: [
-          SizedBox(width: 40,
-              child: Text('${index + 1}', style: const TextStyle(fontSize: 12))),
-          SizedBox(width: 160,
-              child: Text(name,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w500,
-                    fontSize: 13,
-                    color: isInactive ? AppTheme.textSecondary : null,
-                    decoration: isInactive ? TextDecoration.lineThrough : null,
-                  ))),
-          SizedBox(width: 120,
-              child: Text(Formatters.formatPhoneNumber(phone),
-                  style: const TextStyle(fontSize: 12))),
-          SizedBox(width: 80,
-              child: Text('$orders', textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12))),
-          SizedBox(width: 120,
-              child: Text(Formatters.formatCurrency(spent),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12))),
-          SizedBox(width: 140,
-              child: Text(lastOrderStr, textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 11,
-                      color: AppTheme.textSecondary))),
-          SizedBox(width: 260, child: _addressCell(r)),
-          SizedBox(
-            width: 70,
-            child: IconButton(
-              icon: const Icon(Icons.delete_outline, size: 18),
-              color: AppTheme.errorColor,
-              tooltip: 'حذف العميل نهائياً',
-              // Stops the row's own onTap from opening the edit dialog behind
-              // the confirmation.
-              onPressed: () => _confirmDeleteCustomer(r),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 40,
+              child: Text('${index + 1}', style: const TextStyle(fontSize: 12)),
             ),
-          ),
-        ]),
+            SizedBox(
+              width: 160,
+              child: Text(
+                name,
+                style: TextStyle(
+                  fontWeight: FontWeight.w500,
+                  fontSize: 13,
+                  color: isInactive ? AppTheme.textSecondary : null,
+                  decoration: isInactive ? TextDecoration.lineThrough : null,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 120,
+              child: Text(
+                Formatters.formatPhoneNumber(phone),
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+            SizedBox(
+              width: 80,
+              child: Text(
+                '$orders',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+            SizedBox(
+              width: 120,
+              child: Text(
+                Formatters.formatCurrency(spent),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+            SizedBox(
+              width: 140,
+              child: Text(
+                lastOrderStr,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppTheme.textSecondary,
+                ),
+              ),
+            ),
+            SizedBox(width: 260, child: _addressCell(r)),
+            SizedBox(
+              width: 70,
+              child: IconButton(
+                icon: const Icon(Icons.delete_outline, size: 18),
+                color: AppTheme.errorColor,
+                tooltip: 'حذف العميل نهائياً',
+                // Stops the row's own onTap from opening the edit dialog behind
+                // the confirmation.
+                onPressed: () => _confirmDeleteCustomer(r),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -620,8 +731,10 @@ class _CustomersScreenState extends State<CustomersScreen>
   Widget _addressCell(Map<String, dynamic> r) {
     final list = (r['addresses'] as List?) ?? const [];
     if (list.isEmpty) {
-      return const Text('—',
-          style: TextStyle(fontSize: 11, color: AppTheme.textSecondary));
+      return const Text(
+        '—',
+        style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -636,8 +749,11 @@ class _CustomersScreenState extends State<CustomersScreen>
                 if ((a['is_default'] as int? ?? 0) == 1)
                   const Padding(
                     padding: EdgeInsetsDirectional.only(end: 4),
-                    child: Icon(Icons.star,
-                        size: 11, color: AppTheme.primaryColor),
+                    child: Icon(
+                      Icons.star,
+                      size: 11,
+                      color: AppTheme.primaryColor,
+                    ),
                   ),
                 Expanded(
                   child: Text(
@@ -669,8 +785,10 @@ class _CustomersScreenState extends State<CustomersScreen>
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('حذف العميل نهائياً',
-              style: TextStyle(color: AppTheme.errorColor)),
+          title: const Text(
+            'حذف العميل نهائياً',
+            style: TextStyle(color: AppTheme.errorColor),
+          ),
           content: Text(
             'سيتم حذف "${name.isEmpty ? 'بدون اسم' : name}" وكل عناوينه '
             'وبياناته نهائياً.\n\n'
@@ -681,14 +799,18 @@ class _CustomersScreenState extends State<CustomersScreen>
           actionsAlignment: MainAxisAlignment.spaceBetween,
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('إلغاء')),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.errorColor),
+                backgroundColor: AppTheme.errorColor,
+              ),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('حذف نهائي',
-                  style: TextStyle(color: Colors.white)),
+              child: const Text(
+                'حذف نهائي',
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         ),
@@ -754,16 +876,22 @@ class _CustomersScreenState extends State<CustomersScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(children: [
-          const Icon(Icons.location_on_outlined, size: 16),
-          const SizedBox(width: 6),
-          Text('العناوين المسجلة (${list.length})',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-        ]),
+        Row(
+          children: [
+            const Icon(Icons.location_on_outlined, size: 16),
+            const SizedBox(width: 6),
+            Text(
+              'العناوين المسجلة (${list.length})',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
         if (list.isEmpty)
-          const Text('لا توجد عناوين مسجلة لهذا العميل',
-              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary))
+          const Text(
+            'لا توجد عناوين مسجلة لهذا العميل',
+            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+          )
         else
           for (var i = 0; i < list.length; i++)
             Container(
@@ -780,19 +908,26 @@ class _CustomersScreenState extends State<CustomersScreen>
                   if ((list[i]['is_default'] as int? ?? 0) == 1)
                     const Padding(
                       padding: EdgeInsetsDirectional.only(end: 6),
-                      child: Icon(Icons.star,
-                          size: 13, color: AppTheme.primaryColor),
+                      child: Icon(
+                        Icons.star,
+                        size: 13,
+                        color: AppTheme.primaryColor,
+                      ),
                     ),
                   Expanded(
-                    child: Text(_formatAddress(list[i]),
-                        style: const TextStyle(fontSize: 12)),
+                    child: Text(
+                      _formatAddress(list[i]),
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.edit_outlined, size: 16),
                     tooltip: 'تعديل العنوان',
                     visualDensity: VisualDensity.compact,
-                    constraints:
-                        const BoxConstraints(minWidth: 30, minHeight: 30),
+                    constraints: const BoxConstraints(
+                      minWidth: 30,
+                      minHeight: 30,
+                    ),
                     onPressed: () => _editAddress(r, list[i]),
                   ),
                   IconButton(
@@ -800,8 +935,10 @@ class _CustomersScreenState extends State<CustomersScreen>
                     color: AppTheme.errorColor,
                     tooltip: 'حذف العنوان',
                     visualDensity: VisualDensity.compact,
-                    constraints:
-                        const BoxConstraints(minWidth: 30, minHeight: 30),
+                    constraints: const BoxConstraints(
+                      minWidth: 30,
+                      minHeight: 30,
+                    ),
                     onPressed: () => _deleteAddress(r, list[i]),
                   ),
                 ],
@@ -812,7 +949,9 @@ class _CustomersScreenState extends State<CustomersScreen>
   }
 
   Future<void> _editAddress(
-      Map<String, dynamic> r, Map<String, dynamic> addr) async {
+    Map<String, dynamic> r,
+    Map<String, dynamic> addr,
+  ) async {
     final id = addr['id'] as String? ?? '';
     if (id.isEmpty) return;
     final ctrl = TextEditingController(text: addr['address'] as String? ?? '');
@@ -833,8 +972,9 @@ class _CustomersScreenState extends State<CustomersScreen>
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('إلغاء')),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
               child: const Text('حفظ'),
@@ -851,7 +991,9 @@ class _CustomersScreenState extends State<CustomersScreen>
   }
 
   Future<void> _deleteAddress(
-      Map<String, dynamic> r, Map<String, dynamic> addr) async {
+    Map<String, dynamic> r,
+    Map<String, dynamic> addr,
+  ) async {
     final id = addr['id'] as String? ?? '';
     if (id.isEmpty) return;
     final confirmed = await showDialog<bool>(
@@ -859,8 +1001,10 @@ class _CustomersScreenState extends State<CustomersScreen>
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('حذف العنوان',
-              style: TextStyle(color: AppTheme.errorColor)),
+          title: const Text(
+            'حذف العنوان',
+            style: TextStyle(color: AppTheme.errorColor),
+          ),
           content: Text(
             'سيتم حذف هذا العنوان من بيانات العميل.\n\n'
             '${_formatAddress(addr)}\n\n'
@@ -869,14 +1013,15 @@ class _CustomersScreenState extends State<CustomersScreen>
           actionsAlignment: MainAxisAlignment.spaceBetween,
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('إلغاء')),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
             ElevatedButton(
-              style:
-                  ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.errorColor,
+              ),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('حذف',
-                  style: TextStyle(color: Colors.white)),
+              child: const Text('حذف', style: TextStyle(color: Colors.white)),
             ),
           ],
         ),
@@ -895,30 +1040,35 @@ class _CustomersScreenState extends State<CustomersScreen>
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: Colors.black12)),
       ),
-      child: Row(children: [
-        Expanded(
-          child: Text('تعديل العميل',
-              style: Theme.of(context)
-                  .textTheme
-                  .titleMedium
-                  ?.copyWith(fontWeight: FontWeight.bold)),
-        ),
-        IconButton(
-          icon: const Icon(Icons.close, size: 20),
-          onPressed: () => Navigator.pop(ctx),
-        ),
-      ]),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'تعديل العميل',
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, size: 20),
+            onPressed: () => Navigator.pop(ctx),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _statsRow(Map<String, dynamic> r) {
     final orders = (r['total_orders'] as num?)?.toInt() ?? 0;
     final spent = (r['total_spent'] as num?)?.toDouble() ?? 0.0;
-    return Row(children: [
-      _statChip('الطلبات', '$orders'),
-      const SizedBox(width: 8),
-      _statChip('المشتريات', Formatters.formatCurrency(spent)),
-    ]);
+    return Row(
+      children: [
+        _statChip('الطلبات', '$orders'),
+        const SizedBox(width: 8),
+        _statChip('المشتريات', Formatters.formatCurrency(spent)),
+      ],
+    );
   }
 
   Widget _statChip(String label, String value) {
@@ -928,31 +1078,46 @@ class _CustomersScreenState extends State<CustomersScreen>
         color: Colors.grey.withAlpha(15),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text('$label: ',
-            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-        Text(value,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-      ]),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$label: ',
+            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+          ),
+          Text(
+            value,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _editFields(
-      TextEditingController nameCtrl, TextEditingController phoneCtrl) {
-    return Column(children: [
-      TextField(
-        controller: nameCtrl,
-        decoration: const InputDecoration(
-            labelText: 'الاسم', border: OutlineInputBorder()),
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        controller: phoneCtrl,
-        decoration: const InputDecoration(
-            labelText: 'رقم الهاتف', border: OutlineInputBorder()),
-        keyboardType: TextInputType.phone,
-      ),
-    ]);
+    TextEditingController nameCtrl,
+    TextEditingController phoneCtrl,
+  ) {
+    return Column(
+      children: [
+        TextField(
+          controller: nameCtrl,
+          decoration: const InputDecoration(
+            labelText: 'الاسم',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: phoneCtrl,
+          decoration: const InputDecoration(
+            labelText: 'رقم الهاتف',
+            border: OutlineInputBorder(),
+          ),
+          keyboardType: TextInputType.phone,
+        ),
+      ],
+    );
   }
 
   /// Past orders, read from SQLite by phone.
@@ -967,35 +1132,38 @@ class _CustomersScreenState extends State<CustomersScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('الطلبات السابقة',
-            style: Theme.of(context)
-                .textTheme
-                .titleSmall
-                ?.copyWith(fontWeight: FontWeight.bold)),
+        Text(
+          'الطلبات السابقة',
+          style: Theme.of(
+            context,
+          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+        ),
         const SizedBox(height: 8),
         FutureBuilder<List<Order>>(
           future: LocalDatabase.getOrdersByCustomerPhone(phone),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(
-                  child: Padding(
-                padding: EdgeInsets.all(16),
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ));
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              );
             }
             if (snapshot.hasError) {
-              return Text('فشل تحميل الطلبات: ${snapshot.error}',
-                  style: TextStyle(color: Colors.red[400], fontSize: 12));
+              return Text(
+                'فشل تحميل الطلبات: ${snapshot.error}',
+                style: TextStyle(color: Colors.red[400], fontSize: 12),
+              );
             }
             final orders = snapshot.data ?? [];
             if (orders.isEmpty) {
-              return const Text('لا يوجد طلبات سابقة',
-                  style:
-                      TextStyle(color: AppTheme.textSecondary, fontSize: 12));
+              return const Text(
+                'لا يوجد طلبات سابقة',
+                style: TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+              );
             }
-            return Column(
-              children: orders.map((o) => _orderRow(o)).toList(),
-            );
+            return Column(children: orders.map((o) => _orderRow(o)).toList());
           },
         ),
       ],
@@ -1027,67 +1195,89 @@ class _CustomersScreenState extends State<CustomersScreen>
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: Colors.black12)),
       ),
-      child: Row(children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
                   '#${o.simpleOrderNumber.isNotEmpty ? o.simpleOrderNumber : o.id.substring(0, 7)}',
-                  style:
-                      const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-              const SizedBox(height: 2),
-              Text(Formatters.formatRelativeTime(o.createdAt),
                   style: const TextStyle(
-                      fontSize: 11, color: AppTheme.textSecondary)),
-            ],
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  Formatters.formatRelativeTime(o.createdAt),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-            color: statusColor.withAlpha(20),
-            borderRadius: BorderRadius.circular(4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: statusColor.withAlpha(20),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              statusLabel,
+              style: TextStyle(fontSize: 11, color: statusColor),
+            ),
           ),
-          child: Text(statusLabel,
-              style: TextStyle(fontSize: 11, color: statusColor)),
-        ),
-        const SizedBox(width: 12),
-        Text(Formatters.formatCurrency(o.total),
-            style:
-                const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-      ]),
+          const SizedBox(width: 12),
+          Text(
+            Formatters.formatCurrency(o.total),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _dialogActions(BuildContext ctx, Map<String, dynamic> r,
-      TextEditingController nameCtrl, TextEditingController phoneCtrl) {
+  Widget _dialogActions(
+    BuildContext ctx,
+    Map<String, dynamic> r,
+    TextEditingController nameCtrl,
+    TextEditingController phoneCtrl,
+  ) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: Colors.black12)),
       ),
-      child: Row(children: [
-        OutlinedButton.icon(
-          icon: const Icon(Icons.delete_outline, size: 18),
-          label: const Text('حذف'),
-          style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-          onPressed: () => _confirmDelete(ctx, r),
-        ),
-        const Spacer(),
-        TextButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-        const SizedBox(width: 8),
-        ElevatedButton(
-          onPressed: () => _saveCustomer(ctx, r, nameCtrl, phoneCtrl),
-          child: const Text('حفظ'),
-        ),
-      ]),
+      child: Row(
+        children: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.delete_outline, size: 18),
+            label: const Text('حذف'),
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+            onPressed: () => _confirmDelete(ctx, r),
+          ),
+          const Spacer(),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            onPressed: () => _saveCustomer(ctx, r, nameCtrl, phoneCtrl),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
     );
   }
 
   Future<void> _confirmDelete(
-      BuildContext dialogCtx, Map<String, dynamic> r) async {
+    BuildContext dialogCtx,
+    Map<String, dynamic> r,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: dialogCtx,
       builder: (ctx) => AlertDialog(
@@ -1095,8 +1285,9 @@ class _CustomersScreenState extends State<CustomersScreen>
         content: Text('هل أنت متأكد من حذف العميل "${r['name'] ?? ''}"؟'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
@@ -1119,15 +1310,19 @@ class _CustomersScreenState extends State<CustomersScreen>
       if (mounted) _load(branchId);
     } catch (e) {
       if (dialogCtx.mounted) {
-        ScaffoldMessenger.of(dialogCtx).showSnackBar(
-          SnackBar(content: Text('فشل حذف العميل: $e')),
-        );
+        ScaffoldMessenger.of(
+          dialogCtx,
+        ).showSnackBar(SnackBar(content: Text('فشل حذف العميل: $e')));
       }
     }
   }
 
-  Future<void> _saveCustomer(BuildContext dialogCtx, Map<String, dynamic> r,
-      TextEditingController nameCtrl, TextEditingController phoneCtrl) async {
+  Future<void> _saveCustomer(
+    BuildContext dialogCtx,
+    Map<String, dynamic> r,
+    TextEditingController nameCtrl,
+    TextEditingController phoneCtrl,
+  ) async {
     final api = context.read<RestaurantApiService>();
     final branchId = _currentBranchId;
     if (branchId == null) return;
@@ -1138,9 +1333,9 @@ class _CustomersScreenState extends State<CustomersScreen>
       });
     } catch (e) {
       if (dialogCtx.mounted) {
-        ScaffoldMessenger.of(dialogCtx).showSnackBar(
-          SnackBar(content: Text('فشل حفظ التغييرات: $e')),
-        );
+        ScaffoldMessenger.of(
+          dialogCtx,
+        ).showSnackBar(SnackBar(content: Text('فشل حفظ التغييرات: $e')));
       }
       return;
     }

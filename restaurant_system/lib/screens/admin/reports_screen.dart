@@ -27,12 +27,12 @@ enum _ExportTimeFilter {
   custom;
 
   String get label => switch (this) {
-        currentShift => 'الشيفت الحالي',
-        today        => 'اليوم',
-        week         => 'الأسبوع',
-        month        => 'الشهر',
-        custom       => 'تاريخ مخصص',
-      };
+    currentShift => 'الشيفت الحالي',
+    today => 'اليوم',
+    week => 'الأسبوع',
+    month => 'الشهر',
+    custom => 'تاريخ مخصص',
+  };
 }
 
 class ReportsScreen extends StatefulWidget {
@@ -60,7 +60,12 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   String? _error;
 
-  final List<String> _reportTypes = ['المبيعات', 'المنتجات', 'العملاء', 'المناطق'];
+  final List<String> _reportTypes = [
+    'المبيعات',
+    'المنتجات',
+    'العملاء',
+    'المناطق',
+  ];
 
   @override
   void initState() {
@@ -93,7 +98,10 @@ class _ReportsScreenState extends State<ReportsScreen>
   bool get _allBranches => branchProvider?.isAllSelected ?? false;
 
   Future<void> _loadCurrentTab() async {
-    setState(() { _isLoading = true; _error = null; });
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
     try {
       await _syncServerOrders();
       switch (_tabController.index) {
@@ -166,7 +174,7 @@ class _ReportsScreenState extends State<ReportsScreen>
       final fmt = DateFormat('yyyy-MM-dd');
       final serverOrders = await api.getOrders(
         startDate: fmt.format(_startDate),
-        endDate:   fmt.format(_endDate),
+        endDate: fmt.format(_endDate),
         limit: 5000,
       );
       final localIds = allOrders.map((o) => o.id).toSet();
@@ -175,18 +183,32 @@ class _ReportsScreenState extends State<ReportsScreen>
           allOrders.add(so);
         }
       }
-      Log.d('REPORTS', 'loaded ${allOrders.length} orders (${orderRows.length} local + ${serverOrders.length} server)');
+      Log.d(
+        'REPORTS',
+        'loaded ${allOrders.length} orders (${orderRows.length} local + ${serverOrders.length} server)',
+      );
     } catch (e) {
       Log.e('REPORTS', 'server supplement failed (non-fatal): $e');
     }
 
     // Filter by status to revenue-generating only
-    final completedOrders =
-        allOrders.where((o) => o.contributesToRevenue).toList();
-    final totalRevenue = completedOrders.fold<double>(0, (sum, o) => sum + o.total);
-    final totalDeliveryFees = completedOrders.fold<double>(0, (sum, o) => sum + o.deliveryFee);
-    final totalPaid = completedOrders.where((o) => o.isPaid).fold<double>(0, (sum, o) => sum + o.total);
-    final totalUnpaid = completedOrders.where((o) => !o.isPaid).fold<double>(0, (sum, o) => sum + o.total);
+    final completedOrders = allOrders
+        .where((o) => o.contributesToRevenue)
+        .toList();
+    final totalRevenue = completedOrders.fold<double>(
+      0,
+      (sum, o) => sum + o.total,
+    );
+    final totalDeliveryFees = completedOrders.fold<double>(
+      0,
+      (sum, o) => sum + o.deliveryFee,
+    );
+    final totalPaid = completedOrders
+        .where((o) => o.isPaid)
+        .fold<double>(0, (sum, o) => sum + o.total);
+    final totalUnpaid = completedOrders
+        .where((o) => !o.isPaid)
+        .fold<double>(0, (sum, o) => sum + o.total);
 
     final hourlyMap = <String, double>{};
     final dailyMap = <String, double>{};
@@ -206,39 +228,52 @@ class _ReportsScreenState extends State<ReportsScreen>
       final status = o.status.toUpperCase();
       statusInfo.putIfAbsent(status, () => {'count': 0, 'total': 0.0});
       statusInfo[status]!['count'] = (statusInfo[status]!['count'] as int) + 1;
-      statusInfo[status]!['total'] = (statusInfo[status]!['total'] as double) + o.total;
+      statusInfo[status]!['total'] =
+          (statusInfo[status]!['total'] as double) + o.total;
     }
 
     // Load expenses
     final expenses = await ExpenseService.getExpensesByDateRange(
-      branchId:  id,
+      branchId: id,
       startDate: _startDate,
-      endDate:   _endDate,
+      endDate: _endDate,
       allBranches: allBranches,
     );
-    final totalExpenses = expenses.fold<double>(0, (sum, e) => sum + (e['amount'] as num).toDouble());
+    final totalExpenses = expenses.fold<double>(
+      0,
+      (sum, e) => sum + (e['amount'] as num).toDouble(),
+    );
     final netProfit = totalRevenue - totalExpenses - totalDeliveryFees;
 
     _dashboardData = {
       'summary': {
-        'totalOrders':       allOrders.length,
-        'totalRevenue':      totalRevenue,
-        'totalPaid':         totalPaid,
-        'totalUnpaid':       totalUnpaid,
+        'totalOrders': allOrders.length,
+        'totalRevenue': totalRevenue,
+        'totalPaid': totalPaid,
+        'totalUnpaid': totalUnpaid,
         'totalDeliveryFees': totalDeliveryFees,
-        'avgOrderValue':     completedOrders.isNotEmpty ? totalRevenue / completedOrders.length : 0.0,
+        'avgOrderValue': completedOrders.isNotEmpty
+            ? totalRevenue / completedOrders.length
+            : 0.0,
       },
       'hourlySales': (hourlyMap.keys.toList()..sort())
-          .map((h) => {'hour': h, 'revenue': hourlyMap[h]}).toList(),
+          .map((h) => {'hour': h, 'revenue': hourlyMap[h]})
+          .toList(),
       'dailySales': (dailyMap.keys.toList()..sort())
-          .map((d) => {'date': d, 'revenue': dailyMap[d]}).toList(),
+          .map((d) => {'date': d, 'revenue': dailyMap[d]})
+          .toList(),
       'ordersByType': typeCount.entries
-          .map((e) => {'type': e.key, '_count': e.value}).toList(),
-      'ordersByStatus': statusInfo.entries.map((e) => {
-        'status': e.key,
-        '_count': e.value['count'],
-        '_sum': {'total': e.value['total']},
-      }).toList(),
+          .map((e) => {'type': e.key, '_count': e.value})
+          .toList(),
+      'ordersByStatus': statusInfo.entries
+          .map(
+            (e) => {
+              'status': e.key,
+              '_count': e.value['count'],
+              '_sum': {'total': e.value['total']},
+            },
+          )
+          .toList(),
     };
     _expenses = expenses;
     _totalExpenses = totalExpenses;
@@ -249,21 +284,33 @@ class _ReportsScreenState extends State<ReportsScreen>
     final id = _branchId;
     final allBranches = _allBranches || id.isEmpty;
     _productsData = await LocalDatabase.getReportsProducts(
-      id.isEmpty ? 'all' : id, _startDate, _endDate, allBranches: allBranches);
+      id.isEmpty ? 'all' : id,
+      _startDate,
+      _endDate,
+      allBranches: allBranches,
+    );
   }
 
   Future<void> _loadCustomers() async {
     final id = _branchId;
     final allBranches = _allBranches || id.isEmpty;
     _customersData = await LocalDatabase.getReportsCustomers(
-      id.isEmpty ? 'all' : id, _startDate, _endDate, allBranches: allBranches);
+      id.isEmpty ? 'all' : id,
+      _startDate,
+      _endDate,
+      allBranches: allBranches,
+    );
   }
 
   Future<void> _loadAreas() async {
     final id = _branchId;
     final allBranches = _allBranches || id.isEmpty;
     _areasData = await LocalDatabase.getReportsAreas(
-      id.isEmpty ? 'all' : id, _startDate, _endDate, allBranches: allBranches);
+      id.isEmpty ? 'all' : id,
+      _startDate,
+      _endDate,
+      allBranches: allBranches,
+    );
   }
 
   Future<void> _pickDateRange() async {
@@ -277,7 +324,15 @@ class _ReportsScreenState extends State<ReportsScreen>
     if (picked == null) return;
     setState(() {
       _startDate = picked.start;
-      _endDate = DateTime(picked.end.year, picked.end.month, picked.end.day, 23, 59, 59, 999);
+      _endDate = DateTime(
+        picked.end.year,
+        picked.end.month,
+        picked.end.day,
+        23,
+        59,
+        59,
+        999,
+      );
     });
     await _loadCurrentTab();
   }
@@ -308,7 +363,10 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   @override
   Widget build(BuildContext context) {
-    return BranchTabWrapper(showAllTab: true, builder: (branchId) => _buildContent(branchId));
+    return BranchTabWrapper(
+      showAllTab: true,
+      builder: (branchId) => _buildContent(branchId),
+    );
   }
 
   // ── Unified Export & Print Dialog ─────────────────────────────
@@ -321,11 +379,11 @@ class _ReportsScreenState extends State<ReportsScreen>
     _ExportTimeFilter timeFilter = _ExportTimeFilter.currentShift;
     DateTime? customStart;
     DateTime? customEnd;
-    bool includeOrders   = true;
+    bool includeOrders = true;
     bool includeProducts = true;
-    bool includeRevenue  = true;
+    bool includeRevenue = true;
     bool includeExpenses = true;
-    bool isWorking       = false;
+    bool isWorking = false;
     String? workingAction; // 'excel' | 'print'
 
     void showErr(String msg) {
@@ -378,41 +436,68 @@ class _ReportsScreenState extends State<ReportsScreen>
           }
 
           Future<void> doExcel() async {
-            setDs(() { isWorking = true; workingAction = 'excel'; });
+            setDs(() {
+              isWorking = true;
+              workingAction = 'excel';
+            });
             try {
               final range = await resolveRange();
-              if (range == null) { setDs(() { isWorking = false; workingAction = null; }); return; }
+              if (range == null) {
+                setDs(() {
+                  isWorking = false;
+                  workingAction = null;
+                });
+                return;
+              }
               if (dialogCtx.mounted) Navigator.pop(dialogCtx);
               await ReportExcelService.exportExcel(
-                branchId:        branchId,
-                startDate:       range.start,
-                endDate:         range.end,
-                includeOrders:   includeOrders,
+                branchId: branchId,
+                startDate: range.start,
+                endDate: range.end,
+                includeOrders: includeOrders,
                 includeProducts: includeProducts,
-                includeRevenue:  includeRevenue,
+                includeRevenue: includeRevenue,
                 includeExpenses: includeExpenses,
               );
             } catch (e) {
-              setDs(() { isWorking = false; workingAction = null; });
+              setDs(() {
+                isWorking = false;
+                workingAction = null;
+              });
               showErr('فشل التصدير: $e');
             }
           }
 
           Future<void> doPrint() async {
-            setDs(() { isWorking = true; workingAction = 'print'; });
+            setDs(() {
+              isWorking = true;
+              workingAction = 'print';
+            });
             try {
               final range = await resolveRange();
-              if (range == null) { setDs(() { isWorking = false; workingAction = null; }); return; }
+              if (range == null) {
+                setDs(() {
+                  isWorking = false;
+                  workingAction = null;
+                });
+                return;
+              }
               // Load dashboard + expenses for print
               final db = await OfflineDatabaseService.database;
               final orderRows = await db.query(
                 '"order"',
-                where: 'created_at >= ? AND created_at <= ? AND (deleted IS NULL OR deleted = 0)',
-                whereArgs: [range.start.toIso8601String(), range.end.toIso8601String()],
+                where:
+                    'created_at >= ? AND created_at <= ? AND (deleted IS NULL OR deleted = 0)',
+                whereArgs: [
+                  range.start.toIso8601String(),
+                  range.end.toIso8601String(),
+                ],
                 orderBy: 'created_at ASC',
               );
               final orderIds = orderRows.map((o) => o['id'] as String).toList();
-              final itemsByOrderId = await LocalDatabase.getItemsByOrderIds(orderIds);
+              final itemsByOrderId = await LocalDatabase.getItemsByOrderIds(
+                orderIds,
+              );
               final allOrders = <Order>[];
               for (final raw in orderRows) {
                 final map = Map<String, dynamic>.from(raw);
@@ -421,12 +506,23 @@ class _ReportsScreenState extends State<ReportsScreen>
                 if (items != null && items.isNotEmpty) map['items'] = items;
                 allOrders.add(Order.fromJson(map));
               }
-              final completedOrders =
-                  allOrders.where((o) => o.contributesToRevenue).toList();
-              final totalRevenue = completedOrders.fold<double>(0, (sum, o) => sum + o.total);
-              final totalDeliveryFees = completedOrders.fold<double>(0, (sum, o) => sum + o.deliveryFee);
-              final totalPaid = completedOrders.where((o) => o.isPaid).fold<double>(0, (sum, o) => sum + o.total);
-              final totalUnpaid = completedOrders.where((o) => !o.isPaid).fold<double>(0, (sum, o) => sum + o.total);
+              final completedOrders = allOrders
+                  .where((o) => o.contributesToRevenue)
+                  .toList();
+              final totalRevenue = completedOrders.fold<double>(
+                0,
+                (sum, o) => sum + o.total,
+              );
+              final totalDeliveryFees = completedOrders.fold<double>(
+                0,
+                (sum, o) => sum + o.deliveryFee,
+              );
+              final totalPaid = completedOrders
+                  .where((o) => o.isPaid)
+                  .fold<double>(0, (sum, o) => sum + o.total);
+              final totalUnpaid = completedOrders
+                  .where((o) => !o.isPaid)
+                  .fold<double>(0, (sum, o) => sum + o.total);
               final dashboard = {
                 'summary': {
                   'totalOrders': allOrders.length,
@@ -434,67 +530,89 @@ class _ReportsScreenState extends State<ReportsScreen>
                   'totalPaid': totalPaid,
                   'totalUnpaid': totalUnpaid,
                   'totalDeliveryFees': totalDeliveryFees,
-                  'avgOrderValue': completedOrders.isNotEmpty ? totalRevenue / completedOrders.length : 0.0,
+                  'avgOrderValue': completedOrders.isNotEmpty
+                      ? totalRevenue / completedOrders.length
+                      : 0.0,
                 },
               };
               final expenseList = await ExpenseService.getExpensesByDateRange(
-                branchId:  branchId,
+                branchId: branchId,
                 startDate: range.start,
-                endDate:   range.end,
+                endDate: range.end,
               );
               final totalExp = expenseList.fold<double>(
-                  0.0, (s, e) => s + (e['amount'] as num).toDouble());
-              final revenue = (dashboard['summary']?['totalRevenue'] as double?) ?? 0.0;
-              final deliveryFees = (dashboard['summary']?['totalDeliveryFees'] as double?) ?? 0.0;
+                0.0,
+                (s, e) => s + (e['amount'] as num).toDouble(),
+              );
+              final revenue =
+                  (dashboard['summary']?['totalRevenue'] as double?) ?? 0.0;
+              final deliveryFees =
+                  (dashboard['summary']?['totalDeliveryFees'] as double?) ??
+                  0.0;
               final netProfit = revenue - totalExp - deliveryFees;
               if (dialogCtx.mounted) Navigator.pop(dialogCtx);
               if (!screenCtx.mounted) return;
               await ReportReceiptBuilder.printReport(
-                printService:    screenCtx.read<PrintService>(),
-                branchId:        branchId,
-                startDate:       range.start,
-                endDate:         range.end,
-                dashboardData:   dashboard,
-                expenses:        expenseList,
-                totalExpenses:   totalExp,
-                netProfit:       netProfit,
-                includeOrders:   includeOrders,
+                printService: screenCtx.read<PrintService>(),
+                branchId: branchId,
+                startDate: range.start,
+                endDate: range.end,
+                dashboardData: dashboard,
+                expenses: expenseList,
+                totalExpenses: totalExp,
+                netProfit: netProfit,
+                includeOrders: includeOrders,
                 includeProducts: includeProducts,
-                includeRevenue:  includeRevenue,
+                includeRevenue: includeRevenue,
                 includeExpenses: includeExpenses,
               );
             } catch (e) {
-              setDs(() { isWorking = false; workingAction = null; });
+              setDs(() {
+                isWorking = false;
+                workingAction = null;
+              });
               showErr('فشل الطباعة: $e');
             }
           }
 
-          Widget checkRow(String label, bool value, ValueChanged<bool?> onChanged) =>
-              CheckboxListTile(
-                title: Text(label, textAlign: TextAlign.right),
-                value: value,
-                onChanged: isWorking ? null : onChanged,
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-              );
+          Widget checkRow(
+            String label,
+            bool value,
+            ValueChanged<bool?> onChanged,
+          ) => CheckboxListTile(
+            title: Text(label, textAlign: TextAlign.right),
+            value: value,
+            onChanged: isWorking ? null : onChanged,
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+          );
 
           return Directionality(
             textDirection: TextDirection.rtl,
             child: Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480, maxHeight: 680),
+                constraints: const BoxConstraints(
+                  maxWidth: 480,
+                  maxHeight: 680,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-
                     // ── Header ────────────────────────────────────
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.blue.shade700,
-                        borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(12),
+                        ),
                       ),
                       child: Row(
                         children: [
@@ -513,7 +631,9 @@ class _ReportsScreenState extends State<ReportsScreen>
                           ),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.white),
-                            onPressed: isWorking ? null : () => Navigator.pop(dialogCtx),
+                            onPressed: isWorking
+                                ? null
+                                : () => Navigator.pop(dialogCtx),
                             padding: EdgeInsets.zero,
                           ),
                         ],
@@ -527,26 +647,34 @@ class _ReportsScreenState extends State<ReportsScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-
                             // Time filter chips
-                            const Text('الفترة الزمنية',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                                textAlign: TextAlign.right),
+                            const Text(
+                              'الفترة الزمنية',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                              textAlign: TextAlign.right,
+                            ),
                             const SizedBox(height: 8),
                             Wrap(
                               spacing: 8,
                               runSpacing: 4,
-                              children: _ExportTimeFilter.values.map((f) =>
-                                ChoiceChip(
-                                  label: Text(f.label),
-                                  selected: timeFilter == f,
-                                  onSelected: isWorking ? null : (_) => setDs(() {
-                                    timeFilter = f;
-                                    customStart = null;
-                                    customEnd = null;
-                                  }),
-                                ),
-                              ).toList(),
+                              children: _ExportTimeFilter.values
+                                  .map(
+                                    (f) => ChoiceChip(
+                                      label: Text(f.label),
+                                      selected: timeFilter == f,
+                                      onSelected: isWorking
+                                          ? null
+                                          : (_) => setDs(() {
+                                              timeFilter = f;
+                                              customStart = null;
+                                              customEnd = null;
+                                            }),
+                                    ),
+                                  )
+                                  .toList(),
                             ),
 
                             // Custom date pickers
@@ -556,41 +684,75 @@ class _ReportsScreenState extends State<ReportsScreen>
                                 children: [
                                   Expanded(
                                     child: OutlinedButton.icon(
-                                      icon: const Icon(Icons.calendar_today, size: 16),
-                                      label: Text(customEnd != null
-                                          ? dateFmt.format(customEnd!)
-                                          : 'تاريخ النهاية'),
-                                      onPressed: isWorking ? null : () async {
-                                        final d = await showDatePicker(
-                                          context: screenCtx,
-                                          initialDate: customEnd ?? DateTime.now(),
-                                          firstDate: DateTime(2024),
-                                          lastDate: DateTime.now(),
-                                          locale: const Locale('ar'),
-                                        );
-                                        if (d != null) { setDs(() => customEnd =
-                                            DateTime(d.year, d.month, d.day, 23, 59, 59)); }
-                                      },
+                                      icon: const Icon(
+                                        Icons.calendar_today,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        customEnd != null
+                                            ? dateFmt.format(customEnd!)
+                                            : 'تاريخ النهاية',
+                                      ),
+                                      onPressed: isWorking
+                                          ? null
+                                          : () async {
+                                              final d = await showDatePicker(
+                                                context: screenCtx,
+                                                initialDate:
+                                                    customEnd ?? DateTime.now(),
+                                                firstDate: DateTime(2024),
+                                                lastDate: DateTime.now(),
+                                                locale: const Locale('ar'),
+                                              );
+                                              if (d != null) {
+                                                setDs(
+                                                  () => customEnd = DateTime(
+                                                    d.year,
+                                                    d.month,
+                                                    d.day,
+                                                    23,
+                                                    59,
+                                                    59,
+                                                  ),
+                                                );
+                                              }
+                                            },
                                     ),
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: OutlinedButton.icon(
-                                      icon: const Icon(Icons.calendar_today, size: 16),
-                                      label: Text(customStart != null
-                                          ? dateFmt.format(customStart!)
-                                          : 'تاريخ البداية'),
-                                      onPressed: isWorking ? null : () async {
-                                        final d = await showDatePicker(
-                                          context: screenCtx,
-                                          initialDate: customStart ?? DateTime.now(),
-                                          firstDate: DateTime(2024),
-                                          lastDate: DateTime.now(),
-                                          locale: const Locale('ar'),
-                                        );
-                                        if (d != null) { setDs(() => customStart =
-                                            DateTime(d.year, d.month, d.day)); }
-                                      },
+                                      icon: const Icon(
+                                        Icons.calendar_today,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        customStart != null
+                                            ? dateFmt.format(customStart!)
+                                            : 'تاريخ البداية',
+                                      ),
+                                      onPressed: isWorking
+                                          ? null
+                                          : () async {
+                                              final d = await showDatePicker(
+                                                context: screenCtx,
+                                                initialDate:
+                                                    customStart ??
+                                                    DateTime.now(),
+                                                firstDate: DateTime(2024),
+                                                lastDate: DateTime.now(),
+                                                locale: const Locale('ar'),
+                                              );
+                                              if (d != null) {
+                                                setDs(
+                                                  () => customStart = DateTime(
+                                                    d.year,
+                                                    d.month,
+                                                    d.day,
+                                                  ),
+                                                );
+                                              }
+                                            },
                                     ),
                                   ),
                                 ],
@@ -602,34 +764,57 @@ class _ReportsScreenState extends State<ReportsScreen>
                             const SizedBox(height: 8),
 
                             // Content checkboxes
-                            const Text('محتوى التقرير',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                                textAlign: TextAlign.right),
+                            const Text(
+                              'محتوى التقرير',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                              textAlign: TextAlign.right,
+                            ),
                             const SizedBox(height: 4),
-                            checkRow('الطلبات (تفاصيل كل طلب)', includeOrders,
-                                (v) => setDs(() => includeOrders = v!)),
-                            checkRow('المنتجات المباعة (كمية + إيراد)', includeProducts,
-                                (v) => setDs(() => includeProducts = v!)),
-                            checkRow('الإيرادات (محصل / غير محصل)', includeRevenue,
-                                (v) => setDs(() => includeRevenue = v!)),
-                            checkRow('المصروفات (تفاصيل + إجمالي)', includeExpenses,
-                                (v) => setDs(() => includeExpenses = v!)),
+                            checkRow(
+                              'الطلبات (تفاصيل كل طلب)',
+                              includeOrders,
+                              (v) => setDs(() => includeOrders = v!),
+                            ),
+                            checkRow(
+                              'المنتجات المباعة (كمية + إيراد)',
+                              includeProducts,
+                              (v) => setDs(() => includeProducts = v!),
+                            ),
+                            checkRow(
+                              'الإيرادات (محصل / غير محصل)',
+                              includeRevenue,
+                              (v) => setDs(() => includeRevenue = v!),
+                            ),
+                            checkRow(
+                              'المصروفات (تفاصيل + إجمالي)',
+                              includeExpenses,
+                              (v) => setDs(() => includeExpenses = v!),
+                            ),
                             const SizedBox(height: 4),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
                                 TextButton(
-                                  onPressed: isWorking ? null : () => setDs(() {
-                                    includeOrders = includeProducts =
-                                    includeRevenue = includeExpenses = false;
-                                  }),
+                                  onPressed: isWorking
+                                      ? null
+                                      : () => setDs(() {
+                                          includeOrders = includeProducts =
+                                              includeRevenue = includeExpenses =
+                                                  false;
+                                        }),
                                   child: const Text('إلغاء الكل'),
                                 ),
                                 TextButton(
-                                  onPressed: isWorking ? null : () => setDs(() {
-                                    includeOrders = includeProducts =
-                                    includeRevenue = includeExpenses = true;
-                                  }),
+                                  onPressed: isWorking
+                                      ? null
+                                      : () => setDs(() {
+                                          includeOrders = includeProducts =
+                                              includeRevenue = includeExpenses =
+                                                  true;
+                                        }),
                                   child: const Text('تحديد الكل'),
                                 ),
                               ],
@@ -643,7 +828,9 @@ class _ReportsScreenState extends State<ReportsScreen>
                     Container(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                       decoration: BoxDecoration(
-                        border: Border(top: BorderSide(color: Colors.grey.shade200)),
+                        border: Border(
+                          top: BorderSide(color: Colors.grey.shade200),
+                        ),
                       ),
                       child: Column(
                         children: [
@@ -652,18 +839,25 @@ class _ReportsScreenState extends State<ReportsScreen>
                             child: ElevatedButton.icon(
                               icon: (isWorking && workingAction == 'excel')
                                   ? const SizedBox(
-                                      width: 16, height: 16,
+                                      width: 16,
+                                      height: 16,
                                       child: CircularProgressIndicator(
-                                          strokeWidth: 2, color: Colors.white))
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
                                   : const Icon(Icons.table_chart),
                               label: Text(
-                                  (isWorking && workingAction == 'excel')
-                                      ? 'جارٍ التصدير...'
-                                      : 'تصدير إكسل'),
+                                (isWorking && workingAction == 'excel')
+                                    ? 'جارٍ التصدير...'
+                                    : 'تصدير إكسل',
+                              ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.green.shade700,
                                 foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
                               ),
                               onPressed: isWorking ? null : doExcel,
                             ),
@@ -674,22 +868,31 @@ class _ReportsScreenState extends State<ReportsScreen>
                             child: OutlinedButton.icon(
                               icon: (isWorking && workingAction == 'print')
                                   ? const SizedBox(
-                                      width: 16, height: 16,
-                                      child: CircularProgressIndicator(strokeWidth: 2))
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
                                   : const Icon(Icons.print),
                               label: Text(
-                                  (isWorking && workingAction == 'print')
-                                      ? 'جارٍ الطباعة...'
-                                      : 'طباعة ريسيت'),
+                                (isWorking && workingAction == 'print')
+                                    ? 'جارٍ الطباعة...'
+                                    : 'طباعة ريسيت',
+                              ),
                               style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
                               ),
                               onPressed: isWorking ? null : doPrint,
                             ),
                           ),
                           const SizedBox(height: 4),
                           TextButton(
-                            onPressed: isWorking ? null : () => Navigator.pop(dialogCtx),
+                            onPressed: isWorking
+                                ? null
+                                : () => Navigator.pop(dialogCtx),
                             child: const Text('إلغاء'),
                           ),
                         ],
@@ -715,7 +918,14 @@ class _ReportsScreenState extends State<ReportsScreen>
         if (_isLoading)
           const Expanded(child: Center(child: CircularProgressIndicator()))
         else if (_error != null)
-          Expanded(child: Center(child: Text('خطأ: $_error', style: const TextStyle(color: Colors.red))))
+          Expanded(
+            child: Center(
+              child: Text(
+                'خطأ: $_error',
+                style: const TextStyle(color: Colors.red),
+              ),
+            ),
+          )
         else
           Expanded(
             child: TabBarView(
@@ -738,7 +948,12 @@ class _ReportsScreenState extends State<ReportsScreen>
       color: Theme.of(context).colorScheme.surface,
       child: Row(
         children: [
-          Text('التقارير', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+          Text(
+            'التقارير',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          ),
           const SizedBox(width: 16),
           _quickChip('اليوم', 'today'),
           const SizedBox(width: 8),
@@ -753,8 +968,12 @@ class _ReportsScreenState extends State<ReportsScreen>
           OutlinedButton.icon(
             onPressed: _pickDateRange,
             icon: const Icon(Icons.date_range, size: 18),
-            label: Text('${_startDate.toIso8601String().split('T')[0]} - ${_endDate.toIso8601String().split('T')[0]}'),
-            style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
+            label: Text(
+              '${_startDate.toIso8601String().split('T')[0]} - ${_endDate.toIso8601String().split('T')[0]}',
+            ),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            ),
           ),
           const Spacer(),
           IconButton(
@@ -763,7 +982,11 @@ class _ReportsScreenState extends State<ReportsScreen>
             tooltip: 'تصدير وطباعة',
           ),
           IconButton(
-            icon: Icon(Icons.compare_arrows, size: 20, color: _compareMode ? AppTheme.primaryColor : null),
+            icon: Icon(
+              Icons.compare_arrows,
+              size: 20,
+              color: _compareMode ? AppTheme.primaryColor : null,
+            ),
             onPressed: () => setState(() => _compareMode = !_compareMode),
             tooltip: 'مقارنة الفترات',
           ),
@@ -795,11 +1018,32 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   // ============ DASHBOARD TAB ============
   Widget _buildDashboardTab() {
-    if (_dashboardData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
-    if (_dashboardData!['error'] != null) return Center(child: Text('خطأ: ${_dashboardData!['error']}', style: const TextStyle(color: Colors.red)));
+    if (_dashboardData == null) {
+      return const Center(
+        child: Text(
+          'لا توجد بيانات في هذه الفترة',
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
+    if (_dashboardData!['error'] != null) {
+      return Center(
+        child: Text(
+          'خطأ: ${_dashboardData!['error']}',
+          style: const TextStyle(color: Colors.red),
+        ),
+      );
+    }
     final summary = _dashboardData!['summary'] as Map<String, dynamic>?;
     final totalOrders = (summary?['totalOrders'] as int?) ?? 0;
-    if (totalOrders == 0) return const Center(child: Text('لا توجد طلبات في هذه الفترة', style: TextStyle(color: Colors.grey)));
+    if (totalOrders == 0) {
+      return const Center(
+        child: Text(
+          'لا توجد طلبات في هذه الفترة',
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
     final ordersByStatus = (_dashboardData!['ordersByStatus'] as List?) ?? [];
     final ordersByType = (_dashboardData!['ordersByType'] as List?) ?? [];
     final hourlySales = (_dashboardData!['hourlySales'] as List?) ?? [];
@@ -835,7 +1079,8 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   String _fmtExpenseTime(int createdAtMs) {
     final dt = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
-    final sameDay = _startDate.year == _endDate.year &&
+    final sameDay =
+        _startDate.year == _endDate.year &&
         _startDate.month == _endDate.month &&
         _startDate.day == _endDate.day;
     return sameDay
@@ -847,14 +1092,16 @@ class _ReportsScreenState extends State<ReportsScreen>
     final rows = <Widget>[];
 
     if (_expenses.isEmpty) {
-      rows.add(const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12),
-        child: Text(
-          'لا توجد مصروفات في هذه الفترة',
-          style: TextStyle(color: Colors.grey),
-          textAlign: TextAlign.center,
+      rows.add(
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: Text(
+            'لا توجد مصروفات في هذه الفترة',
+            style: TextStyle(color: Colors.grey),
+            textAlign: TextAlign.center,
+          ),
         ),
-      ));
+      );
     } else {
       // Group by category (preserve ExpenseCategory.all order, then unknown)
       final orderedCats = [
@@ -866,55 +1113,70 @@ class _ReportsScreenState extends State<ReportsScreen>
       ];
 
       for (final cat in orderedCats) {
-        final catExpenses =
-            _expenses.where((e) => (e['category'] as String?) == cat).toList();
+        final catExpenses = _expenses
+            .where((e) => (e['category'] as String?) == cat)
+            .toList();
         if (catExpenses.isEmpty) continue;
 
         final catTotal = catExpenses.fold<double>(
-            0.0, (s, e) => s + (e['amount'] as num).toDouble());
+          0.0,
+          (s, e) => s + (e['amount'] as num).toDouble(),
+        );
 
         // Category header
-        rows.add(Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          color: Colors.grey.shade100,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(cat,
+        rows.add(
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            color: Colors.grey.shade100,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  cat,
                   style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 13)),
-              Text(
-                Formatters.formatCurrency(catTotal),
-                style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
-                    color: Colors.red),
-              ),
-            ],
-          ),
-        ));
-
-        // Individual items
-        for (final e in catExpenses) {
-          final name   = e['name'] as String? ?? '';
-          final amount = (e['amount'] as num).toDouble();
-          final time   = _fmtExpenseTime(e['created_at'] as int);
-          rows.add(Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Row(
-              children: [
-                Expanded(child: Text(name, style: const TextStyle(fontSize: 13))),
-                Text(time,
-                    style: const TextStyle(
-                        fontSize: 12, color: Colors.grey)),
-                const SizedBox(width: 16),
+                  ),
+                ),
                 Text(
-                  Formatters.formatCurrency(amount),
-                  style: const TextStyle(fontSize: 13, color: Colors.red),
+                  Formatters.formatCurrency(catTotal),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: Colors.red,
+                  ),
                 ),
               ],
             ),
-          ));
+          ),
+        );
+
+        // Individual items
+        for (final e in catExpenses) {
+          final name = e['name'] as String? ?? '';
+          final amount = (e['amount'] as num).toDouble();
+          final time = _fmtExpenseTime(e['created_at'] as int);
+          rows.add(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(name, style: const TextStyle(fontSize: 13)),
+                  ),
+                  Text(
+                    time,
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                  const SizedBox(width: 16),
+                  Text(
+                    Formatters.formatCurrency(amount),
+                    style: const TextStyle(fontSize: 13, color: Colors.red),
+                  ),
+                ],
+              ),
+            ),
+          );
         }
         rows.add(const Divider(height: 8, thickness: 0.5));
       }
@@ -926,27 +1188,36 @@ class _ReportsScreenState extends State<ReportsScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('تفاصيل المصروفات',
-                style:
-                    TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const Text(
+              'تفاصيل المصروفات',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
             const SizedBox(height: 8),
             ...rows,
             if (_expenses.isNotEmpty) ...[
               const Divider(thickness: 1),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('الإجمالي',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 14)),
+                    const Text(
+                      'الإجمالي',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
                     Text(
                       Formatters.formatCurrency(_totalExpenses),
                       style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                          color: Colors.red),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: Colors.red,
+                      ),
                     ),
                   ],
                 ),
@@ -961,7 +1232,8 @@ class _ReportsScreenState extends State<ReportsScreen>
   Widget _buildNetProfitSummary() {
     final summary = _dashboardData?['summary'];
     final revenue = (summary?['totalRevenue'] as num?)?.toDouble() ?? 0.0;
-    final totalDeliveryFees = (summary?['totalDeliveryFees'] as num?)?.toDouble() ?? 0.0;
+    final totalDeliveryFees =
+        (summary?['totalDeliveryFees'] as num?)?.toDouble() ?? 0.0;
 
     return Card(
       color: _netProfit >= 0 ? Colors.green.shade50 : Colors.orange.shade50,
@@ -978,9 +1250,10 @@ class _ReportsScreenState extends State<ReportsScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('ملخص الربح والخسارة',
-                style:
-                    TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const Text(
+              'ملخص الربح والخسارة',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
             const Divider(height: 20),
             _plRow('إجمالي الإيرادات', revenue, Colors.green.shade700),
             _plRow('إجمالي المصروفات', -_totalExpenses, Colors.red),
@@ -991,9 +1264,13 @@ class _ReportsScreenState extends State<ReportsScreen>
               children: [
                 Row(
                   children: [
-                    const Text('صافي الربح',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 15)),
+                    const Text(
+                      'صافي الربح',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       _netProfit >= 0 ? '✅' : '⚠️',
@@ -1029,9 +1306,14 @@ class _ReportsScreenState extends State<ReportsScreen>
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: const TextStyle(fontSize: 13)),
-          Text(display,
-              style: TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+          Text(
+            display,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
         ],
       ),
     );
@@ -1042,13 +1324,48 @@ class _ReportsScreenState extends State<ReportsScreen>
       spacing: 16,
       runSpacing: 16,
       children: [
-        _summaryCard('إجمالي الطلبات', '${summary['totalOrders'] ?? 0}', Icons.receipt_long, Colors.blue),
-        _summaryCard('الإيرادات', Formatters.formatCurrency((summary['totalRevenue'] ?? 0).toDouble()), Icons.currency_pound, Colors.green),
-        _summaryCard('المدفوع', Formatters.formatCurrency((summary['totalPaid'] ?? 0).toDouble()), Icons.check_circle, AppTheme.successColor),
-        _summaryCard('غير المدفوع', Formatters.formatCurrency((summary['totalUnpaid'] ?? 0).toDouble()), Icons.pending, Colors.orange),
-        _summaryCard('متوسط الطلب', Formatters.formatCurrency((summary['avgOrderValue'] ?? 0).toDouble()), Icons.trending_up, Colors.purple),
-        _summaryCard('المصروفات', Formatters.formatCurrency(_totalExpenses), Icons.trending_down, Colors.red),
-        _summaryCard('صافي الربح', Formatters.formatCurrency(_netProfit), Icons.account_balance_wallet, _netProfit >= 0 ? Colors.blue : Colors.orange),
+        _summaryCard(
+          'إجمالي الطلبات',
+          '${summary['totalOrders'] ?? 0}',
+          Icons.receipt_long,
+          Colors.blue,
+        ),
+        _summaryCard(
+          'الإيرادات',
+          Formatters.formatCurrency((summary['totalRevenue'] ?? 0).toDouble()),
+          Icons.currency_pound,
+          Colors.green,
+        ),
+        _summaryCard(
+          'المدفوع',
+          Formatters.formatCurrency((summary['totalPaid'] ?? 0).toDouble()),
+          Icons.check_circle,
+          AppTheme.successColor,
+        ),
+        _summaryCard(
+          'غير المدفوع',
+          Formatters.formatCurrency((summary['totalUnpaid'] ?? 0).toDouble()),
+          Icons.pending,
+          Colors.orange,
+        ),
+        _summaryCard(
+          'متوسط الطلب',
+          Formatters.formatCurrency((summary['avgOrderValue'] ?? 0).toDouble()),
+          Icons.trending_up,
+          Colors.purple,
+        ),
+        _summaryCard(
+          'المصروفات',
+          Formatters.formatCurrency(_totalExpenses),
+          Icons.trending_down,
+          Colors.red,
+        ),
+        _summaryCard(
+          'صافي الربح',
+          Formatters.formatCurrency(_netProfit),
+          Icons.account_balance_wallet,
+          _netProfit >= 0 ? Colors.blue : Colors.orange,
+        ),
       ],
     );
   }
@@ -1066,15 +1383,31 @@ class _ReportsScreenState extends State<ReportsScreen>
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: color.withAlpha(26), borderRadius: BorderRadius.circular(8)),
+                    decoration: BoxDecoration(
+                      color: color.withAlpha(26),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                     child: Icon(icon, color: color, size: 20),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
-              Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color)),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
+              ),
               const SizedBox(height: 4),
-              Text(title, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+              Text(
+                title,
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
             ],
           ),
         ),
@@ -1083,8 +1416,14 @@ class _ReportsScreenState extends State<ReportsScreen>
   }
 
   Widget _buildHourlyChart(List hourlySales) {
-    if (hourlySales.isEmpty) return const Card(child: Center(child: Text('لا توجد بيانات')));
-    final rawMaxY = hourlySales.fold<double>(0, (max, h) => (h['revenue'] ?? 0) > max ? (h['revenue'] as num).toDouble() : max);
+    if (hourlySales.isEmpty) {
+      return const Card(child: Center(child: Text('لا توجد بيانات')));
+    }
+    final rawMaxY = hourlySales.fold<double>(
+      0,
+      (max, h) =>
+          (h['revenue'] ?? 0) > max ? (h['revenue'] as num).toDouble() : max,
+    );
     final maxY = rawMaxY > 0 ? rawMaxY : 1.0;
     return Card(
       child: Padding(
@@ -1092,7 +1431,10 @@ class _ReportsScreenState extends State<ReportsScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('المبيعات حسب الساعة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const Text(
+              'المبيعات حسب الساعة',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
             const SizedBox(height: 16),
             SizedBox(
               height: 250,
@@ -1100,23 +1442,58 @@ class _ReportsScreenState extends State<ReportsScreen>
                 BarChartData(
                   alignment: BarChartAlignment.spaceAround,
                   maxY: maxY * 1.2,
-                  barTouchData: BarTouchData(enabled: true),
+                  barTouchData: const BarTouchData(enabled: true),
                   titlesData: FlTitlesData(
-                    leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 40, getTitlesWidget: (v, _) => Text('${v.toInt()}', style: const TextStyle(fontSize: 10)))),
-                    bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, getTitlesWidget: (v, _) {
-                      final idx = v.toInt();
-                      if (idx < 0 || idx >= hourlySales.length) return const SizedBox();
-                      return Text('${hourlySales[idx]['hour']}', style: const TextStyle(fontSize: 9));
-                    })),
-                    topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                    rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 40,
+                        getTitlesWidget: (v, _) => Text(
+                          '${v.toInt()}',
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      ),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        getTitlesWidget: (v, _) {
+                          final idx = v.toInt();
+                          if (idx < 0 || idx >= hourlySales.length) {
+                            return const SizedBox();
+                          }
+                          return Text(
+                            '${hourlySales[idx]['hour']}',
+                            style: const TextStyle(fontSize: 9),
+                          );
+                        },
+                      ),
+                    ),
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
                   ),
                   borderData: FlBorderData(show: false),
                   barGroups: hourlySales.asMap().entries.map((e) {
-                    final revenue = (e.value['revenue'] as num?)?.toDouble() ?? 0;
-                    return BarChartGroupData(x: e.key, barRods: [
-                      BarChartRodData(toY: revenue, color: AppTheme.primaryColor, width: 14, borderRadius: const BorderRadius.only(topLeft: Radius.circular(4), topRight: Radius.circular(4))),
-                    ]);
+                    final revenue =
+                        (e.value['revenue'] as num?)?.toDouble() ?? 0;
+                    return BarChartGroupData(
+                      x: e.key,
+                      barRods: [
+                        BarChartRodData(
+                          toY: revenue,
+                          color: AppTheme.primaryColor,
+                          width: 14,
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(4),
+                            topRight: Radius.circular(4),
+                          ),
+                        ),
+                      ],
+                    );
                   }).toList(),
                 ),
               ),
@@ -1128,15 +1505,25 @@ class _ReportsScreenState extends State<ReportsScreen>
   }
 
   Widget _buildTypePieChart(List ordersByType) {
-    if (ordersByType.isEmpty) return const Card(child: Center(child: Text('لا توجد بيانات')));
-    final colors = [AppTheme.primaryColor, AppTheme.successColor, AppTheme.accentColor, Colors.orange];
+    if (ordersByType.isEmpty) {
+      return const Card(child: Center(child: Text('لا توجد بيانات')));
+    }
+    final colors = [
+      AppTheme.primaryColor,
+      AppTheme.successColor,
+      AppTheme.accentColor,
+      Colors.orange,
+    ];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('الطلبات حسب النوع', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const Text(
+              'الطلبات حسب النوع',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
             const SizedBox(height: 16),
             SizedBox(
               height: 200,
@@ -1149,7 +1536,11 @@ class _ReportsScreenState extends State<ReportsScreen>
                       title: '${e.value['type']}\n${count.toInt()}',
                       color: colors[e.key % colors.length],
                       radius: 60,
-                      titleStyle: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold),
+                      titleStyle: const TextStyle(
+                        fontSize: 10,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
                     );
                   }).toList(),
                   centerSpaceRadius: 30,
@@ -1163,8 +1554,14 @@ class _ReportsScreenState extends State<ReportsScreen>
   }
 
   Widget _buildDailyLineChart(List dailySales) {
-    if (dailySales.isEmpty) return const Card(child: Center(child: Text('لا توجد بيانات يومية')));
-    final rawMaxY = dailySales.fold<double>(0, (max, d) => (d['revenue'] ?? 0) > max ? (d['revenue'] as num).toDouble() : max);
+    if (dailySales.isEmpty) {
+      return const Card(child: Center(child: Text('لا توجد بيانات يومية')));
+    }
+    final rawMaxY = dailySales.fold<double>(
+      0,
+      (max, d) =>
+          (d['revenue'] ?? 0) > max ? (d['revenue'] as num).toDouble() : max,
+    );
     final maxY = rawMaxY > 0 ? rawMaxY : 1.0;
     return Card(
       child: Padding(
@@ -1172,7 +1569,10 @@ class _ReportsScreenState extends State<ReportsScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('المبيعات اليومية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const Text(
+              'المبيعات اليومية',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
             const SizedBox(height: 16),
             SizedBox(
               height: 200,
@@ -1180,27 +1580,67 @@ class _ReportsScreenState extends State<ReportsScreen>
                 LineChartData(
                   minY: 0,
                   maxY: maxY * 1.2,
-                  gridData: FlGridData(show: true, drawVerticalLine: false, horizontalInterval: maxY / 4 > 0 ? maxY / 4 : 1.0),
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: maxY / 4 > 0 ? maxY / 4 : 1.0,
+                  ),
                   titlesData: FlTitlesData(
-                    leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 40, getTitlesWidget: (v, _) => Text('${v.toInt()}', style: const TextStyle(fontSize: 10)))),
-                    bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, interval: 1, getTitlesWidget: (v, _) {
-                      final idx = v.toInt();
-                      if (idx < 0 || idx >= dailySales.length) return const SizedBox();
-                      final date = dailySales[idx]['date'] as String? ?? '';
-                      return Text(date.length >= 5 ? date.substring(5) : date, style: const TextStyle(fontSize: 9));
-                    })),
-                    topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                    rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 40,
+                        getTitlesWidget: (v, _) => Text(
+                          '${v.toInt()}',
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      ),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        interval: 1,
+                        getTitlesWidget: (v, _) {
+                          final idx = v.toInt();
+                          if (idx < 0 || idx >= dailySales.length) {
+                            return const SizedBox();
+                          }
+                          final date = dailySales[idx]['date'] as String? ?? '';
+                          return Text(
+                            date.length >= 5 ? date.substring(5) : date,
+                            style: const TextStyle(fontSize: 9),
+                          );
+                        },
+                      ),
+                    ),
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
                   ),
                   borderData: FlBorderData(show: false),
                   lineBarsData: [
                     LineChartBarData(
-                      spots: dailySales.asMap().entries.map((e) => FlSpot(e.key.toDouble(), (e.value['revenue'] as num?)?.toDouble() ?? 0)).toList(),
+                      spots: dailySales
+                          .asMap()
+                          .entries
+                          .map(
+                            (e) => FlSpot(
+                              e.key.toDouble(),
+                              (e.value['revenue'] as num?)?.toDouble() ?? 0,
+                            ),
+                          )
+                          .toList(),
                       isCurved: true,
                       color: AppTheme.primaryColor,
                       barWidth: 3,
                       dotData: const FlDotData(show: true),
-                      belowBarData: BarAreaData(show: true, color: AppTheme.primaryColor.withAlpha(30)),
+                      belowBarData: BarAreaData(
+                        show: true,
+                        color: AppTheme.primaryColor.withAlpha(30),
+                      ),
                     ),
                   ],
                 ),
@@ -1219,7 +1659,10 @@ class _ReportsScreenState extends State<ReportsScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('الطلبات حسب الحالة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const Text(
+              'الطلبات حسب الحالة',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
             const SizedBox(height: 12),
             DataTable(
               columnSpacing: 40,
@@ -1228,11 +1671,23 @@ class _ReportsScreenState extends State<ReportsScreen>
                 DataColumn(label: Text('العدد')),
                 DataColumn(label: Text('الإجمالي')),
               ],
-              rows: ordersByStatus.map((s) => DataRow(cells: [
-                DataCell(Text(s['status'] as String? ?? '')),
-                DataCell(Text('${s['_count'] ?? 0}')),
-                DataCell(Text(Formatters.formatCurrency(((s['_sum'] as Map?)?['total'] ?? 0).toDouble()))),
-              ])).toList(),
+              rows: ordersByStatus
+                  .map(
+                    (s) => DataRow(
+                      cells: [
+                        DataCell(Text(s['status'] as String? ?? '')),
+                        DataCell(Text('${s['_count'] ?? 0}')),
+                        DataCell(
+                          Text(
+                            Formatters.formatCurrency(
+                              ((s['_sum'] as Map?)?['total'] ?? 0).toDouble(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                  .toList(),
             ),
           ],
         ),
@@ -1242,10 +1697,22 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   // ============ PRODUCTS TAB ============
   Widget _buildProductsTab() {
-    if (_productsData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
+    if (_productsData == null) {
+      return const Center(
+        child: Text(
+          'لا توجد بيانات في هذه الفترة',
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
     final products = (_productsData!['products'] as List?) ?? [];
     if (products.isEmpty) return const Center(child: Text('لا توجد منتجات'));
-    final rawMaxQty = products.fold<int>(0, (max, p) => ((p['_sum'] as Map?)?['quantity'] ?? 0) > max ? ((p['_sum'] as Map?)?['quantity'] as num?)?.toInt() ?? 0 : max);
+    final rawMaxQty = products.fold<int>(
+      0,
+      (max, p) => ((p['_sum'] as Map?)?['quantity'] ?? 0) > max
+          ? ((p['_sum'] as Map?)?['quantity'] as num?)?.toInt() ?? 0
+          : max,
+    );
     final maxQty = rawMaxQty > 0 ? rawMaxQty : 1;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -1258,24 +1725,60 @@ class _ReportsScreenState extends State<ReportsScreen>
               BarChartData(
                 alignment: BarChartAlignment.spaceAround,
                 maxY: maxQty * 1.2,
-                barTouchData: BarTouchData(enabled: true),
+                barTouchData: const BarTouchData(enabled: true),
                 titlesData: FlTitlesData(
-                  leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 30, getTitlesWidget: (v, _) => Text('${v.toInt()}', style: const TextStyle(fontSize: 10)))),
-                  bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, getTitlesWidget: (v, _) {
-                    final idx = v.toInt();
-                    if (idx < 0 || idx >= products.length) return const SizedBox();
-                    final name = products[idx]['productName'] as String? ?? '';
-                    return Text(name.length > 8 ? '${name.substring(0, 8)}..' : name, style: const TextStyle(fontSize: 9));
-                  })),
-                  topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 30,
+                      getTitlesWidget: (v, _) => Text(
+                        '${v.toInt()}',
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                    ),
+                  ),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      getTitlesWidget: (v, _) {
+                        final idx = v.toInt();
+                        if (idx < 0 || idx >= products.length) {
+                          return const SizedBox();
+                        }
+                        final name =
+                            products[idx]['productName'] as String? ?? '';
+                        return Text(
+                          name.length > 8 ? '${name.substring(0, 8)}..' : name,
+                          style: const TextStyle(fontSize: 9),
+                        );
+                      },
+                    ),
+                  ),
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
                 ),
                 borderData: FlBorderData(show: false),
                 barGroups: products.asMap().entries.map((e) {
-                  final qty = ((e.value['_sum'] as Map?)?['quantity'] ?? 0).toDouble();
-                  return BarChartGroupData(x: e.key, barRods: [
-                    BarChartRodData(toY: qty, color: AppTheme.accentColor, width: 16, borderRadius: const BorderRadius.only(topLeft: Radius.circular(4), topRight: Radius.circular(4))),
-                  ]);
+                  final qty = ((e.value['_sum'] as Map?)?['quantity'] ?? 0)
+                      .toDouble();
+                  return BarChartGroupData(
+                    x: e.key,
+                    barRods: [
+                      BarChartRodData(
+                        toY: qty,
+                        color: AppTheme.accentColor,
+                        width: 16,
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(4),
+                          topRight: Radius.circular(4),
+                        ),
+                      ),
+                    ],
+                  );
                 }).toList(),
               ),
             ),
@@ -1288,11 +1791,26 @@ class _ReportsScreenState extends State<ReportsScreen>
               DataColumn(label: Text('الكمية')),
               DataColumn(label: Text('الإيرادات')),
             ],
-            rows: products.map((p) => DataRow(cells: [
-              DataCell(Text(p['productName'] as String? ?? '')),
-              DataCell(Text('${(p['_sum'] as Map?)?['quantity'] ?? 0}')),
-              DataCell(Text(Formatters.formatCurrency(((p['_sum'] as Map?)?['totalPrice'] ?? 0).toDouble()))),
-            ])).toList(),
+            rows: products
+                .map(
+                  (p) => DataRow(
+                    cells: [
+                      DataCell(Text(p['productName'] as String? ?? '')),
+                      DataCell(
+                        Text('${(p['_sum'] as Map?)?['quantity'] ?? 0}'),
+                      ),
+                      DataCell(
+                        Text(
+                          Formatters.formatCurrency(
+                            ((p['_sum'] as Map?)?['totalPrice'] ?? 0)
+                                .toDouble(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+                .toList(),
           ),
         ],
       ),
@@ -1301,10 +1819,22 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   // ============ CUSTOMERS TAB ============
   Widget _buildCustomersTab() {
-    if (_customersData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
+    if (_customersData == null) {
+      return const Center(
+        child: Text(
+          'لا توجد بيانات في هذه الفترة',
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
     final customers = (_customersData!['customers'] as List?) ?? [];
     if (customers.isEmpty) return const Center(child: Text('لا يوجد عملاء'));
-    final rawMaxSpent = customers.fold<double>(0, (max, c) => (c['totalSpent'] ?? 0) > max ? (c['totalSpent'] as num).toDouble() : max);
+    final rawMaxSpent = customers.fold<double>(
+      0,
+      (max, c) => (c['totalSpent'] ?? 0) > max
+          ? (c['totalSpent'] as num).toDouble()
+          : max,
+    );
     final maxSpent = rawMaxSpent > 0 ? rawMaxSpent : 1.0;
     final top5 = customers.take(5).toList();
     return SingleChildScrollView(
@@ -1319,24 +1849,61 @@ class _ReportsScreenState extends State<ReportsScreen>
                 BarChartData(
                   alignment: BarChartAlignment.spaceAround,
                   maxY: maxSpent * 1.2,
-                  barTouchData: BarTouchData(enabled: true),
+                  barTouchData: const BarTouchData(enabled: true),
                   titlesData: FlTitlesData(
-                    leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 40, getTitlesWidget: (v, _) => Text('${v.toInt()}', style: const TextStyle(fontSize: 10)))),
-                    bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, getTitlesWidget: (v, _) {
-                      final idx = v.toInt();
-                      if (idx < 0 || idx >= top5.length) return const SizedBox();
-                      final name = top5[idx]['name'] as String? ?? '';
-                      return Text(name.length > 6 ? '${name.substring(0, 6)}..' : name, style: const TextStyle(fontSize: 9));
-                    })),
-                    topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                    rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 40,
+                        getTitlesWidget: (v, _) => Text(
+                          '${v.toInt()}',
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      ),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        getTitlesWidget: (v, _) {
+                          final idx = v.toInt();
+                          if (idx < 0 || idx >= top5.length) {
+                            return const SizedBox();
+                          }
+                          final name = top5[idx]['name'] as String? ?? '';
+                          return Text(
+                            name.length > 6
+                                ? '${name.substring(0, 6)}..'
+                                : name,
+                            style: const TextStyle(fontSize: 9),
+                          );
+                        },
+                      ),
+                    ),
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
                   ),
                   borderData: FlBorderData(show: false),
                   barGroups: top5.asMap().entries.map((e) {
-                    final spent = (e.value['totalSpent'] as num?)?.toDouble() ?? 0;
-                    return BarChartGroupData(x: e.key, barRods: [
-                      BarChartRodData(toY: spent, color: Colors.green, width: 20, borderRadius: const BorderRadius.only(topLeft: Radius.circular(4), topRight: Radius.circular(4))),
-                    ]);
+                    final spent =
+                        (e.value['totalSpent'] as num?)?.toDouble() ?? 0;
+                    return BarChartGroupData(
+                      x: e.key,
+                      barRods: [
+                        BarChartRodData(
+                          toY: spent,
+                          color: Colors.green,
+                          width: 20,
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(4),
+                            topRight: Radius.circular(4),
+                          ),
+                        ),
+                      ],
+                    );
                   }).toList(),
                 ),
               ),
@@ -1350,12 +1917,24 @@ class _ReportsScreenState extends State<ReportsScreen>
               DataColumn(label: Text('الطلبات')),
               DataColumn(label: Text('المشتريات')),
             ],
-            rows: customers.map((c) => DataRow(cells: [
-              DataCell(Text(c['name'] as String? ?? '')),
-              DataCell(Text(c['phone'] as String? ?? '')),
-              DataCell(Text('${c['totalOrders'] ?? 0}')),
-              DataCell(Text(Formatters.formatCurrency((c['totalSpent'] ?? 0).toDouble()))),
-            ])).toList(),
+            rows: customers
+                .map(
+                  (c) => DataRow(
+                    cells: [
+                      DataCell(Text(c['name'] as String? ?? '')),
+                      DataCell(Text(c['phone'] as String? ?? '')),
+                      DataCell(Text('${c['totalOrders'] ?? 0}')),
+                      DataCell(
+                        Text(
+                          Formatters.formatCurrency(
+                            (c['totalSpent'] ?? 0).toDouble(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+                .toList(),
           ),
         ],
       ),
@@ -1364,10 +1943,22 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   // ============ AREAS TAB ============
   Widget _buildAreasTab() {
-    if (_areasData == null) return const Center(child: Text('لا توجد بيانات في هذه الفترة', style: TextStyle(color: Colors.grey)));
+    if (_areasData == null) {
+      return const Center(
+        child: Text(
+          'لا توجد بيانات في هذه الفترة',
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
     final areas = (_areasData!['areas'] as List?) ?? [];
     if (areas.isEmpty) return const Center(child: Text('لا توجد مناطق'));
-    final rawMaxRev = areas.fold<double>(0, (max, a) => (a['totalRevenue'] ?? 0) > max ? (a['totalRevenue'] as num).toDouble() : max);
+    final rawMaxRev = areas.fold<double>(
+      0,
+      (max, a) => (a['totalRevenue'] ?? 0) > max
+          ? (a['totalRevenue'] as num).toDouble()
+          : max,
+    );
     final maxRev = rawMaxRev > 0 ? rawMaxRev : 1.0;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -1380,24 +1971,59 @@ class _ReportsScreenState extends State<ReportsScreen>
               BarChartData(
                 alignment: BarChartAlignment.spaceAround,
                 maxY: maxRev * 1.2,
-                barTouchData: BarTouchData(enabled: true),
+                barTouchData: const BarTouchData(enabled: true),
                 titlesData: FlTitlesData(
-                  leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 40, getTitlesWidget: (v, _) => Text('${v.toInt()}', style: const TextStyle(fontSize: 10)))),
-                  bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, getTitlesWidget: (v, _) {
-                    final idx = v.toInt();
-                    if (idx < 0 || idx >= areas.length) return const SizedBox();
-                    final name = areas[idx]['name'] as String? ?? '';
-                    return Text(name.length > 6 ? '${name.substring(0, 6)}..' : name, style: const TextStyle(fontSize: 9));
-                  })),
-                  topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 40,
+                      getTitlesWidget: (v, _) => Text(
+                        '${v.toInt()}',
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                    ),
+                  ),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      getTitlesWidget: (v, _) {
+                        final idx = v.toInt();
+                        if (idx < 0 || idx >= areas.length) {
+                          return const SizedBox();
+                        }
+                        final name = areas[idx]['name'] as String? ?? '';
+                        return Text(
+                          name.length > 6 ? '${name.substring(0, 6)}..' : name,
+                          style: const TextStyle(fontSize: 9),
+                        );
+                      },
+                    ),
+                  ),
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
                 ),
                 borderData: FlBorderData(show: false),
                 barGroups: areas.asMap().entries.map((e) {
-                  final rev = (e.value['totalRevenue'] as num?)?.toDouble() ?? 0;
-                  return BarChartGroupData(x: e.key, barRods: [
-                    BarChartRodData(toY: rev, color: Colors.teal, width: 20, borderRadius: const BorderRadius.only(topLeft: Radius.circular(4), topRight: Radius.circular(4))),
-                  ]);
+                  final rev =
+                      (e.value['totalRevenue'] as num?)?.toDouble() ?? 0;
+                  return BarChartGroupData(
+                    x: e.key,
+                    barRods: [
+                      BarChartRodData(
+                        toY: rev,
+                        color: Colors.teal,
+                        width: 20,
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(4),
+                          topRight: Radius.circular(4),
+                        ),
+                      ),
+                    ],
+                  );
                 }).toList(),
               ),
             ),
@@ -1411,12 +2037,30 @@ class _ReportsScreenState extends State<ReportsScreen>
               DataColumn(label: Text('الإيرادات')),
               DataColumn(label: Text('رسوم التوصيل')),
             ],
-            rows: areas.map((a) => DataRow(cells: [
-              DataCell(Text(a['name'] as String? ?? '')),
-              DataCell(Text('${a['totalOrders'] ?? 0}')),
-              DataCell(Text(Formatters.formatCurrency((a['totalRevenue'] ?? 0).toDouble()))),
-              DataCell(Text(Formatters.formatCurrency((a['totalDeliveryFees'] ?? 0).toDouble()))),
-            ])).toList(),
+            rows: areas
+                .map(
+                  (a) => DataRow(
+                    cells: [
+                      DataCell(Text(a['name'] as String? ?? '')),
+                      DataCell(Text('${a['totalOrders'] ?? 0}')),
+                      DataCell(
+                        Text(
+                          Formatters.formatCurrency(
+                            (a['totalRevenue'] ?? 0).toDouble(),
+                          ),
+                        ),
+                      ),
+                      DataCell(
+                        Text(
+                          Formatters.formatCurrency(
+                            (a['totalDeliveryFees'] ?? 0).toDouble(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+                .toList(),
           ),
         ],
       ),

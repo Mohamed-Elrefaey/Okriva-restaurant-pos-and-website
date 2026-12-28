@@ -79,8 +79,8 @@ class _ExtrasSelectionSheetState extends State<ExtrasSelectionSheet> {
   }
 
   List<ExtraSelection> get _selectedExtras => widget.product.extras
-      .where((e) => e.isActive && _quantities.containsKey(e.id))
-      .map((e) {
+          .where((e) => e.isActive && _quantities.containsKey(e.id))
+          .map((e) {
         final qty = _qtyOf(e.id);
         return ExtraSelection(
           extraId: e.id,
@@ -90,8 +90,7 @@ class _ExtrasSelectionSheetState extends State<ExtrasSelectionSheet> {
           unitPrice: e.price,
           totalPrice: e.price * qty,
         );
-      })
-      .toList();
+      }).toList();
 
   double get _basePrice =>
       widget.basePrice ??
@@ -369,7 +368,6 @@ class _ExtraItem extends StatelessWidget {
     );
   }
 }
-
 
 /// Small square +/- control for the extras stepper.
 class _StepButton extends StatelessWidget {

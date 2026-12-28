@@ -13,7 +13,8 @@ class OfflineStorageService {
     try {
       _database = await _initDatabase();
       _isInitialized = true;
-      developer.log('OfflineStorageService initialized', name: 'OfflineStorage');
+      developer.log('OfflineStorageService initialized',
+          name: 'OfflineStorage');
     } catch (e) {
       developer.log('Failed to init database: $e', name: 'OfflineStorage');
     }
@@ -36,7 +37,8 @@ class OfflineStorageService {
       path,
       version: 2,
       onCreate: (db, version) async {
-        developer.log('Creating new database tables...', name: 'OfflineStorage');
+        developer.log('Creating new database tables...',
+            name: 'OfflineStorage');
 
         await db.execute('''
           CREATE TABLE offline_users (
@@ -85,8 +87,8 @@ class OfflineStorageService {
         developer.log('Upgrading database from $oldVersion to $newVersion',
             name: 'OfflineStorage');
         if (oldVersion < 2) {
-          await db
-              .execute('ALTER TABLE restaurant_info ADD COLUMN last_selected INTEGER DEFAULT 0');
+          await db.execute(
+              'ALTER TABLE restaurant_info ADD COLUMN last_selected INTEGER DEFAULT 0');
           await db.execute('''
             CREATE TABLE IF NOT EXISTS app_preferences (
               key TEXT PRIMARY KEY,
@@ -98,7 +100,8 @@ class OfflineStorageService {
     );
   }
 
-  static Future<void> saveSelectedRestaurant(Map<String, dynamic> restaurant) async {
+  static Future<void> saveSelectedRestaurant(
+      Map<String, dynamic> restaurant) async {
     final db = await database;
     await db.insert(
       'restaurant_info',
@@ -133,7 +136,8 @@ class OfflineStorageService {
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
 
-    developer.log('Saved selected restaurant: ${restaurant['name']}', name: 'OfflineStorage');
+    developer.log('Saved selected restaurant: ${restaurant['name']}',
+        name: 'OfflineStorage');
   }
 
   static Future<Map<String, dynamic>?> getSelectedRestaurant() async {
@@ -166,7 +170,8 @@ class OfflineStorageService {
   static Future<void> clearSelectedRestaurant() async {
     final db = await database;
     await db.update('restaurant_info', {'last_selected': 0});
-    await db.delete('app_preferences', where: 'key = ?', whereArgs: ['last_restaurant_slug']);
+    await db.delete('app_preferences',
+        where: 'key = ?', whereArgs: ['last_restaurant_slug']);
   }
 
   static Future<String?> getRestaurantIdBySlug(String slug) async {
@@ -192,7 +197,8 @@ class OfflineStorageService {
   }
 
   // ========== OFFLINE USERS (for login) ==========
-  static Future<void> saveOfflineUsers(List<Map<String, dynamic>> users, String restaurantId) async {
+  static Future<void> saveOfflineUsers(
+      List<Map<String, dynamic>> users, String restaurantId) async {
     final db = await database;
     await db.transaction((txn) async {
       for (final user in users) {
@@ -213,11 +219,13 @@ class OfflineStorageService {
         );
       }
     });
-    developer.log('Saved ${users.length} offline users for restaurant $restaurantId',
+    developer.log(
+        'Saved ${users.length} offline users for restaurant $restaurantId',
         name: 'OfflineStorage');
   }
 
-  static Future<Map<String, dynamic>?> getUserByPin(String pin, String restaurantId) async {
+  static Future<Map<String, dynamic>?> getUserByPin(
+      String pin, String restaurantId) async {
     final db = await database;
     final result = await db.query(
       'offline_users',
@@ -229,7 +237,8 @@ class OfflineStorageService {
     return result.first;
   }
 
-  static Future<void> addSingleOfflineUser(Map<String, dynamic> user, String restaurantId) async {
+  static Future<void> addSingleOfflineUser(
+      Map<String, dynamic> user, String restaurantId) async {
     final db = await database;
     await db.insert(
       'offline_users',
@@ -288,7 +297,8 @@ class OfflineStorageService {
     await db.delete('pending_orders', where: 'synced = 1');
   }
 
-  static Future<void> saveRestaurantInfo(Map<String, dynamic> restaurant) async {
+  static Future<void> saveRestaurantInfo(
+      Map<String, dynamic> restaurant) async {
     final db = await database;
     await db.insert(
       'restaurant_info',

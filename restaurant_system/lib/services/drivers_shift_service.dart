@@ -4,7 +4,8 @@ import 'shift_service.dart';
 class DriversShiftService {
   /// All drivers who had assigned delivery orders in the current/last shift.
   static Future<List<DriverShiftSummary>> getDriversInShift(
-      String branchId) async {
+    String branchId,
+  ) async {
     if (branchId.isEmpty) return [];
     final shiftRange = await ShiftService.getDisplayShiftRange(branchId);
     if (shiftRange == null) return [];
@@ -15,7 +16,8 @@ class DriversShiftService {
         ? DateTime.now().millisecondsSinceEpoch
         : shiftRange.end.millisecondsSinceEpoch;
 
-    final rows = await db.rawQuery('''
+    final rows = await db.rawQuery(
+      '''
       SELECT
         o.id,
         o.order_number,
@@ -37,7 +39,9 @@ class DriversShiftService {
         AND o.last_modified <= ?
         AND o.status NOT IN ('CANCELLED', 'REJECTED')
       ORDER BY o.last_modified ASC
-    ''', [branchId, startMs, endMs]);
+    ''',
+      [branchId, startMs, endMs],
+    );
 
     if (rows.isEmpty) return [];
 
@@ -47,7 +51,8 @@ class DriversShiftService {
       final driverName = row['driver_name'] as String? ?? 'سائق غير محدد';
       final isPaid = (row['is_paid'] as int? ?? 0) == 1;
       final total = (row['total'] as num? ?? 0).toDouble();
-      final orderNumber = (row['simple_order_number'] as String?)?.isNotEmpty == true
+      final orderNumber =
+          (row['simple_order_number'] as String?)?.isNotEmpty == true
           ? row['simple_order_number'] as String
           : (row['order_number'] as String? ?? '');
       final createdMs = row['last_modified'] as int? ?? 0;
@@ -61,14 +66,16 @@ class DriversShiftService {
         ),
       );
 
-      map[driverId]!.orders.add(DriverOrder(
-        orderId: row['id'] as String,
-        orderNumber: orderNumber,
-        customerName: row['customer_name'] as String? ?? '',
-        total: total,
-        isPaid: isPaid,
-        createdAt: DateTime.fromMillisecondsSinceEpoch(createdMs),
-      ));
+      map[driverId]!.orders.add(
+        DriverOrder(
+          orderId: row['id'] as String,
+          orderNumber: orderNumber,
+          customerName: row['customer_name'] as String? ?? '',
+          total: total,
+          isPaid: isPaid,
+          createdAt: DateTime.fromMillisecondsSinceEpoch(createdMs),
+        ),
+      );
     }
 
     return map.values.toList()

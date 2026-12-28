@@ -128,7 +128,10 @@ class _PrinterSettingsDialogState extends State<PrinterSettingsDialog> {
       ps.invalidatePrinterCache();
       if (mounted) setState(() => _printers = updated);
     } catch (e) {
-      Log.e('PrinterSettingsDia', 'Printer delete server call failed ($e) — deleting locally');
+      Log.e(
+        'PrinterSettingsDia',
+        'Printer delete server call failed ($e) — deleting locally',
+      );
       try {
         final prefs = await SharedPreferences.getInstance();
         final updated = _printers.where((p) => p['id'] != id).toList();
@@ -288,17 +291,19 @@ class _MaintenancePanelState extends State<_MaintenancePanel> {
     });
     try {
       await action();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _busy = false;
           _result = 'تم ✓';
         });
+      }
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _busy = false;
           _result = 'خطأ: $e';
         });
+      }
     }
   }
 
@@ -494,11 +499,12 @@ class _StatusCheckerDialogState extends State<_StatusCheckerDialog> {
     // getPrinterStatus uses PowerShell in a child process, so it cannot
     // freeze the Flutter UI even if the Windows spooler is unresponsive.
     final s = await PrintService.getPrinterStatus(_selected!);
-    if (mounted)
+    if (mounted) {
       setState(() {
         _checking = false;
         _status = s;
       });
+    }
   }
 
   Widget _statusRow(String label, bool ok, String? detail) {
@@ -1098,7 +1104,10 @@ class _PrinterFormDialogState extends State<_PrinterFormDialog> {
       // Server unreachable — printer setup shouldn't require a live
       // connection, so fall back to saving the printer straight into the
       // local cache the app already reads from (cached_printers_json).
-      Log.e('PrinterSettingsDia', 'Printer save server call failed ($e) — saving locally');
+      Log.e(
+        'PrinterSettingsDia',
+        'Printer save server call failed ($e) — saving locally',
+      );
       try {
         final prefs = await SharedPreferences.getInstance();
         final cached = prefs.getString(_kPrintersKey);

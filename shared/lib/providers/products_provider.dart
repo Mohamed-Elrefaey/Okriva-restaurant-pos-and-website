@@ -332,9 +332,10 @@ class ProductsProvider extends ChangeNotifier {
         final match = await db.query('restaurant',
             columns: ['id'], where: 'id = ?', whereArgs: [fromAuth], limit: 1);
         if (match.isNotEmpty) return fromAuth;
-        Log.w('Products',
+        Log.w(
+            'Products',
             'restaurantId "$fromAuth" from the session is not a local '
-            'restaurant row — using the local one instead');
+                'restaurant row — using the local one instead');
       }
       final rows = await db.query('restaurant', columns: ['id'], limit: 1);
       if (rows.isNotEmpty) return rows.first['id'] as String?;

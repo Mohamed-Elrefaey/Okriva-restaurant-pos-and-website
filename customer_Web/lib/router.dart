@@ -39,7 +39,8 @@ final GoRouter goRouter = GoRouter(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, size: 64, color: Colors.red),
+            const Icon(Icons.error_outline_rounded,
+                size: 64, color: Colors.red),
             const SizedBox(height: 16),
             Text('الصفحة غير موجودة: ${state.uri}'),
             const SizedBox(height: 16),

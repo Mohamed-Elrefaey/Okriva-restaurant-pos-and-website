@@ -58,9 +58,11 @@ class EscPosHelper {
       0x0A,
       ..._emphOff,
       ..._hR(),
-      ...utf8Bytes(order.simpleOrderNumber.isNotEmpty
-          ? order.simpleOrderNumber
-          : order.orderNumber),
+      ...utf8Bytes(
+        order.simpleOrderNumber.isNotEmpty
+            ? order.simpleOrderNumber
+            : order.orderNumber,
+      ),
       0x0A,
       ..._feed1,
       ...utf8Bytes(order.createdAt.toIso8601String()),
@@ -79,8 +81,10 @@ class EscPosHelper {
           0x0A,
         ],
         for (final ex in item.extras) ...[
-          ...utf8Bytes('  + ${ex.extraName}'
-              '${ex.quantity > 1 ? ' ×${ex.quantity}' : ''}'),
+          ...utf8Bytes(
+            '  + ${ex.extraName}'
+            '${ex.quantity > 1 ? ' ×${ex.quantity}' : ''}',
+          ),
           0x0A,
         ],
         if (item.notes != null && item.notes!.isNotEmpty) ...[
@@ -107,10 +111,7 @@ class EscPosHelper {
     List<String>? phoneNumbers,
     Map<String, String> categories = const {},
   }) async {
-    final bytes = <int>[
-      ..._init,
-      ..._setCp864,
-    ];
+    final bytes = <int>[..._init, ..._setCp864];
 
     final isDelivery = order.type.toUpperCase() == 'DELIVERY';
     final displayNum = order.simpleOrderNumber.isNotEmpty
@@ -125,7 +126,11 @@ class EscPosHelper {
     }
 
     if (phoneNumbers != null && phoneNumbers.isNotEmpty) {
-      bytes.addAll([..._alignCenter, ...utf8Bytes(phoneNumbers.join(' | ')), 0x0A]);
+      bytes.addAll([
+        ..._alignCenter,
+        ...utf8Bytes(phoneNumbers.join(' | ')),
+        0x0A,
+      ]);
     }
 
     bytes.addAll(_hR());
@@ -147,14 +152,12 @@ class EscPosHelper {
       bytes.addAll(utf8Bytes('الاسم: ${order.customerName}'));
       bytes.add(0x0A);
     }
-    if (order.customerPhone.isNotEmpty &&
-        order.customerPhone != '0000000000') {
+    if (order.customerPhone.isNotEmpty && order.customerPhone != '0000000000') {
       bytes.addAll(utf8Bytes('الهاتف: ${order.customerPhone}'));
       bytes.add(0x0A);
     }
     if (isDelivery) {
-      if (order.deliveryAddress != null &&
-          order.deliveryAddress!.isNotEmpty) {
+      if (order.deliveryAddress != null && order.deliveryAddress!.isNotEmpty) {
         bytes.addAll(utf8Bytes('العنوان: ${order.deliveryAddress}'));
         bytes.add(0x0A);
       }
@@ -172,12 +175,14 @@ class EscPosHelper {
     bytes.addAll([..._emphOff]);
 
     for (final item in order.items) {
-      bytes.addAll(utf8Bytes(
-        '${item.productName.padRight(20).substring(0, 20)}'
-        '${item.quantity.toString().padLeft(3)}'
-        '${_formatPrice(item.unitPrice).padLeft(6)}'
-        '${_formatPrice(item.totalPrice).padLeft(6)}',
-      ));
+      bytes.addAll(
+        utf8Bytes(
+          '${item.productName.padRight(20).substring(0, 20)}'
+          '${item.quantity.toString().padLeft(3)}'
+          '${_formatPrice(item.unitPrice).padLeft(6)}'
+          '${_formatPrice(item.totalPrice).padLeft(6)}',
+        ),
+      );
       bytes.add(0x0A);
       // Category + size + weight on one line under the product name.
       final info = _infoLine(item, categories);
@@ -186,11 +191,13 @@ class EscPosHelper {
         bytes.add(0x0A);
       }
       for (final ex in item.extras) {
-        bytes.addAll(utf8Bytes(
-          '  + ${ex.extraName}'
-          '${ex.quantity > 1 ? ' ×${ex.quantity}' : ''}'
-          '  ${_formatPrice(ex.totalPrice)}',
-        ));
+        bytes.addAll(
+          utf8Bytes(
+            '  + ${ex.extraName}'
+            '${ex.quantity > 1 ? ' ×${ex.quantity}' : ''}'
+            '  ${_formatPrice(ex.totalPrice)}',
+          ),
+        );
         bytes.add(0x0A);
       }
     }
@@ -298,7 +305,7 @@ class EscPosHelper {
           item.sizeName != null &&
           item.sizeName!.trim().isNotEmpty)
         item.sizeName!.trim(),
-      if (weightText != null) weightText,
+      ?weightText,
     ];
     if (parts.isEmpty) return null;
     return parts.join(' — ');

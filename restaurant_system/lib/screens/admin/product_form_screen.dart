@@ -377,9 +377,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
               ),
             ),
             child: _isUploadingImage
-                ? Column(
+                ? const Column(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
+                    children: [
                       CircularProgressIndicator(color: Colors.orange),
                       SizedBox(height: 10),
                       Text(

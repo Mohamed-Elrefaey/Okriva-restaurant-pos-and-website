@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:quickserve_shared/utils/constants.dart';
 import 'package:quickserve_shared/models/web_order_model.dart';
@@ -27,7 +26,8 @@ class CustomerSocketService {
       if (_currentOrderId != null &&
           eventId != null &&
           eventId != _currentOrderId) {
-        Log.d('CustomerSocket', '↩️ Ignoring $label for $eventId (tracking $_currentOrderId)');
+        Log.d('CustomerSocket',
+            '↩️ Ignoring $label for $eventId (tracking $_currentOrderId)');
         return;
       }
       _orderStatusController.add(WebOrder.fromJson(rawMap));

@@ -53,8 +53,8 @@ class CatalogImageCache {
   /// skip anything already on disk without touching the network at all.
   static Future<File?> _download(File file, String imageUrl) async {
     try {
-      final request = await HttpClient()
-          .getUrl(Uri.parse(UrlHelper.fixImageUrl(imageUrl)));
+      final request =
+          await HttpClient().getUrl(Uri.parse(UrlHelper.fixImageUrl(imageUrl)));
       final response = await request.close();
       if (response.statusCode != 200) {
         // Logged rather than swallowed: a silent catch here is why a missing

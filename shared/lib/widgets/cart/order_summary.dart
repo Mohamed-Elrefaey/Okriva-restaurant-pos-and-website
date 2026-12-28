@@ -39,25 +39,25 @@ class OrderSummary extends StatelessWidget {
                     Text('${item.totalPrice.toStringAsFixed(0)} ج.م'),
                   ]),
                   ...item.extras.map((extra) => Padding(
-                    padding: const EdgeInsets.only(top: 2, right: 8),
-                    child: Row(children: [
-                      Expanded(
-                        child: Text(
-                          '+ ${extra.extraName}'
-                          '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
-                          style: TextStyle(
-                              fontSize: 11, color: Colors.orange[700]),
-                        ),
-                      ),
-                      Text(
-                        // The line's own total, so two helpings do not read
-                        // as the price of one.
-                        '+${extra.totalPrice.toStringAsFixed(0)} ج.م',
-                        style: TextStyle(
-                            fontSize: 11, color: Colors.orange[700]),
-                      ),
-                    ]),
-                  )),
+                        padding: const EdgeInsets.only(top: 2, right: 8),
+                        child: Row(children: [
+                          Expanded(
+                            child: Text(
+                              '+ ${extra.extraName}'
+                              '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
+                              style: TextStyle(
+                                  fontSize: 11, color: Colors.orange[700]),
+                            ),
+                          ),
+                          Text(
+                            // The line's own total, so two helpings do not read
+                            // as the price of one.
+                            '+${extra.totalPrice.toStringAsFixed(0)} ج.م',
+                            style: TextStyle(
+                                fontSize: 11, color: Colors.orange[700]),
+                          ),
+                        ]),
+                      )),
                 ],
               ),
             );

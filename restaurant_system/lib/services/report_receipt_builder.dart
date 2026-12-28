@@ -1,5 +1,4 @@
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:restaurant_system/services/local_database.dart';
@@ -13,7 +12,7 @@ class ReportReceiptBuilder {
 
   static Future<pw.ThemeData> _theme() async {
     _regular ??= await ReceiptFonts.regular();
-    _bold    ??= await ReceiptFonts.bold();
+    _bold ??= await ReceiptFonts.bold();
     return pw.ThemeData.withFont(base: _regular!, bold: _bold!);
   }
 
@@ -28,36 +27,39 @@ class ReportReceiptBuilder {
     required List<Map<String, dynamic>> expenses,
     required double totalExpenses,
     required double netProfit,
-    bool includeOrders   = true,
+    bool includeOrders = true,
     bool includeProducts = true,
-    bool includeRevenue  = true,
+    bool includeRevenue = true,
     bool includeExpenses = true,
   }) async {
     final productsResult = includeProducts
         ? await LocalDatabase.getReportsProducts(branchId, startDate, endDate)
         : <String, dynamic>{};
     final products = List<Map<String, dynamic>>.from(
-        (productsResult['products'] as List?) ?? []);
+      (productsResult['products'] as List?) ?? [],
+    );
 
     final summary = (dashboardData['summary'] as Map<String, dynamic>?) ?? {};
     final ordersByType = List<Map<String, dynamic>>.from(
-        (dashboardData['ordersByType'] as List?) ?? []);
+      (dashboardData['ordersByType'] as List?) ?? [],
+    );
     final ordersByStatus = List<Map<String, dynamic>>.from(
-        (dashboardData['ordersByStatus'] as List?) ?? []);
+      (dashboardData['ordersByStatus'] as List?) ?? [],
+    );
 
     final pdfBytes = await _buildPdf(
-      startDate:       startDate,
-      endDate:         endDate,
-      summary:         summary,
-      ordersByType:    ordersByType,
-      ordersByStatus:  ordersByStatus,
-      products:        products,
-      expenses:        expenses,
-      totalExpenses:   totalExpenses,
-      netProfit:       netProfit,
-      includeOrders:   includeOrders,
+      startDate: startDate,
+      endDate: endDate,
+      summary: summary,
+      ordersByType: ordersByType,
+      ordersByStatus: ordersByStatus,
+      products: products,
+      expenses: expenses,
+      totalExpenses: totalExpenses,
+      netProfit: netProfit,
+      includeOrders: includeOrders,
       includeProducts: includeProducts,
-      includeRevenue:  includeRevenue,
+      includeRevenue: includeRevenue,
       includeExpenses: includeExpenses,
     );
 
@@ -76,9 +78,9 @@ class ReportReceiptBuilder {
     required List<Map<String, dynamic>> expenses,
     required double totalExpenses,
     required double netProfit,
-    bool includeOrders   = true,
+    bool includeOrders = true,
     bool includeProducts = true,
-    bool includeRevenue  = true,
+    bool includeRevenue = true,
     bool includeExpenses = true,
   }) async {
     final doc = pw.Document(theme: await _theme());
@@ -87,24 +89,33 @@ class ReportReceiptBuilder {
     // clips to a single physical page, silently dropping everything below the
     // fold (e.g. a long products-sold list). MultiPage paginates so nothing
     // is lost.
-    doc.addPage(pw.MultiPage(
-      pageFormat: const PdfPageFormat(72.1 * PdfPageFormat.mm, 200 * PdfPageFormat.mm),
-      margin: const pw.EdgeInsets.only(left: 2, right: 2, bottom: 6),
-      textDirection: pw.TextDirection.rtl,
-      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-      build: (_) => [
-        _buildHeader(startDate, endDate),
-        if (includeOrders)   _buildOrdersSummary(summary, ordersByType, ordersByStatus),
-        if (includeProducts) _buildProductsSold(products),
-        if (includeRevenue)  _buildRevenueSummary(summary),
-        if (includeExpenses) _buildExpensesSection(expenses, totalExpenses),
-        if (includeRevenue && includeExpenses)
-          _buildNetProfitSection(summary, totalExpenses, netProfit),
-        _buildFooter(),
-      ],
-    ));
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: const PdfPageFormat(
+          72.1 * PdfPageFormat.mm,
+          200 * PdfPageFormat.mm,
+        ),
+        margin: const pw.EdgeInsets.only(left: 2, right: 2, bottom: 6),
+        textDirection: pw.TextDirection.rtl,
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        build: (_) => [
+          _buildHeader(startDate, endDate),
+          if (includeOrders)
+            _buildOrdersSummary(summary, ordersByType, ordersByStatus),
+          if (includeProducts) _buildProductsSold(products),
+          if (includeRevenue) _buildRevenueSummary(summary),
+          if (includeExpenses) _buildExpensesSection(expenses, totalExpenses),
+          if (includeRevenue && includeExpenses)
+            _buildNetProfitSection(summary, totalExpenses, netProfit),
+          _buildFooter(),
+        ],
+      ),
+    );
     final bytes = await doc.save();
-    Log.d('ReportReceiptBuild', '🖨️ Sales report PDF: ${bytes.length} bytes (MultiPage, paginated)');
+    Log.d(
+      'ReportReceiptBuild',
+      '🖨️ Sales report PDF: ${bytes.length} bytes (MultiPage, paginated)',
+    );
     return bytes;
   }
 
@@ -154,14 +165,14 @@ class ReportReceiptBuilder {
     int completed = 0, cancelled = 0;
     for (final s in ordersByStatus) {
       final status = (s['status'] as String? ?? '').toUpperCase();
-      final count  = (s['_count'] as num?)?.toInt() ?? 0;
+      final count = (s['_count'] as num?)?.toInt() ?? 0;
       if (status == 'COMPLETED') completed += count;
       if (status == 'CANCELLED' || status == 'REJECTED') cancelled += count;
     }
 
     int delivery = 0, pickup = 0, dineIn = 0;
     for (final t in ordersByType) {
-      final type  = (t['type'] as String? ?? '').toUpperCase();
+      final type = (t['type'] as String? ?? '').toUpperCase();
       final count = (t['_count'] as num?)?.toInt() ?? 0;
       if (type == 'DELIVERY') delivery += count;
       if (type.contains('PICKUP')) pickup += count;
@@ -175,11 +186,11 @@ class ReportReceiptBuilder {
         _thinSep(),
         pw.SizedBox(height: 2),
         _infoRow('إجمالي الطلبات', '$totalOrders'),
-        _infoRow('مكتمل',          '$completed'),
-        _infoRow('ملغي / مرفوض',   '$cancelled'),
-        _infoRow('توصيل',          '$delivery'),
-        _infoRow('استلام',         '$pickup'),
-        _infoRow('صالة',           '$dineIn'),
+        _infoRow('مكتمل', '$completed'),
+        _infoRow('ملغي / مرفوض', '$cancelled'),
+        _infoRow('توصيل', '$delivery'),
+        _infoRow('استلام', '$pickup'),
+        _infoRow('صالة', '$dineIn'),
         pw.SizedBox(height: 4),
         _thickSep(),
         pw.SizedBox(height: 3),
@@ -192,10 +203,15 @@ class ReportReceiptBuilder {
   static pw.Widget _buildProductsSold(List<Map<String, dynamic>> products) {
     if (products.isEmpty) return pw.SizedBox.shrink();
 
-    final totalQty = products.fold<int>(0,
-        (s, p) => s + (((p['_sum'] as Map?)?['quantity'] as num?)?.toInt() ?? 0));
-    final totalRev = products.fold<double>(0.0,
-        (s, p) => s + (((p['_sum'] as Map?)?['totalPrice'] as num?)?.toDouble() ?? 0.0));
+    final totalQty = products.fold<int>(
+      0,
+      (s, p) => s + (((p['_sum'] as Map?)?['quantity'] as num?)?.toInt() ?? 0),
+    );
+    final totalRev = products.fold<double>(
+      0.0,
+      (s, p) =>
+          s + (((p['_sum'] as Map?)?['totalPrice'] as num?)?.toDouble() ?? 0.0),
+    );
 
     pw.TextStyle hStyle() =>
         pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold);
@@ -206,18 +222,21 @@ class ReportReceiptBuilder {
       children: [
         _sectionTitle('المنتجات المباعة'),
         pw.Table(
-          border: pw.TableBorder(
-            top:              const pw.BorderSide(width: 0.8),
-            bottom:           const pw.BorderSide(width: 0.8),
-            left:             pw.BorderSide.none,
-            right:            pw.BorderSide.none,
-            horizontalInside: const pw.BorderSide(width: 0.4, color: PdfColors.grey400),
-            verticalInside:   const pw.BorderSide(width: 0.4),
+          border: const pw.TableBorder(
+            top: pw.BorderSide(width: 0.8),
+            bottom: pw.BorderSide(width: 0.8),
+            left: pw.BorderSide.none,
+            right: pw.BorderSide.none,
+            horizontalInside: pw.BorderSide(
+              width: 0.4,
+              color: PdfColors.grey400,
+            ),
+            verticalInside: pw.BorderSide(width: 0.4),
           ),
           columnWidths: const {
-            0: pw.FlexColumnWidth(),     // المنتج
-            1: pw.FixedColumnWidth(18),  // كم
-            2: pw.FixedColumnWidth(38),  // إيراد
+            0: pw.FlexColumnWidth(), // المنتج
+            1: pw.FixedColumnWidth(18), // كم
+            2: pw.FixedColumnWidth(38), // إيراد
           },
           children: [
             pw.TableRow(
@@ -226,27 +245,32 @@ class ReportReceiptBuilder {
               ),
               children: [
                 _tCell('المنتج', hStyle(), pw.TextAlign.right),
-                _tCell('كم',    hStyle(), pw.TextAlign.center),
+                _tCell('كم', hStyle(), pw.TextAlign.center),
                 _tCell('إيراد', hStyle(), pw.TextAlign.left),
               ],
             ),
             ...products.map((p) {
               final name = p['productName'] as String? ?? '';
-              final qty  = ((p['_sum'] as Map?)?['quantity']   as num?)?.toInt()    ?? 0;
-              final rev  = ((p['_sum'] as Map?)?['totalPrice'] as num?)?.toDouble() ?? 0.0;
-              return pw.TableRow(children: [
-                _tCell(name,         dStyle(), pw.TextAlign.right),
-                _tCell('$qty',       dStyle(), pw.TextAlign.center),
-                _tCell(_fmtNum(rev), dStyle(), pw.TextAlign.left),
-              ]);
+              final qty =
+                  ((p['_sum'] as Map?)?['quantity'] as num?)?.toInt() ?? 0;
+              final rev =
+                  ((p['_sum'] as Map?)?['totalPrice'] as num?)?.toDouble() ??
+                  0.0;
+              return pw.TableRow(
+                children: [
+                  _tCell(name, dStyle(), pw.TextAlign.right),
+                  _tCell('$qty', dStyle(), pw.TextAlign.center),
+                  _tCell(_fmtNum(rev), dStyle(), pw.TextAlign.left),
+                ],
+              );
             }),
             pw.TableRow(
               decoration: const pw.BoxDecoration(
                 border: pw.Border(top: pw.BorderSide(width: 0.8)),
               ),
               children: [
-                _tCell('الإجمالي',       hStyle(), pw.TextAlign.right),
-                _tCell('$totalQty',      hStyle(), pw.TextAlign.center),
+                _tCell('الإجمالي', hStyle(), pw.TextAlign.right),
+                _tCell('$totalQty', hStyle(), pw.TextAlign.center),
                 _tCell(_fmtNum(totalRev), hStyle(), pw.TextAlign.left),
               ],
             ),
@@ -263,8 +287,8 @@ class ReportReceiptBuilder {
 
   static pw.Widget _buildRevenueSummary(Map<String, dynamic> summary) {
     final totalRevenue = (summary['totalRevenue'] as num?)?.toDouble() ?? 0.0;
-    final totalPaid    = (summary['totalPaid']    as num?)?.toDouble() ?? 0.0;
-    final totalUnpaid  = (summary['totalUnpaid']  as num?)?.toDouble() ?? 0.0;
+    final totalPaid = (summary['totalPaid'] as num?)?.toDouble() ?? 0.0;
+    final totalUnpaid = (summary['totalUnpaid'] as num?)?.toDouble() ?? 0.0;
 
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -272,9 +296,9 @@ class ReportReceiptBuilder {
         _sectionTitle('الإيرادات'),
         _thinSep(),
         pw.SizedBox(height: 2),
-        _infoRow('محصّل',              _fmtNum(totalPaid)),
-        _infoRow('غير محصّل',          _fmtNum(totalUnpaid)),
-        _infoRow('إجمالي الإيرادات',   _fmtNum(totalRevenue), bold: true),
+        _infoRow('محصّل', _fmtNum(totalPaid)),
+        _infoRow('غير محصّل', _fmtNum(totalUnpaid)),
+        _infoRow('إجمالي الإيرادات', _fmtNum(totalRevenue), bold: true),
         pw.SizedBox(height: 4),
         _thickSep(),
         pw.SizedBox(height: 3),
@@ -298,7 +322,7 @@ class ReportReceiptBuilder {
           pw.Center(
             child: pw.Text(
               'لا توجد مصروفات في هذه الفترة',
-              style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
               textDirection: pw.TextDirection.rtl,
             ),
           ),
@@ -318,18 +342,21 @@ class ReportReceiptBuilder {
       children: [
         _sectionTitle('المصروفات'),
         pw.Table(
-          border: pw.TableBorder(
-            top:              const pw.BorderSide(width: 0.8),
-            bottom:           const pw.BorderSide(width: 0.8),
-            left:             pw.BorderSide.none,
-            right:            pw.BorderSide.none,
-            horizontalInside: const pw.BorderSide(width: 0.4, color: PdfColors.grey400),
-            verticalInside:   const pw.BorderSide(width: 0.4),
+          border: const pw.TableBorder(
+            top: pw.BorderSide(width: 0.8),
+            bottom: pw.BorderSide(width: 0.8),
+            left: pw.BorderSide.none,
+            right: pw.BorderSide.none,
+            horizontalInside: pw.BorderSide(
+              width: 0.4,
+              color: PdfColors.grey400,
+            ),
+            verticalInside: pw.BorderSide(width: 0.4),
           ),
           columnWidths: const {
-            0: pw.FlexColumnWidth(),     // الاسم
-            1: pw.FixedColumnWidth(28),  // التصنيف
-            2: pw.FixedColumnWidth(30),  // المبلغ
+            0: pw.FlexColumnWidth(), // الاسم
+            1: pw.FixedColumnWidth(28), // التصنيف
+            2: pw.FixedColumnWidth(30), // المبلغ
           },
           children: [
             pw.TableRow(
@@ -337,28 +364,30 @@ class ReportReceiptBuilder {
                 border: pw.Border(bottom: pw.BorderSide(width: 0.8)),
               ),
               children: [
-                _tCell('الاسم',   hStyle(), pw.TextAlign.right),
+                _tCell('الاسم', hStyle(), pw.TextAlign.right),
                 _tCell('التصنيف', hStyle(), pw.TextAlign.right),
-                _tCell('المبلغ',  hStyle(), pw.TextAlign.left),
+                _tCell('المبلغ', hStyle(), pw.TextAlign.left),
               ],
             ),
             ...expenses.map((e) {
-              final name     = e['name']     as String? ?? '';
+              final name = e['name'] as String? ?? '';
               final category = e['category'] as String? ?? '';
-              final amount   = (e['amount']  as num).toDouble();
-              return pw.TableRow(children: [
-                _tCell(name,            dStyle(), pw.TextAlign.right),
-                _tCell(category,        dStyle(), pw.TextAlign.right),
-                _tCell(_fmtNum(amount), dStyle(), pw.TextAlign.left),
-              ]);
+              final amount = (e['amount'] as num).toDouble();
+              return pw.TableRow(
+                children: [
+                  _tCell(name, dStyle(), pw.TextAlign.right),
+                  _tCell(category, dStyle(), pw.TextAlign.right),
+                  _tCell(_fmtNum(amount), dStyle(), pw.TextAlign.left),
+                ],
+              );
             }),
             pw.TableRow(
               decoration: const pw.BoxDecoration(
                 border: pw.Border(top: pw.BorderSide(width: 0.8)),
               ),
               children: [
-                _tCell('الإجمالي',           hStyle(), pw.TextAlign.right),
-                _tCell('',                   hStyle(), pw.TextAlign.right),
+                _tCell('الإجمالي', hStyle(), pw.TextAlign.right),
+                _tCell('', hStyle(), pw.TextAlign.right),
                 _tCell(_fmtNum(totalExpenses), hStyle(), pw.TextAlign.left),
               ],
             ),
@@ -387,8 +416,8 @@ class ReportReceiptBuilder {
         _sectionTitle('صافي الربح'),
         _thinSep(),
         pw.SizedBox(height: 2),
-        _infoRow('إجمالي الإيرادات',  _fmtNum(totalRevenue)),
-        _infoRow('إجمالي المصروفات',  '− ${_fmtNum(totalExpenses)}'),
+        _infoRow('إجمالي الإيرادات', _fmtNum(totalRevenue)),
+        _infoRow('إجمالي المصروفات', '− ${_fmtNum(totalExpenses)}'),
         pw.SizedBox(height: 2),
         _thickSep(),
         pw.SizedBox(height: 3),
@@ -436,24 +465,24 @@ class ReportReceiptBuilder {
   // ── Shared widget helpers ────────────────────────────────────────
 
   static pw.Widget _sectionTitle(String title) => pw.Padding(
-        padding: const pw.EdgeInsets.only(top: 3, bottom: 2),
-        child: pw.Text(
-          title,
-          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
-          textDirection: pw.TextDirection.rtl,
-          textAlign: pw.TextAlign.right,
-        ),
-      );
+    padding: const pw.EdgeInsets.only(top: 3, bottom: 2),
+    child: pw.Text(
+      title,
+      style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      textDirection: pw.TextDirection.rtl,
+      textAlign: pw.TextAlign.right,
+    ),
+  );
 
   static pw.Widget _thinSep() => pw.Container(
-        height: 0.8,
-        decoration: const pw.BoxDecoration(color: PdfColors.grey500),
-      );
+    height: 0.8,
+    decoration: const pw.BoxDecoration(color: PdfColors.grey500),
+  );
 
   static pw.Widget _thickSep() => pw.Container(
-        height: 1.5,
-        decoration: const pw.BoxDecoration(color: PdfColors.black),
-      );
+    height: 1.5,
+    decoration: const pw.BoxDecoration(color: PdfColors.black),
+  );
 
   static pw.Widget _infoRow(String label, String value, {bool bold = false}) {
     final style = pw.TextStyle(
@@ -472,8 +501,7 @@ class ReportReceiptBuilder {
     );
   }
 
-  static pw.Widget _tCell(
-      String text, pw.TextStyle style, pw.TextAlign align) {
+  static pw.Widget _tCell(String text, pw.TextStyle style, pw.TextAlign align) {
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 2, horizontal: 2),
       child: pw.Text(

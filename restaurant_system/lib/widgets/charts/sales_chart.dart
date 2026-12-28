@@ -27,22 +27,30 @@ class _SalesChartState extends State<SalesChart> {
 
   double get _maxRevenue {
     if (_sortedEntries.isEmpty) return 1000;
-    final max = _sortedEntries.map((e) => e.value).reduce((a, b) => a > b ? a : b);
+    final max = _sortedEntries
+        .map((e) => e.value)
+        .reduce((a, b) => a > b ? a : b);
     return max * 1.2;
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textSecondary = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
-    final gridColor = isDark ? const Color(0xFF374151) : const Color(0xFFE5E7EB);
+    final textSecondary = isDark
+        ? const Color(0xFF9CA3AF)
+        : const Color(0xFF6B7280);
+    final gridColor = isDark
+        ? const Color(0xFF374151)
+        : const Color(0xFFE5E7EB);
 
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1F2937) : Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isDark ? const Color(0xFF374151) : const Color(0xFFE5E7EB)),
+        border: Border.all(
+          color: isDark ? const Color(0xFF374151) : const Color(0xFFE5E7EB),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -55,7 +63,11 @@ class _SalesChartState extends State<SalesChart> {
                   color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.timeline, color: Color(0xFF4F46E5), size: 18),
+                child: const Icon(
+                  Icons.timeline,
+                  color: Color(0xFF4F46E5),
+                  size: 18,
+                ),
               ),
               const SizedBox(width: 12),
               Text(
@@ -90,14 +102,16 @@ class _SalesChartState extends State<SalesChart> {
                       show: true,
                       drawVerticalLine: false,
                       horizontalInterval: _maxRevenue > 0 ? _maxRevenue / 5 : 1,
-                      getDrawingHorizontalLine: (value) => FlLine(
-                        color: gridColor,
-                        strokeWidth: 0.5,
-                      ),
+                      getDrawingHorizontalLine: (value) =>
+                          FlLine(color: gridColor, strokeWidth: 0.5),
                     ),
                     titlesData: FlTitlesData(
-                      topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                      rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
                       leftTitles: AxisTitles(
                         sideTitles: SideTitles(
                           showTitles: true,
@@ -108,7 +122,10 @@ class _SalesChartState extends State<SalesChart> {
                               padding: const EdgeInsets.only(left: 4),
                               child: Text(
                                 '${value.toInt()}',
-                                style: TextStyle(fontSize: 10, color: textSecondary),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: textSecondary,
+                                ),
                               ),
                             );
                           },
@@ -124,16 +141,26 @@ class _SalesChartState extends State<SalesChart> {
                             if (index < 0 || index >= _sortedEntries.length) {
                               return const SizedBox.shrink();
                             }
-                            final day = DateFormat('E').format(_sortedEntries[index].key);
+                            final day = DateFormat(
+                              'E',
+                            ).format(_sortedEntries[index].key);
                             final arabicDays = {
-                              'Mon': 'إثن', 'Tue': 'ثلث', 'Wed': 'أرب',
-                              'Thu': 'خمي', 'Fri': 'جمعة', 'Sat': 'سبت', 'Sun': 'أحد',
+                              'Mon': 'إثن',
+                              'Tue': 'ثلث',
+                              'Wed': 'أرب',
+                              'Thu': 'خمي',
+                              'Fri': 'جمعة',
+                              'Sat': 'سبت',
+                              'Sun': 'أحد',
                             };
                             return Padding(
                               padding: const EdgeInsets.only(top: 6),
                               child: Text(
                                 arabicDays[day] ?? day,
-                                style: TextStyle(fontSize: 10, color: textSecondary),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: textSecondary,
+                                ),
                               ),
                             );
                           },
@@ -149,11 +176,13 @@ class _SalesChartState extends State<SalesChart> {
                         getTooltipItems: (spots) => spots.map((spot) {
                           final index = spot.x.toInt();
                           final date = index < _sortedEntries.length
-                              ? DateFormat('MM/dd').format(_sortedEntries[index].key)
+                              ? DateFormat(
+                                  'MM/dd',
+                                ).format(_sortedEntries[index].key)
                               : '';
                           return LineTooltipItem(
                             '$date\n${spot.y.toStringAsFixed(0)} ج.م',
-                            TextStyle(
+                            const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -196,8 +225,8 @@ class _SalesChartState extends State<SalesChart> {
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
-const Color(0xFF4F46E5).withValues(alpha: 0.3),
-              const Color(0xFF4F46E5).withValues(alpha: 0.0),
+                              const Color(0xFF4F46E5).withValues(alpha: 0.3),
+                              const Color(0xFF4F46E5).withValues(alpha: 0.0),
                             ],
                           ),
                         ),

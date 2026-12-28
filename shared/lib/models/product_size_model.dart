@@ -12,32 +12,24 @@ class ProductSize {
   final double? cost;
   final int? prepTime;
   final bool isAvailable;
+
   /// Visibility on the customer website, independent of [isAvailable].
   final bool showOnWeb;
 
   ProductSize({
-    required String id,
-    required String productId,
-    required String name,
-    required String nameAr,
+    required this.id,
+    required this.productId,
+    required this.name,
+    required this.nameAr,
     required double price,
     double? maxPrice,
-    String sku = '',
-    double? cost,
-    int? prepTime,
-    bool isAvailable = true,
-    bool showOnWeb = true,
-  })  : id = id,
-        productId = productId,
-        name = name,
-        nameAr = nameAr,
-        price = price,
-        maxPrice = maxPrice ?? price,
-        sku = sku,
-        cost = cost,
-        prepTime = prepTime,
-        isAvailable = isAvailable,
-        showOnWeb = showOnWeb;
+    this.sku = '',
+    this.cost,
+    this.prepTime,
+    this.isAvailable = true,
+    this.showOnWeb = true,
+  })  : price = price,
+        maxPrice = maxPrice ?? price;
 
   bool get hasPriceRange => maxPrice > price;
 
@@ -52,7 +44,9 @@ class ProductSize {
         nameAr: json['nameAr'] ?? json['name'] ?? '',
         // Support both legacy {price} and merged {minPrice, maxPrice} shapes.
         price: ((json['minPrice'] ?? json['price'] ?? 0) as num).toDouble(),
-        maxPrice: ((json['maxPrice'] ?? json['minPrice'] ?? json['price'] ?? 0) as num).toDouble(),
+        maxPrice: ((json['maxPrice'] ?? json['minPrice'] ?? json['price'] ?? 0)
+                as num)
+            .toDouble(),
         sku: json['sku'] ?? '',
         cost: json['cost'] != null ? (json['cost'] as num).toDouble() : null,
         prepTime: json['prepTime'] as int?,

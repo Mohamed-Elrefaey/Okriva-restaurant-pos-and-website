@@ -14,6 +14,7 @@ class CartItemRow extends StatefulWidget {
   final int index;
   final bool compact;
   final DisplayProduct? displayProduct;
+
   /// Global extras available for this item. When non-empty, an "إضافة" button
   /// is always shown even when [displayProduct] is null or has no extras.
   final List<GlobalExtra> globalExtras;
@@ -72,12 +73,12 @@ class _CartItemRowState extends State<CartItemRow> {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(widget.item.productName,
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
-                    _buildVariationInfo(context),
-                    _buildExtrasButton(context),
-                  ],
+              children: [
+                Text(widget.item.productName,
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                _buildVariationInfo(context),
+                _buildExtrasButton(context),
+              ],
             ),
           ),
           Consumer<CartProvider>(
@@ -85,15 +86,15 @@ class _CartItemRowState extends State<CartItemRow> {
               children: [
                 IconButton(
                   icon: const Icon(Icons.remove_circle_outline, size: 20),
-                  onPressed: () =>
-                      cart.updateQuantity(widget.index, widget.item.quantity - 1),
+                  onPressed: () => cart.updateQuantity(
+                      widget.index, widget.item.quantity - 1),
                 ),
                 Text('${widget.item.quantity}',
                     style: const TextStyle(fontWeight: FontWeight.bold)),
                 IconButton(
                   icon: const Icon(Icons.add_circle_outline, size: 20),
-                  onPressed: () =>
-                      cart.updateQuantity(widget.index, widget.item.quantity + 1),
+                  onPressed: () => cart.updateQuantity(
+                      widget.index, widget.item.quantity + 1),
                 ),
               ],
             ),
@@ -152,7 +153,8 @@ class _CartItemRowState extends State<CartItemRow> {
   Widget _buildFull(BuildContext context) {
     final item = widget.item;
     final prod = widget.displayProduct;
-    final isWeight = prod?.isWeightProduct ?? (item.weightGrams != null && item.weightGrams! > 0);
+    final isWeight = prod?.isWeightProduct ??
+        (item.weightGrams != null && item.weightGrams! > 0);
     final hasSizes = prod?.isSizedProduct ?? (item.sizeId != null);
     final canEditSize = prod != null && hasSizes;
     final canEditWeight = prod != null && isWeight;
@@ -200,23 +202,28 @@ class _CartItemRowState extends State<CartItemRow> {
                     )
                   else
                     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      _qtyButton(Icons.remove,
-                          () => cart.updateQuantity(widget.index, item.quantity - 1)),
+                      _qtyButton(
+                          Icons.remove,
+                          () => cart.updateQuantity(
+                              widget.index, item.quantity - 1)),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         child: Text('${item.quantity}',
                             style: const TextStyle(
                                 fontWeight: FontWeight.bold, fontSize: 13)),
                       ),
-                      _qtyButton(Icons.add,
-                          () => cart.updateQuantity(widget.index, item.quantity + 1)),
+                      _qtyButton(
+                          Icons.add,
+                          () => cart.updateQuantity(
+                              widget.index, item.quantity + 1)),
                     ]),
                   const SizedBox(width: 8),
                   SizedBox(
                     width: 50,
                     child: Text('${item.unitPrice.toStringAsFixed(0)} ج.م',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.grey[700], fontSize: 11)),
+                        style:
+                            TextStyle(color: Colors.grey[700], fontSize: 11)),
                   ),
                   const SizedBox(width: 8),
                   SizedBox(
@@ -230,10 +237,12 @@ class _CartItemRowState extends State<CartItemRow> {
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    icon: const Icon(Icons.delete_outline, color: Colors.red, size: 18),
+                    icon: const Icon(Icons.delete_outline,
+                        color: Colors.red, size: 18),
                     onPressed: () => cart.removeItem(widget.index),
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    constraints:
+                        const BoxConstraints(minWidth: 28, minHeight: 28),
                     tooltip: 'حذف',
                   ),
                 ],
@@ -265,7 +274,8 @@ class _CartItemRowState extends State<CartItemRow> {
                 children: [
                   Expanded(
                     child: InkWell(
-                      onTap: () => setState(() => _notesExpanded = !_notesExpanded),
+                      onTap: () =>
+                          setState(() => _notesExpanded = !_notesExpanded),
                       borderRadius: BorderRadius.circular(4),
                       child: Row(
                         children: [
@@ -276,19 +286,24 @@ class _CartItemRowState extends State<CartItemRow> {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            _notesExpanded ? 'إخفاء الملاحظات' : 'ملاحظات على المنتج',
-                            style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                            _notesExpanded
+                                ? 'إخفاء الملاحظات'
+                                : 'ملاحظات على المنتج',
+                            style: TextStyle(
+                                fontSize: 11, color: Colors.grey[500]),
                           ),
                           if (item.notes != null && item.notes!.isNotEmpty)
                             Container(
                               margin: const EdgeInsets.only(right: 4),
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 1),
                               decoration: BoxDecoration(
                                 color: Colors.orange.withAlpha(30),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text('ملاحظة موجودة',
-                                  style: TextStyle(fontSize: 9, color: Colors.orange[700])),
+                                  style: TextStyle(
+                                      fontSize: 9, color: Colors.orange[700])),
                             ),
                         ],
                       ),
@@ -330,48 +345,48 @@ class _CartItemRowState extends State<CartItemRow> {
       children: [
         Divider(height: 8, thickness: 1, color: Colors.orange.withAlpha(30)),
         ...item.extras.map((extra) => Padding(
-          padding: const EdgeInsets.only(bottom: 3),
-          child: Row(
-            children: [
-              InkWell(
-                onTap: () => _removeExtra(context, extra),
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
-                  padding: const EdgeInsets.all(2),
-                  child: Icon(Icons.close, size: 13, color: Colors.orange[700]),
-                ),
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Row(
+                children: [
+                  InkWell(
+                    onTap: () => _removeExtra(context, extra),
+                    borderRadius: BorderRadius.circular(4),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(Icons.close,
+                          size: 13, color: Colors.orange[700]),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      '${extra.extraName}'
+                      '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
+                      style: TextStyle(fontSize: 11, color: Colors.orange[800]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Text(
+                    // Line total, not unit price: two helpings must not read as one.
+                    '+${extra.totalPrice.toStringAsFixed(0)} ج.م',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.orange[700],
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  '${extra.extraName}'
-                  '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
-                  style: TextStyle(fontSize: 11, color: Colors.orange[800]),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Text(
-                // Line total, not unit price: two helpings must not read as one.
-                '+${extra.totalPrice.toStringAsFixed(0)} ج.م',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: Colors.orange[700],
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        )),
+            )),
       ],
     );
   }
 
   void _removeExtra(BuildContext context, ExtraSelection extra) {
     final cart = context.read<CartProvider>();
-    final newExtras = widget.item.extras
-        .where((e) => e.extraId != extra.extraId)
-        .toList();
+    final newExtras =
+        widget.item.extras.where((e) => e.extraId != extra.extraId).toList();
     final extrasTotal = newExtras.fold<double>(0, (s, e) => s + e.totalPrice);
     final newUnitPrice = widget.item.sizePrice + extrasTotal;
     final newTotalPrice = newUnitPrice * widget.item.quantity;
@@ -387,10 +402,8 @@ class _CartItemRowState extends State<CartItemRow> {
 
   Widget _buildExtrasButton(BuildContext context) {
     final prod = widget.displayProduct;
-    final hasProductExtras =
-        prod != null && prod.extras.any((e) => e.isActive);
-    final hasGlobalExtras =
-        widget.globalExtras.any((e) => e.isActive);
+    final hasProductExtras = prod != null && prod.extras.any((e) => e.isActive);
+    final hasGlobalExtras = widget.globalExtras.any((e) => e.isActive);
 
     // Show button when there are product-specific extras OR global extras.
     if (!hasProductExtras && !hasGlobalExtras) return const SizedBox.shrink();
@@ -430,7 +443,8 @@ class _CartItemRowState extends State<CartItemRow> {
     );
   }
 
-  Widget _editChip(BuildContext context, String label, IconData icon, VoidCallback onTap) {
+  Widget _editChip(
+      BuildContext context, String label, IconData icon, VoidCallback onTap) {
     return ActionChip(
       avatar: Icon(icon, size: 14),
       label: Text(label, style: const TextStyle(fontSize: 10)),
@@ -474,11 +488,13 @@ class _CartItemRowState extends State<CartItemRow> {
   Future<void> _editSize(BuildContext context) async {
     final prod = widget.displayProduct;
     if (prod == null) return;
-    final currentSize = prod.sizes.where((s) => s.id == widget.item.sizeId).isNotEmpty
-        ? prod.sizes.firstWhere((s) => s.id == widget.item.sizeId)
-        : null;
-    final result = await SizeSelectionDialog.show(context, prod, initialSize: currentSize);
-    if (result == null || !mounted) return;
+    final currentSize =
+        prod.sizes.where((s) => s.id == widget.item.sizeId).isNotEmpty
+            ? prod.sizes.firstWhere((s) => s.id == widget.item.sizeId)
+            : null;
+    final result =
+        await SizeSelectionDialog.show(context, prod, initialSize: currentSize);
+    if (result == null || !context.mounted) return;
     final cart = context.read<CartProvider>();
     final extrasTotal =
         widget.item.extras.fold<double>(0, (s, e) => s + e.totalPrice);
@@ -501,8 +517,9 @@ class _CartItemRowState extends State<CartItemRow> {
     final prod = widget.displayProduct;
     if (prod == null) return;
     final currentWeight = widget.item.weightGrams;
-    final result = await WeightSelectionDialog.show(context, prod, initialWeightGrams: currentWeight);
-    if (result == null || !mounted) return;
+    final result = await WeightSelectionDialog.show(context, prod,
+        initialWeightGrams: currentWeight);
+    if (result == null || !context.mounted) return;
     final cart = context.read<CartProvider>();
     cart.replaceItem(
       widget.index,
@@ -530,7 +547,7 @@ class _CartItemRowState extends State<CartItemRow> {
       initialSelectedIds: currentIds,
       initialQuantities: currentQuantities,
     );
-    if (result == null || !mounted) return;
+    if (result == null || !context.mounted) return;
     final cart = context.read<CartProvider>();
     final extrasTotal = result.fold<double>(0, (s, e) => s + e.totalPrice);
     final newUnitPrice = widget.item.sizePrice + extrasTotal;
@@ -553,7 +570,7 @@ class _CartItemRowState extends State<CartItemRow> {
       initialSelected: widget.item.extras,
       basePrice: widget.item.sizePrice,
     );
-    if (result == null || !mounted) return;
+    if (result == null || !context.mounted) return;
     final cart = context.read<CartProvider>();
     final extrasTotal = result.fold<double>(0, (s, e) => s + e.totalPrice);
     final newUnitPrice = widget.item.sizePrice + extrasTotal;
@@ -579,7 +596,8 @@ class _CartItemRowState extends State<CartItemRow> {
           width: 26,
           height: 26,
           alignment: Alignment.center,
-          child: Icon(icon, size: 16, color: Theme.of(context).colorScheme.onSurface),
+          child: Icon(icon,
+              size: 16, color: Theme.of(context).colorScheme.onSurface),
         ),
       ),
     );

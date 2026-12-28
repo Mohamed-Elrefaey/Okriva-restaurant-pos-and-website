@@ -13,7 +13,7 @@ class ProductModal extends StatefulWidget {
 
 class _ProductModalState extends State<ProductModal> {
   ProductSize? _selectedSize;
-  List<ExtraSelection> _selectedExtras = [];
+  final List<ExtraSelection> _selectedExtras = [];
   int _quantity = 1;
   double _weightGrams = 0;
   final TextEditingController _weightController = TextEditingController();
@@ -54,7 +54,9 @@ class _ProductModalState extends State<ProductModal> {
     if (_isWeightBased && _weightGrams <= 0) return false;
     if (!_isWeightBased &&
         widget.product.sizes.length > 1 &&
-        _selectedSize == null) return false;
+        _selectedSize == null) {
+      return false;
+    }
     return true;
   }
 
@@ -123,10 +125,10 @@ class _ProductModalState extends State<ProductModal> {
                   if (_isWeightBased) ...[
                     TextFormField(
                       controller: _weightController,
-                      decoration: InputDecoration(
+                      decoration: const InputDecoration(
                         labelText: 'الوزن (بالجرام)',
-                        border: const OutlineInputBorder(),
-                        prefixIcon: const Icon(Icons.monitor_weight),
+                        border: OutlineInputBorder(),
+                        prefixIcon: Icon(Icons.monitor_weight),
                       ),
                       keyboardType: TextInputType.number,
                       onChanged: (v) {

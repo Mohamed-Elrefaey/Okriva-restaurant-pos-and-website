@@ -1,5 +1,4 @@
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:printing/printing.dart';
 import 'package:quickserve_shared/utils/log.dart';
 
@@ -48,8 +47,11 @@ class RasterReceipt {
       final w = page.width;
       final h = page.height;
       final px = page.pixels; // RGBA, row-major, w*h*4 bytes.
-      Log.d('RasterReceipt', '🖨️ RasterReceipt: page $pageCount rasterised to ${w}x$h '
-          'pixels (${px.length} raw bytes)');
+      Log.d(
+        'RasterReceipt',
+        '🖨️ RasterReceipt: page $pageCount rasterised to ${w}x$h '
+            'pixels (${px.length} raw bytes)',
+      );
 
       // Emit the page in horizontal bands. Splitting keeps each GS v 0 command
       // within any printer's image buffer; bands print contiguously (no gap).
@@ -59,9 +61,14 @@ class RasterReceipt {
 
         // GS v 0 header: m=0, xL/xH = bytes/row, yL/yH = rows in this band.
         out.addAll([
-          0x1D, 0x76, 0x30, 0x00,
-          bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF,
-          bh & 0xFF, (bh >> 8) & 0xFF,
+          0x1D,
+          0x76,
+          0x30,
+          0x00,
+          bytesPerRow & 0xFF,
+          (bytesPerRow >> 8) & 0xFF,
+          bh & 0xFF,
+          (bh >> 8) & 0xFF,
         ]);
 
         for (var y = y0; y < y0 + bh; y++) {
@@ -92,16 +99,20 @@ class RasterReceipt {
     out.addAll(_feed);
     out.addAll(_cut);
 
-    Log.d('RasterReceipt', 
+    Log.d(
+      'RasterReceipt',
       '🖨️ RasterReceipt: encoded ${out.length} bytes '
-      '($pageCount page(s), $totalRows rows, $dots dots wide, dpi=${dpi.toStringAsFixed(1)})',
+          '($pageCount page(s), $totalRows rows, $dots dots wide, dpi=${dpi.toStringAsFixed(1)})',
     );
     if (pageCount == 0) {
       // Printing.raster() yielded nothing — the printer would receive only
       // init+feed+cut (a blank paper feed), which looks like "nothing
       // printed" even though the send itself "succeeds".
-      Log.e('RasterReceipt', '❌ RasterReceipt: Printing.raster() produced ZERO pages — '
-          'the PDF failed to rasterise (malformed PDF or unsupported on this platform).');
+      Log.e(
+        'RasterReceipt',
+        '❌ RasterReceipt: Printing.raster() produced ZERO pages — '
+            'the PDF failed to rasterise (malformed PDF or unsupported on this platform).',
+      );
     }
     return Uint8List.fromList(out);
   }

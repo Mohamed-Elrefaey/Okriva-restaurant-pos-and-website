@@ -67,8 +67,9 @@ class RestaurantApiService implements ApiService {
     }
     final url =
         (jsonDecode(response.body) as Map<String, dynamic>)['url'] as String?;
-    if (url == null || url.isEmpty)
+    if (url == null || url.isEmpty) {
       throw StateError('Image upload returned no URL');
+    }
     return url;
   }
 
@@ -354,8 +355,9 @@ class RestaurantApiService implements ApiService {
           body['phones'] = phoneNumbers;
         }
       }
-      if (announcementEnabled != null)
+      if (announcementEnabled != null) {
         body['announcementEnabled'] = announcementEnabled;
+      }
       if (announcementText != null) body['announcementText'] = announcementText;
       if (announcementDirection != null) {
         body['announcementDirection'] = announcementDirection;
@@ -372,9 +374,9 @@ class RestaurantApiService implements ApiService {
         Log.d(
           'RestaurantApi',
           '✅ updateRestaurantNameAndPhones: nameAr="$nameAr" slug="$slug" '
-          'announcementEnabled=$announcementEnabled '
-          'announcementText.len=${announcementText?.length} '
-          'direction=$announcementDirection',
+              'announcementEnabled=$announcementEnabled '
+              'announcementText.len=${announcementText?.length} '
+              'direction=$announcementDirection',
         );
         return true;
       }
@@ -385,7 +387,7 @@ class RestaurantApiService implements ApiService {
         Log.e(
           'RestaurantApi',
           '⛔ updateRestaurantNameAndPhones: 403 — the stored session lacks '
-          'admin rights; sign out and sign in again with the admin PIN',
+              'admin rights; sign out and sign in again with the admin PIN',
         );
         throw Exception(
           'الجلسة الحالية ليست بصلاحيات أدمن على السيرفر — '
@@ -685,11 +687,9 @@ class RestaurantApiService implements ApiService {
   Future<List<Area>> getAreas() async {
     _ensureToken('getAreas');
     try {
-      final uri = Uri.parse('${UrlHelper.getApiUrl()}/areas').replace(
-        queryParameters: {
-          if (_activeBranchId != null) 'branchId': _activeBranchId!,
-        },
-      );
+      final uri = Uri.parse(
+        '${UrlHelper.getApiUrl()}/areas',
+      ).replace(queryParameters: {'branchId': ?_activeBranchId});
       final response = await http
           .get(uri, headers: _headers)
           .timeout(const Duration(seconds: 15));
@@ -2479,14 +2479,20 @@ class RestaurantApiService implements ApiService {
     String branchId, {
     String? search,
   }) async {
-    final uri = Uri.parse('${UrlHelper.getPosApiUrl()}/branches/$branchId/customers')
-        .replace(queryParameters: {
-      if (search != null && search.isNotEmpty) 'search': search,
-    });
+    final uri =
+        Uri.parse(
+          '${UrlHelper.getPosApiUrl()}/branches/$branchId/customers',
+        ).replace(
+          queryParameters: {
+            if (search != null && search.isNotEmpty) 'search': search,
+          },
+        );
     final response = await http.get(uri, headers: _headers);
     if (response.statusCode != 200) {
       throw http.ClientException(
-        'Branch customers request failed (${response.statusCode})', uri);
+        'Branch customers request failed (${response.statusCode})',
+        uri,
+      );
     }
     return (jsonDecode(response.body) as List)
         .map((c) => Customer.fromJson(c))
@@ -2517,12 +2523,18 @@ class RestaurantApiService implements ApiService {
     Map<String, dynamic> data,
   ) async {
     final uri = Uri.parse(
-        '${UrlHelper.getPosApiUrl()}/branches/$branchId/customers/$customerId');
-    final response =
-        await http.put(uri, headers: _headers, body: jsonEncode(data));
+      '${UrlHelper.getPosApiUrl()}/branches/$branchId/customers/$customerId',
+    );
+    final response = await http.put(
+      uri,
+      headers: _headers,
+      body: jsonEncode(data),
+    );
     if (response.statusCode != 200) {
       throw http.ClientException(
-        'Update customer failed (${response.statusCode})', uri);
+        'Update customer failed (${response.statusCode})',
+        uri,
+      );
     }
     return Customer.fromJson(jsonDecode(response.body));
   }
@@ -2533,11 +2545,14 @@ class RestaurantApiService implements ApiService {
     String customerId,
   ) async {
     final uri = Uri.parse(
-        '${UrlHelper.getPosApiUrl()}/branches/$branchId/customers/$customerId');
+      '${UrlHelper.getPosApiUrl()}/branches/$branchId/customers/$customerId',
+    );
     final response = await http.delete(uri, headers: _headers);
     if (response.statusCode != 200) {
       throw http.ClientException(
-        'Delete customer failed (${response.statusCode})', uri);
+        'Delete customer failed (${response.statusCode})',
+        uri,
+      );
     }
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
@@ -2548,11 +2563,14 @@ class RestaurantApiService implements ApiService {
     String customerId,
   ) async {
     final uri = Uri.parse(
-        '${UrlHelper.getPosApiUrl()}/branches/$branchId/customers/$customerId/orders');
+      '${UrlHelper.getPosApiUrl()}/branches/$branchId/customers/$customerId/orders',
+    );
     final response = await http.get(uri, headers: _headers);
     if (response.statusCode != 200) {
       throw http.ClientException(
-        'Customer orders request failed (${response.statusCode})', uri);
+        'Customer orders request failed (${response.statusCode})',
+        uri,
+      );
     }
     return (jsonDecode(response.body) as List)
         .map((o) => Order.fromJson(o))

@@ -34,7 +34,10 @@ class _FirstUserSetupScreenState extends State<FirstUserSetupScreen> {
 
     if (_pinCtrl.text != _confirmPinCtrl.text) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('PIN غير متطابق'), backgroundColor: Colors.red),
+        const SnackBar(
+          content: Text('PIN غير متطابق'),
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
@@ -49,7 +52,10 @@ class _FirstUserSetupScreenState extends State<FirstUserSetupScreen> {
       );
 
       if (response != null && response['id'] != null) {
-        final loginResult = await LocalAuthService.loginByPin(_pinCtrl.text.trim(), api: api);
+        final loginResult = await LocalAuthService.loginByPin(
+          _pinCtrl.text.trim(),
+          api: api,
+        );
         if (loginResult == LoginResult.ok && mounted) {
           final user = LocalAuthService.currentUser;
           if (user != null) {
@@ -57,7 +63,9 @@ class _FirstUserSetupScreenState extends State<FirstUserSetupScreen> {
           }
           if (mounted) {
             Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(builder: (_) => const DeveloperDashboardScreen()),
+              MaterialPageRoute(
+                builder: (_) => const DeveloperDashboardScreen(),
+              ),
               (_) => false,
             );
           }
@@ -66,20 +74,27 @@ class _FirstUserSetupScreenState extends State<FirstUserSetupScreen> {
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تم إنشاء المستخدم! يمكنك تسجيل الدخول الآن'),
-                backgroundColor: Colors.green),
+            const SnackBar(
+              content: Text('تم إنشاء المستخدم! يمكنك تسجيل الدخول الآن'),
+              backgroundColor: Colors.green,
+            ),
           );
           Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (_) => const Scaffold(
-              body: Center(child: Text('ارجع إلى شاشة تسجيل الدخول')),
-            )),
+            MaterialPageRoute(
+              builder: (_) => const Scaffold(
+                body: Center(child: Text('ارجع إلى شاشة تسجيل الدخول')),
+              ),
+            ),
             (_) => false,
           );
         }
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('فشل إنشاء المستخدم'), backgroundColor: Colors.red),
+            const SnackBar(
+              content: Text('فشل إنشاء المستخدم'),
+              backgroundColor: Colors.red,
+            ),
           );
         }
       }
@@ -107,7 +122,11 @@ class _FirstUserSetupScreenState extends State<FirstUserSetupScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.admin_panel_settings, size: 80, color: Color(0xFF4F46E5)),
+                  const Icon(
+                    Icons.admin_panel_settings,
+                    size: 80,
+                    color: Color(0xFF4F46E5),
+                  ),
                   const SizedBox(height: 20),
                   const Text(
                     'مرحباً! لا يوجد مستخدمين في النظام',
@@ -126,7 +145,8 @@ class _FirstUserSetupScreenState extends State<FirstUserSetupScreen> {
                       prefixIcon: Icon(Icons.person),
                       border: OutlineInputBorder(),
                     ),
-                    validator: (v) => v == null || v.trim().isEmpty ? 'مطلوب' : null,
+                    validator: (v) =>
+                        v == null || v.trim().isEmpty ? 'مطلوب' : null,
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
@@ -156,7 +176,8 @@ class _FirstUserSetupScreenState extends State<FirstUserSetupScreen> {
                     keyboardType: TextInputType.number,
                     obscureText: true,
                     maxLength: 6,
-                    validator: (v) => v == null || v.trim().isEmpty ? 'مطلوب' : null,
+                    validator: (v) =>
+                        v == null || v.trim().isEmpty ? 'مطلوب' : null,
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
@@ -177,14 +198,23 @@ class _FirstUserSetupScreenState extends State<FirstUserSetupScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF4F46E5),
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                       child: _isLoading
                           ? const SizedBox(
-                              width: 22, height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
                             )
-                          : const Text('إنشاء المستخدم الأول', style: TextStyle(fontSize: 16)),
+                          : const Text(
+                              'إنشاء المستخدم الأول',
+                              style: TextStyle(fontSize: 16),
+                            ),
                     ),
                   ),
                 ],

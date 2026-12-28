@@ -22,7 +22,8 @@ class GlobalExtrasScreen extends StatefulWidget {
 class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
     with BranchAwareState<GlobalExtrasScreen> {
   @override
-  void onBranchChanged(String branchId) => context.read<GlobalExtrasProvider>().loadExtras();
+  void onBranchChanged(String branchId) =>
+      context.read<GlobalExtrasProvider>().loadExtras();
 
   final _searchController = TextEditingController();
   String _searchFilter = '';
@@ -58,7 +59,9 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
 
   @override
   Widget build(BuildContext context) {
-    return BranchAwareScaffold(bodyBuilder: (branchId) => _buildContent(branchId));
+    return BranchAwareScaffold(
+      bodyBuilder: (branchId) => _buildContent(branchId),
+    );
   }
 
   Widget _buildContent(String branchId) {
@@ -143,7 +146,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
                     if (filtered != total)
                       Text(
                         ' من $total',
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: AppTheme.textSecondary,
                           fontSize: 13,
                         ),
@@ -182,7 +185,10 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
               if (filtered != total)
                 Text(
                   ' من $total',
-                  style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                  style: const TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontSize: 13,
+                  ),
                 ),
               const SizedBox(width: 12),
               SizedBox(width: 260, child: _buildSearchField()),
@@ -250,20 +256,17 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(color: AppTheme.primaryColor.withAlpha(20)),
-      child: Row(
+      child: const Row(
         children: [
-          const SizedBox(
+          SizedBox(
             width: 40,
             child: Text('#', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
-          const Expanded(
+          Expanded(
             flex: 3,
-            child: Text(
-              'الاسم',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
+            child: Text('الاسم', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
-          const Expanded(
+          Expanded(
             flex: 1,
             child: Text(
               'السعر',
@@ -271,7 +274,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
               textAlign: TextAlign.center,
             ),
           ),
-          const SizedBox(
+          SizedBox(
             width: 100,
             child: Text(
               'الحالة',
@@ -279,7 +282,7 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
               textAlign: TextAlign.center,
             ),
           ),
-          const SizedBox(
+          SizedBox(
             width: 100,
             child: Text(
               'الإجراءات',
@@ -346,18 +349,30 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
                 children: [
                   if (!extra.isActive)
                     IconButton(
-                      icon: const Icon(Icons.restore, size: 18, color: AppTheme.successColor),
+                      icon: const Icon(
+                        Icons.restore,
+                        size: 18,
+                        color: AppTheme.successColor,
+                      ),
                       onPressed: () => _reactivateExtra(extra, branchId),
                       tooltip: 'إعادة تفعيل',
                     ),
                   IconButton(
-                    icon: const Icon(Icons.edit, size: 18, color: AppTheme.accentColor),
+                    icon: const Icon(
+                      Icons.edit,
+                      size: 18,
+                      color: AppTheme.accentColor,
+                    ),
                     onPressed: () => _showEditExtraDialog(extra, branchId),
                     tooltip: 'تعديل',
                   ),
                   if (extra.isActive)
                     IconButton(
-                      icon: const Icon(Icons.delete, size: 18, color: AppTheme.errorColor),
+                      icon: const Icon(
+                        Icons.delete,
+                        size: 18,
+                        color: AppTheme.errorColor,
+                      ),
                       onPressed: () => _deleteExtra(extra.id, branchId),
                       tooltip: 'حذف',
                     ),
@@ -416,7 +431,11 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
                 'isActive': true,
               });
               if (ctx.mounted) Navigator.pop(ctx);
-              await api.createGlobalExtra(name: nameArCtrl.text, nameAr: nameArCtrl.text, price: price);
+              await api.createGlobalExtra(
+                name: nameArCtrl.text,
+                nameAr: nameArCtrl.text,
+                price: price,
+              );
               if (mounted) {
                 extrasProvider.loadExtras();
               }
@@ -429,8 +448,12 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
   }
 
   void _showEditExtraDialog(GlobalExtra extra, String branchId) {
-    final nameArCtrl = TextEditingController(text: extra.nameAr.isNotEmpty ? extra.nameAr : extra.name);
-    final priceCtrl = TextEditingController(text: extra.price.toStringAsFixed(0));
+    final nameArCtrl = TextEditingController(
+      text: extra.nameAr.isNotEmpty ? extra.nameAr : extra.name,
+    );
+    final priceCtrl = TextEditingController(
+      text: extra.price.toStringAsFixed(0),
+    );
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -446,7 +469,10 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
             TextField(
               controller: priceCtrl,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'السعر', prefixText: 'ج.م '),
+              decoration: const InputDecoration(
+                labelText: 'السعر',
+                prefixText: 'ج.م ',
+              ),
             ),
           ],
         ),
@@ -468,7 +494,12 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
                 'isActive': extra.isActive,
               });
               if (ctx.mounted) Navigator.pop(ctx);
-              await api.updateGlobalExtra(id: extra.id, name: nameArCtrl.text, nameAr: nameArCtrl.text, price: price);
+              await api.updateGlobalExtra(
+                id: extra.id,
+                name: nameArCtrl.text,
+                nameAr: nameArCtrl.text,
+                price: price,
+              );
               if (mounted) {
                 extrasProvider.loadExtras();
               }
@@ -515,24 +546,27 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
   }
 
   Future<void> _reactivateExtra(GlobalExtra extra, String branchId) async {
-      final api = context.read<RestaurantApiService>();
-      final extrasProvider = context.read<GlobalExtrasProvider>();
-      try {
-        await LocalDataService.saveExtra({
-          'id': extra.id,
-          'nameAr': extra.nameAr,
-          'name': extra.name,
-          'price': extra.price,
-          'isActive': true,
-        });
-        await api.updateGlobalExtra(id: extra.id, isActive: true);
-        if (mounted) {
-          extrasProvider.loadExtras();
-        }
-      } catch (e) {
+    final api = context.read<RestaurantApiService>();
+    final extrasProvider = context.read<GlobalExtrasProvider>();
+    try {
+      await LocalDataService.saveExtra({
+        'id': extra.id,
+        'nameAr': extra.nameAr,
+        'name': extra.name,
+        'price': extra.price,
+        'isActive': true,
+      });
+      await api.updateGlobalExtra(id: extra.id, isActive: true);
+      if (mounted) {
+        extrasProvider.loadExtras();
+      }
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشل الإعادة: $e'), backgroundColor: AppTheme.errorColor),
+          SnackBar(
+            content: Text('فشل الإعادة: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
         );
       }
     }
@@ -549,7 +583,14 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
       if (result == null) return;
       final bytes = result.files.first.bytes;
       if (bytes == null) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('فشل قراءة الملف'), backgroundColor: AppTheme.errorColor));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('فشل قراءة الملف'),
+              backgroundColor: AppTheme.errorColor,
+            ),
+          );
+        }
         return;
       }
 
@@ -569,7 +610,10 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
         Sheet? sheet;
         for (final key in wb.tables.keys) {
           final s = wb.tables[key];
-          if (s != null && s.rows.isNotEmpty) { sheet = s; break; }
+          if (s != null && s.rows.isNotEmpty) {
+            sheet = s;
+            break;
+          }
         }
         if (sheet == null || sheet.rows.length < 2) {
           throw Exception('الملف فارغ أو لا يحتوي على بيانات');
@@ -612,12 +656,15 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
 
         final nameArCol = headers['namear'];
         final nameEnCol = headers['name'];
-        final priceCol  = headers['price'];
+        final priceCol = headers['price'];
 
         for (int i = 1; i < sheet.rows.length; i++) {
           try {
             final row = sheet.rows[i];
-            if (row.isEmpty) { skipped++; continue; }
+            if (row.isEmpty) {
+              skipped++;
+              continue;
+            }
 
             // Safe text extraction per cell — no ! anywhere
             String readText(int? idx) {
@@ -640,22 +687,25 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
               if (v == null) return 0.0;
               try {
                 if (v is DoubleCellValue) return v.value;
-                if (v is IntCellValue)    return v.value.toDouble();
+                if (v is IntCellValue) return v.value.toDouble();
               } catch (e) {
                 Log.w('GlobalExtras', 'readPrice failed', e);
               }
               return double.tryParse(v.toString()) ?? 0.0;
             }
 
-            final nameAr  = readText(nameArCol);
-            final nameEn  = readText(nameEnCol);
+            final nameAr = readText(nameArCol);
+            final nameEn = readText(nameEnCol);
             final display = nameAr.isNotEmpty ? nameAr : nameEn;
-            if (display.isEmpty) { skipped++; continue; }
+            if (display.isEmpty) {
+              skipped++;
+              continue;
+            }
 
             await api.createGlobalExtra(
-              name:   nameEn.isNotEmpty ? nameEn : display,
+              name: nameEn.isNotEmpty ? nameEn : display,
               nameAr: nameAr.isNotEmpty ? nameAr : display,
-              price:  readPrice(priceCol),
+              price: readPrice(priceCol),
             );
             saved++;
           } catch (rowErr) {
@@ -673,24 +723,36 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
         builder: (ctx) => AlertDialog(
           title: Text('تم إضافة $saved إضافة'),
           content: errors.isEmpty
-              ? Text('تمت إضافة $saved إضافة بنجاح.'
-                  '${skipped > 0 ? "\n(تم تخطي $skipped سطر فارغ)" : ""}')
+              ? Text(
+                  'تمت إضافة $saved إضافة بنجاح.'
+                  '${skipped > 0 ? "\n(تم تخطي $skipped سطر فارغ)" : ""}',
+                )
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (saved > 0) Text('تم إضافة $saved إضافة.'),
                     const SizedBox(height: 8),
-                    ...errors.map((e) => Text('• $e', style: const TextStyle(fontSize: 13))),
+                    ...errors.map(
+                      (e) => Text('• $e', style: const TextStyle(fontSize: 13)),
+                    ),
                   ],
                 ),
-          actions: [ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('حسناً'),
+            ),
+          ],
         ),
       );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ في رفع الملف: $e'), backgroundColor: AppTheme.errorColor),
+          SnackBar(
+            content: Text('خطأ في رفع الملف: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
         );
       }
     }
@@ -706,23 +768,38 @@ class _GlobalExtrasScreenState extends State<GlobalExtrasScreen>
         TextCellValue('name'),
         TextCellValue('price'),
       ]);
-      sheet.appendRow([TextCellValue('جبنة إضافية'),  TextCellValue('Extra Cheese'), DoubleCellValue(5.0)]);
-      sheet.appendRow([TextCellValue('صوص حار'),       TextCellValue('Hot Sauce'),    DoubleCellValue(3.0)]);
-      sheet.appendRow([TextCellValue('بصل مقلي'),      TextCellValue('Fried Onion'),  DoubleCellValue(2.0)]);
+      sheet.appendRow([
+        TextCellValue('جبنة إضافية'),
+        TextCellValue('Extra Cheese'),
+        const DoubleCellValue(5.0),
+      ]);
+      sheet.appendRow([
+        TextCellValue('صوص حار'),
+        TextCellValue('Hot Sauce'),
+        const DoubleCellValue(3.0),
+      ]);
+      sheet.appendRow([
+        TextCellValue('بصل مقلي'),
+        TextCellValue('Fried Onion'),
+        const DoubleCellValue(2.0),
+      ]);
       final encoded = wb.encode();
       if (encoded == null) throw Exception('فشل إنشاء الملف');
       final dir = _getDownloadsDir();
       final file = File('${dir.path}/extras_template.xlsx');
       await file.writeAsBytes(encoded);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم حفظ القالب: ${file.path}')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('تم حفظ القالب: ${file.path}')));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: $e'), backgroundColor: AppTheme.errorColor),
+          SnackBar(
+            content: Text('خطأ: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
         );
       }
     }

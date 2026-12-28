@@ -58,7 +58,11 @@ class DeveloperDashboardScreen extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.timer, size: 16, color: isDark ? Colors.grey.shade400 : Colors.grey.shade600),
+                Icon(
+                  Icons.timer,
+                  size: 16,
+                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                ),
                 const SizedBox(width: 4),
                 Text(
                   remainingStr,
@@ -81,7 +85,11 @@ class DeveloperDashboardScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.admin_panel_settings, size: 80, color: Color(0xFF4F46E5)),
+            const Icon(
+              Icons.admin_panel_settings,
+              size: 80,
+              color: Color(0xFF4F46E5),
+            ),
             const SizedBox(height: 20),
             const Text(
               'مرحباً بك في لوحة المطور',
@@ -97,14 +105,21 @@ class DeveloperDashboardScreen extends StatelessWidget {
               onPressed: () {
                 authService.onUserActivity();
                 Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const DeveloperUsersScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => const DeveloperUsersScreen(),
+                  ),
                 );
               },
               icon: const Icon(Icons.people),
               label: const Text('إدارة المستخدمين'),
               style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 32,
+                  vertical: 14,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
           ],

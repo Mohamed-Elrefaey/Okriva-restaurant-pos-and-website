@@ -18,8 +18,11 @@ class Slide {
   factory Slide.fromJson(Map<String, dynamic> json) {
     return Slide(
       id: json['id'] as String,
-      imageUrl: (json['imageUrl'] as String?) ?? (json['image_url'] as String?) ?? '',
-      displayOrder: (json['displayOrder'] as int?) ?? (json['display_order'] as int?) ?? 0,
+      imageUrl:
+          (json['imageUrl'] as String?) ?? (json['image_url'] as String?) ?? '',
+      displayOrder: (json['displayOrder'] as int?) ??
+          (json['display_order'] as int?) ??
+          0,
       isActive: (json['isActive'] ?? json['is_active'] ?? true) == true,
       createdAt: _parseDate(json['createdAt'] ?? json['created_at']),
       updatedAt: _parseDate(json['updatedAt'] ?? json['updated_at']),
@@ -27,13 +30,13 @@ class Slide {
   }
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'imageUrl': imageUrl,
-    'displayOrder': displayOrder,
-    'isActive': isActive,
-    'createdAt': createdAt?.toIso8601String(),
-    'updatedAt': updatedAt?.toIso8601String(),
-  };
+        'id': id,
+        'imageUrl': imageUrl,
+        'displayOrder': displayOrder,
+        'isActive': isActive,
+        'createdAt': createdAt?.toIso8601String(),
+        'updatedAt': updatedAt?.toIso8601String(),
+      };
 
   static DateTime? _parseDate(dynamic value) {
     if (value == null) return null;

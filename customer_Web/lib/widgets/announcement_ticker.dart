@@ -171,7 +171,8 @@ class _AnnouncementTickerState extends State<AnnouncementTicker>
                           end: Alignment.bottomRight,
                           colors: [
                             CustomerColors.primary.withValues(alpha: 0.62),
-                            Color.lerp(CustomerColors.primary, Colors.black, 0.3)!
+                            Color.lerp(
+                                    CustomerColors.primary, Colors.black, 0.3)!
                                 .withValues(alpha: 0.58),
                           ],
                         ),
@@ -218,8 +219,8 @@ class _AnnouncementTickerState extends State<AnnouncementTicker>
     // moves and sometimes doesn't reads as broken. The loop is at least as wide
     // as the viewport so a short message still leaves a clean gap between
     // repeats instead of tiling twice on screen.
-    final loopWidth =
-        (painter.width + _gapAfterMessage).clamp(constraints.maxWidth, double.infinity);
+    final loopWidth = (painter.width + _gapAfterMessage)
+        .clamp(constraints.maxWidth, double.infinity);
     // Nothing between repeats but clean space — the gap is the separator.
     final segment = SizedBox(
       width: loopWidth,

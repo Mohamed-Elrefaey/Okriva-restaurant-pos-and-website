@@ -86,8 +86,9 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
         content: Text('هل أنت متأكد من $action المستخدم "$name"؟'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: newStatus ? Colors.green : Colors.orange,
@@ -140,11 +141,11 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Row(
+        title: const Row(
           children: [
             Icon(Icons.warning_amber_rounded, color: Colors.red, size: 24),
-            const SizedBox(width: 8),
-            const Text('تأكيد الحذف'),
+            SizedBox(width: 8),
+            Text('تأكيد الحذف'),
           ],
         ),
         content: Column(
@@ -165,16 +166,25 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
                 children: [
                   Text('الاسم: $name', style: const TextStyle(fontSize: 13)),
                   const SizedBox(height: 6),
-                  Text('الدور: ${_roleLabel(role)}', style: const TextStyle(fontSize: 13)),
+                  Text(
+                    'الدور: ${_roleLabel(role)}',
+                    style: const TextStyle(fontSize: 13),
+                  ),
                   if (phone != null) ...[
                     const SizedBox(height: 6),
-                    Text('الهاتف: $phone', style: const TextStyle(fontSize: 13)),
+                    Text(
+                      'الهاتف: $phone',
+                      style: const TextStyle(fontSize: 13),
+                    ),
                   ],
                   const SizedBox(height: 6),
-                  Text('الحالة: ${isActive ? 'نشط' : 'معطل'}',
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: isActive ? Colors.green : Colors.red)),
+                  Text(
+                    'الحالة: ${isActive ? 'نشط' : 'معطل'}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: isActive ? Colors.green : Colors.red,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -203,8 +213,9 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
@@ -271,7 +282,9 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
                     TextFormField(
                       controller: nameCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'الاسم *', border: OutlineInputBorder()),
+                        labelText: 'الاسم *',
+                        border: OutlineInputBorder(),
+                      ),
                       validator: (v) =>
                           v == null || v.trim().isEmpty ? 'مطلوب' : null,
                     ),
@@ -279,7 +292,9 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
                     TextFormField(
                       controller: pinCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'PIN *', border: OutlineInputBorder()),
+                        labelText: 'PIN *',
+                        border: OutlineInputBorder(),
+                      ),
                       keyboardType: TextInputType.number,
                       obscureText: true,
                       maxLength: 6,
@@ -290,14 +305,19 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
                     DropdownButtonFormField<String>(
                       initialValue: role,
                       decoration: const InputDecoration(
-                          labelText: 'الدور', border: OutlineInputBorder()),
+                        labelText: 'الدور',
+                        border: OutlineInputBorder(),
+                      ),
                       items: const [
                         DropdownMenuItem(
-                            value: 'DEVELOPER', child: Text('مطور')),
+                          value: 'DEVELOPER',
+                          child: Text('مطور'),
+                        ),
+                        DropdownMenuItem(value: 'ADMIN', child: Text('أدمن')),
                         DropdownMenuItem(
-                            value: 'ADMIN', child: Text('أدمن')),
-                        DropdownMenuItem(
-                            value: 'CASHIER', child: Text('كاشير')),
+                          value: 'CASHIER',
+                          child: Text('كاشير'),
+                        ),
                       ],
                       onChanged: (v) => setDialogState(() => role = v!),
                     ),
@@ -305,8 +325,9 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
                     TextFormField(
                       controller: phoneCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'الهاتف (اختياري)',
-                          border: OutlineInputBorder()),
+                        labelText: 'الهاتف (اختياري)',
+                        border: OutlineInputBorder(),
+                      ),
                       keyboardType: TextInputType.phone,
                     ),
                     const SizedBox(height: 8),
@@ -323,8 +344,9 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('إلغاء')),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
             ElevatedButton(
               onPressed: () async {
                 if (!formKey.currentState!.validate()) return;
@@ -345,8 +367,9 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
                   if (ctx.mounted) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
                       SnackBar(
-                          content: Text('خطأ: $e'),
-                          backgroundColor: Colors.red),
+                        content: Text('خطأ: $e'),
+                        backgroundColor: Colors.red,
+                      ),
                     );
                   }
                 }
@@ -365,16 +388,20 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
       final api = context.read<RestaurantApiService>();
       await UserService.forceSyncFromServer(api);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('✅ تمت المزامنة — استبدال جميع المستخدمين من السيرفر'),
-        backgroundColor: Colors.green,
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✅ تمت المزامنة — استبدال جميع المستخدمين من السيرفر'),
+          backgroundColor: Colors.green,
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('❌ فشلت المزامنة: $e'),
-        backgroundColor: Colors.red,
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('❌ فشلت المزامنة: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
     _loadUsers();
   }
@@ -385,10 +412,11 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
       appBar: AppBar(
         title: Text('المستخدمين (${_users.length})'),
         actions: [
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadUsers),
           IconButton(
-              icon: const Icon(Icons.refresh), onPressed: _loadUsers),
-          IconButton(
-              icon: const Icon(Icons.person_add), onPressed: _addUserDialog),
+            icon: const Icon(Icons.person_add),
+            onPressed: _addUserDialog,
+          ),
           IconButton(
             icon: const Icon(Icons.sync),
             tooltip: 'مزامنة قسرية من السيرفر',
@@ -399,64 +427,71 @@ class _DeveloperUsersScreenState extends State<DeveloperUsersScreen> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _users.isEmpty
-              ? const Center(child: Text('لا يوجد مستخدمين'))
-              : RefreshIndicator(
-                  onRefresh: _loadUsers,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _users.length,
-                    itemBuilder: (_, i) {
-                      final u = _users[i];
-                      final role = u['role'] as String? ?? '';
-                      final isActive = u['isActive'] as bool? ?? true;
-                      final isSystem = u['isSystem'] as bool? ?? false;
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: _roleColor(role).withAlpha(30),
-                            child: Icon(_roleIcon(role),
-                                color: _roleColor(role), size: 20),
-                          ),
-                          title: Text(u['name'] as String? ?? ''),
-                          subtitle: Text(
-                            '${_roleLabel(role)}${isSystem ? ' (النظام)' : ''}',
-                            style:
-                                TextStyle(color: _roleColor(role), fontSize: 12),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (!isActive)
-                                const Icon(Icons.block,
-                                    color: Colors.red, size: 18),
-                              IconButton(
-                                icon: Icon(
-                                    isActive
-                                        ? Icons.toggle_on
-                                        : Icons.toggle_off_outlined,
-                                    color: isActive
-                                        ? Colors.green
-                                        : Colors.grey),
-                                onPressed: () => _toggleActive(
-                                    u['id'] as String,
-                                    u['name'] as String? ?? '',
-                                    isActive),
-                                tooltip: isActive ? 'تعطيل' : 'تفعيل',
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline,
-                                    color: Colors.red),
-                                onPressed: () => _deleteUser(u),
-                                tooltip: 'حذف',
-                              ),
-                            ],
-                          ),
+          ? const Center(child: Text('لا يوجد مستخدمين'))
+          : RefreshIndicator(
+              onRefresh: _loadUsers,
+              child: ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: _users.length,
+                itemBuilder: (_, i) {
+                  final u = _users[i];
+                  final role = u['role'] as String? ?? '';
+                  final isActive = u['isActive'] as bool? ?? true;
+                  final isSystem = u['isSystem'] as bool? ?? false;
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: _roleColor(role).withAlpha(30),
+                        child: Icon(
+                          _roleIcon(role),
+                          color: _roleColor(role),
+                          size: 20,
                         ),
-                      );
-                    },
-                  ),
-                ),
+                      ),
+                      title: Text(u['name'] as String? ?? ''),
+                      subtitle: Text(
+                        '${_roleLabel(role)}${isSystem ? ' (النظام)' : ''}',
+                        style: TextStyle(color: _roleColor(role), fontSize: 12),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!isActive)
+                            const Icon(
+                              Icons.block,
+                              color: Colors.red,
+                              size: 18,
+                            ),
+                          IconButton(
+                            icon: Icon(
+                              isActive
+                                  ? Icons.toggle_on
+                                  : Icons.toggle_off_outlined,
+                              color: isActive ? Colors.green : Colors.grey,
+                            ),
+                            onPressed: () => _toggleActive(
+                              u['id'] as String,
+                              u['name'] as String? ?? '',
+                              isActive,
+                            ),
+                            tooltip: isActive ? 'تعطيل' : 'تفعيل',
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.red,
+                            ),
+                            onPressed: () => _deleteUser(u),
+                            tooltip: 'حذف',
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
     );
   }
 }

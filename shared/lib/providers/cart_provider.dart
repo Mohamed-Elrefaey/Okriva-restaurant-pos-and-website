@@ -109,20 +109,22 @@ class CartProvider extends ChangeNotifier {
     _saveCartTimer?.cancel();
     _saveCartTimer = Timer(const Duration(milliseconds: 300), () async {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_storageKey, jsonEncode({
-        'items': _items.map((i) => i.toJson()).toList(),
-        'customer': _customer?.toJson(),
-        'notes': _notes,
-        'orderType': _orderType,
-        'customerPhone': _customerPhone,
-        'customerName': _customerName,
-        'areaId': _areaId,
-        'deliveryFee': _deliveryFee,
-        'isPaid': _isPaid,
-        'paymentMethod': _paymentMethod,
-        'tableNumber': _tableNumber,
-        'selectedAddress': _selectedAddress?.toJson(),
-      }));
+      await prefs.setString(
+          _storageKey,
+          jsonEncode({
+            'items': _items.map((i) => i.toJson()).toList(),
+            'customer': _customer?.toJson(),
+            'notes': _notes,
+            'orderType': _orderType,
+            'customerPhone': _customerPhone,
+            'customerName': _customerName,
+            'areaId': _areaId,
+            'deliveryFee': _deliveryFee,
+            'isPaid': _isPaid,
+            'paymentMethod': _paymentMethod,
+            'tableNumber': _tableNumber,
+            'selectedAddress': _selectedAddress?.toJson(),
+          }));
     });
   }
 
@@ -224,7 +226,8 @@ class CartProvider extends ChangeNotifier {
     final existingIndex = _items.indexWhere((item) =>
         item.productId == productId &&
         item.sizeId == selectedSize?.id &&
-        item.weightGrams == (weightGrams != null && weightGrams > 0 ? weightGrams : null) &&
+        item.weightGrams ==
+            (weightGrams != null && weightGrams > 0 ? weightGrams : null) &&
         extrasMatch(item.extras, newExtraIds));
 
     if (existingIndex != -1 && (weightGrams == null || weightGrams <= 0)) {
@@ -456,7 +459,11 @@ class CartProvider extends ChangeNotifier {
       if (restaurantId != null) 'restaurantId': restaurantId,
       'customerPhone': _customerPhone,
       'customerName': _customerName.isNotEmpty ? _customerName : null,
-      'type': isTakeaway ? 'PICKUP' : _orderType == 'DINE_IN' ? 'DINE_IN' : 'DELIVERY',
+      'type': isTakeaway
+          ? 'PICKUP'
+          : _orderType == 'DINE_IN'
+              ? 'DINE_IN'
+              : 'DELIVERY',
       'tableNumber': _tableNumber,
       'areaId': _areaId,
       'deliveryAddress': _selectedAddress?.address,

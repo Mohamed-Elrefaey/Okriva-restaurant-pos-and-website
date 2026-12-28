@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:bcrypt/bcrypt.dart';
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:quickserve_shared/models/order_model.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
@@ -1574,10 +1573,12 @@ class LocalDatabase {
   ) async {
     final db = await _db;
     final update = <String, dynamic>{'status': status};
-    if (status == 'accepted')
+    if (status == 'accepted') {
       update['accepted_at'] = DateTime.now().toIso8601String();
-    if (status == 'completed')
+    }
+    if (status == 'completed') {
       update['completed_at'] = DateTime.now().toIso8601String();
+    }
     await db.update(
       'branch_orders',
       update,
@@ -2190,11 +2191,11 @@ class LocalDatabase {
       final adminHash = BCrypt.hashpw('1234', BCrypt.gensalt());
       final cashierHash = BCrypt.hashpw('0000', BCrypt.gensalt());
 
-      const _uuid = Uuid();
-      final restaurantId = _uuid.v4();
-      final branchId = _uuid.v4();
-      final adminId = _uuid.v4();
-      final cashierId = _uuid.v4();
+      const uuid = Uuid();
+      final restaurantId = uuid.v4();
+      final branchId = uuid.v4();
+      final adminId = uuid.v4();
+      final cashierId = uuid.v4();
       final now = DateTime.now().millisecondsSinceEpoch;
 
       await db.transaction((txn) async {
@@ -2340,7 +2341,7 @@ class LocalDatabase {
       }
 
       final serverUsers = List<Map<String, dynamic>>.from(
-        (decoded as List).map((e) => Map<String, dynamic>.from(e as Map)),
+        (decoded).map((e) => Map<String, dynamic>.from(e as Map)),
       );
       Log.d(
         'LocalDatabase',
@@ -3601,7 +3602,10 @@ class LocalDatabase {
         'WHERE order_item_id IN (SELECT id FROM order_item WHERE order_id IN ($ph))',
         ids,
       );
-      await txn.rawDelete('DELETE FROM order_item WHERE order_id IN ($ph)', ids);
+      await txn.rawDelete(
+        'DELETE FROM order_item WHERE order_id IN ($ph)',
+        ids,
+      );
 
       await txn.rawUpdate(
         'UPDATE branch_orders SET is_deleted = 1 WHERE id IN ($ph)',
@@ -4160,11 +4164,16 @@ class LocalDatabase {
       }
       // A refusal is not a transport failure, but queueing costs nothing and
       // the retry will surface a persistent rejection in the log.
-      Log.w('LocalDatabase',
-          'updateProductWithServer: server declined $id — queued for retry');
+      Log.w(
+        'LocalDatabase',
+        'updateProductWithServer: server declined $id — queued for retry',
+      );
     } catch (e) {
-      Log.w('LocalDatabase',
-          'updateProductWithServer: $id saved locally, queued for retry', e);
+      Log.w(
+        'LocalDatabase',
+        'updateProductWithServer: $id saved locally, queued for retry',
+        e,
+      );
     }
 
     await enqueue(

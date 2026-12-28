@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_model.dart';
 import '../models/user_role.dart';
@@ -14,10 +13,10 @@ class SessionService {
 
   SessionService._();
 
-  static const _kKeyUser      = 'cashier_auto_login_user';
-  static const _kKeyRole      = 'cashier_auto_login_role';
+  static const _kKeyUser = 'cashier_auto_login_user';
+  static const _kKeyRole = 'cashier_auto_login_role';
   static const _kKeyExpiresAt = 'cashier_auto_login_expires_at';
-  static const _kExpiryHours  = 24;
+  static const _kExpiryHours = 24;
 
   /// Save user session for auto-login (only works for CASHIER).
   Future<void> saveSession(User user) async {
@@ -39,7 +38,8 @@ class SessionService {
     if (role != 'CASHIER') return null;
 
     final expiresAt = prefs.getInt(_kKeyExpiresAt);
-    if (expiresAt != null && DateTime.now().millisecondsSinceEpoch > expiresAt) {
+    if (expiresAt != null &&
+        DateTime.now().millisecondsSinceEpoch > expiresAt) {
       Log.d('Session', 'SessionService: CASHIER session expired');
       await clearSession();
       return null;
@@ -63,7 +63,8 @@ class SessionService {
     final userJson = prefs.getString(_kKeyUser);
     final expiresAt = prefs.getInt(_kKeyExpiresAt);
     if (userJson == null) return false;
-    if (expiresAt != null && DateTime.now().millisecondsSinceEpoch > expiresAt) {
+    if (expiresAt != null &&
+        DateTime.now().millisecondsSinceEpoch > expiresAt) {
       await clearSession();
       return false;
     }

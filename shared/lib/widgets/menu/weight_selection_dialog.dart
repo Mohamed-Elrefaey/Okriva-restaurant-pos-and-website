@@ -13,10 +13,12 @@ class WeightSelectionDialog extends StatefulWidget {
   final DisplayProduct product;
   final double? initialWeightGrams;
 
-  const WeightSelectionDialog({super.key, required this.product, this.initialWeightGrams});
+  const WeightSelectionDialog(
+      {super.key, required this.product, this.initialWeightGrams});
 
   static Future<WeightSelection?> show(
-      BuildContext context, DisplayProduct product, {double? initialWeightGrams}) {
+      BuildContext context, DisplayProduct product,
+      {double? initialWeightGrams}) {
     return showModalBottomSheet<WeightSelection>(
       context: context,
       isScrollControlled: true,
@@ -25,16 +27,15 @@ class WeightSelectionDialog extends StatefulWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => Padding(
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-        child: WeightSelectionDialog(product: product, initialWeightGrams: initialWeightGrams),
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: WeightSelectionDialog(
+            product: product, initialWeightGrams: initialWeightGrams),
       ),
     );
   }
 
   @override
-  State<WeightSelectionDialog> createState() =>
-      _WeightSelectionDialogState();
+  State<WeightSelectionDialog> createState() => _WeightSelectionDialogState();
 }
 
 class _WeightSelectionDialogState extends State<WeightSelectionDialog> {
@@ -77,8 +78,7 @@ class _WeightSelectionDialogState extends State<WeightSelectionDialog> {
       _grams = clamped;
       _controller
         ..text = clamped.toInt().toString()
-        ..selection = TextSelection.collapsed(
-            offset: _controller.text.length);
+        ..selection = TextSelection.collapsed(offset: _controller.text.length);
     });
   }
 
@@ -93,8 +93,7 @@ class _WeightSelectionDialogState extends State<WeightSelectionDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final productName =
-        isRtl ? widget.product.nameAr : widget.product.name;
+    final productName = isRtl ? widget.product.nameAr : widget.product.name;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
@@ -153,8 +152,7 @@ class _WeightSelectionDialogState extends State<WeightSelectionDialog> {
                     suffixText: 'جرام',
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12)),
-                    contentPadding:
-                        const EdgeInsets.symmetric(vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                   onChanged: _onTextChanged,
                 ),
@@ -186,11 +184,9 @@ class _WeightSelectionDialogState extends State<WeightSelectionDialog> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text('$_min جرام',
-                    style: TextStyle(
-                        fontSize: 11, color: Colors.grey[500])),
+                    style: TextStyle(fontSize: 11, color: Colors.grey[500])),
                 Text('$_max جرام',
-                    style: TextStyle(
-                        fontSize: 11, color: Colors.grey[500])),
+                    style: TextStyle(fontSize: 11, color: Colors.grey[500])),
               ],
             ),
           ),
@@ -215,8 +211,7 @@ class _WeightSelectionDialogState extends State<WeightSelectionDialog> {
                         widget.product.hasWeightPriceRange
                             ? 'السعر الإجمالي (أقل سعر)'
                             : 'السعر الإجمالي',
-                        style: TextStyle(
-                            fontSize: 12, color: Colors.grey[600]),
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                       ),
                       Text(
                         '${_price.toStringAsFixed(0)} ج.م',
@@ -234,20 +229,17 @@ class _WeightSelectionDialogState extends State<WeightSelectionDialog> {
                   children: [
                     Text(
                       '${widget.product.pricePerGram.toStringAsFixed(3)} ج.م / جرام',
-                      style: TextStyle(
-                          fontSize: 11, color: Colors.grey[500]),
+                      style: TextStyle(fontSize: 11, color: Colors.grey[500]),
                     ),
                     if (widget.product.hasWeightPriceRange)
                       Text(
                         '${widget.product.pricePerKg.toStringAsFixed(0)} - ${widget.product.pricePerKgMax.toStringAsFixed(0)} ج.م / كيلو',
-                        style: TextStyle(
-                            fontSize: 11, color: Colors.grey[500]),
+                        style: TextStyle(fontSize: 11, color: Colors.grey[500]),
                       )
                     else
                       Text(
                         '${widget.product.pricePerKg.toStringAsFixed(0)} ج.م / كيلو',
-                        style: TextStyle(
-                            fontSize: 11, color: Colors.grey[500]),
+                        style: TextStyle(fontSize: 11, color: Colors.grey[500]),
                       ),
                   ],
                 ),

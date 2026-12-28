@@ -186,7 +186,8 @@ class PrintService {
       }).toList();
 
       if (relevant.isEmpty) {
-        Log.w('Print', 
+        Log.w(
+          'Print',
           '⚠️ printReportContinuous: no active INVOICE printer — skipping',
         );
         await _printLog(
@@ -253,9 +254,10 @@ class PrintService {
           // USB / WINDOWS / BLUETOOTH — raw bytes via the Win32 spooler.
           await _sendRawFileToWindowsPrinter(rasterBytes, printerName: target);
         }
-        Log.d('Print', 
+        Log.d(
+          'Print',
           '🖨️ Continuous report sent → $connection $target '
-          '(${rasterBytes.length} bytes)',
+              '(${rasterBytes.length} bytes)',
         );
       }
     } catch (e, st) {
@@ -309,7 +311,10 @@ class PrintService {
       }).toList();
 
       if (invoicePrinters.isEmpty) {
-        Log.w('Print', '⚠️ openCashDrawer: no active invoice printer configured');
+        Log.w(
+          'Print',
+          '⚠️ openCashDrawer: no active invoice printer configured',
+        );
         return;
       }
 
@@ -387,11 +392,15 @@ public class RawPrint {
         script,
       ]);
       if (result.exitCode == 0) {
-        Log.d('Print', 
+        Log.d(
+          'Print',
           '✅ Cash drawer kick sent via Windows spooler → $printerName',
         );
       } else {
-        Log.e('Print', '⚠️ Cash drawer Windows spooler error: ${result.stderr}');
+        Log.e(
+          'Print',
+          '⚠️ Cash drawer Windows spooler error: ${result.stderr}',
+        );
       }
     } catch (e) {
       Log.e('Print', '⚠️ Cash drawer Windows process error: $e');
@@ -590,7 +599,8 @@ try {
       }
 
       if (success) {
-        Log.d('Print', 
+        Log.d(
+          'Print',
           '✅ Raw report sent via Windows spooler → $printerName ($reason)',
         );
         await _printLog('  RESULT: success ($reason)');
@@ -879,7 +889,8 @@ try {
         final name = (printer['name'] as String? ?? '').trim();
         final target = address.isNotEmpty ? address : name;
 
-        Log.d('Print', 
+        Log.d(
+          'Print',
           '🖨️ Dispatching [$role] → connection=$connection target=$target',
         );
 
@@ -910,7 +921,8 @@ try {
           // ── Inkjet / laser printer — intentional print-preview dialog ────
           await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
         } else {
-          Log.w('Print', 
+          Log.w(
+            'Print',
             '⚠️ Unknown printer config: connection=$connection target=$target',
           );
         }
@@ -938,7 +950,8 @@ try {
         ? (int.tryParse(parts[1].trim()) ?? 9100)
         : 9100;
 
-    Log.d('Print', 
+    Log.d(
+      'Print',
       '🖨️ TCP print → $host:$port  total=${bytes.length} bytes  chunkSize=$chunkSize',
     );
 
@@ -1169,13 +1182,13 @@ try {
 
               // ── Products table (2 columns: item + qty) ─────────────────
               pw.Table(
-                border: pw.TableBorder(
-                  top: const pw.BorderSide(width: 1.5),
-                  bottom: const pw.BorderSide(width: 1.5),
+                border: const pw.TableBorder(
+                  top: pw.BorderSide(width: 1.5),
+                  bottom: pw.BorderSide(width: 1.5),
                   left: pw.BorderSide.none,
                   right: pw.BorderSide.none,
-                  horizontalInside: const pw.BorderSide(width: 0.5),
-                  verticalInside: const pw.BorderSide(width: 0.5),
+                  horizontalInside: pw.BorderSide(width: 0.5),
+                  verticalInside: pw.BorderSide(width: 0.5),
                 ),
                 columnWidths: const {
                   0: pw.FixedColumnWidth(28),
@@ -1622,13 +1635,13 @@ try {
         pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold);
 
     return pw.Table(
-      border: pw.TableBorder(
-        top: const pw.BorderSide(width: 1.5),
-        bottom: const pw.BorderSide(width: 1.5),
+      border: const pw.TableBorder(
+        top: pw.BorderSide(width: 1.5),
+        bottom: pw.BorderSide(width: 1.5),
         left: pw.BorderSide.none,
         right: pw.BorderSide.none,
-        horizontalInside: const pw.BorderSide(width: 0.5),
-        verticalInside: const pw.BorderSide(width: 0.5),
+        horizontalInside: pw.BorderSide(width: 0.5),
+        verticalInside: pw.BorderSide(width: 0.5),
       ),
       columnWidths: const {
         0: pw.FixedColumnWidth(38), // الإجمالي (widest of the number cols)
@@ -1810,7 +1823,7 @@ try {
       // weight replaces it, so hide the size whenever a weight exists.
       if (weightText == null && _getDisplaySize(item.sizeName) != null)
         _getDisplaySize(item.sizeName)!,
-      if (weightText != null) weightText,
+      ?weightText,
     ];
     if (parts.isEmpty) return null;
     return parts.join(' — ');

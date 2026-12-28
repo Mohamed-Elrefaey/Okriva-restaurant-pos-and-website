@@ -50,7 +50,7 @@ double? excelCellDouble(List<Data?> row, int? colIdx) {
   if (v == null) return null;
   try {
     if (v is DoubleCellValue) return v.value;
-    if (v is IntCellValue)    return v.value.toDouble();
+    if (v is IntCellValue) return v.value.toDouble();
   } catch (e) {
     Log.w('ExcelImportHelper', 'excelCellStr failed', e);
   }
@@ -71,13 +71,13 @@ bool? excelCellBool(List<Data?> row, int? colIdx) {
   if (v == null) return null;
   try {
     if (v is BoolCellValue) return v.value;
-    if (v is IntCellValue)  return v.value == 1;
+    if (v is IntCellValue) return v.value == 1;
   } catch (e) {
     Log.w('ExcelImportHelper', 'excelCellStr failed', e);
   }
   final s = _safeText(cell).toLowerCase().trim();
   if (s == 'true' || s == '1' || s == 'yes' || s == 'نعم') return true;
-  if (s == 'false' || s == '0' || s == 'no'  || s == 'لا')  return false;
+  if (s == 'false' || s == '0' || s == 'no' || s == 'لا') return false;
   return null;
 }
 
@@ -91,9 +91,9 @@ String _safeText(Data? cell) {
     final v = cell.value;
     if (v == null) return '';
     // Numeric types — fast path
-    if (v is IntCellValue)    return v.value.toString();
+    if (v is IntCellValue) return v.value.toString();
     if (v is DoubleCellValue) return v.value.toString();
-    if (v is BoolCellValue)   return v.value.toString();
+    if (v is BoolCellValue) return v.value.toString();
     if (v is TextCellValue) {
       // excel 4.x: TextCellValue.value is an internal TextSpan.
       // The TextSpan object has a .text field (String).
@@ -110,9 +110,11 @@ String _safeText(Data? cell) {
         if (children != null) {
           final buf = StringBuffer();
           for (final child in children) {
-            try { buf.write((child as dynamic).text ?? ''); } catch (e) {
-      Log.w('ExcelImportHelper', '_safeText failed', e);
-    }
+            try {
+              buf.write((child as dynamic).text ?? '');
+            } catch (e) {
+              Log.w('ExcelImportHelper', '_safeText failed', e);
+            }
           }
           final s = buf.toString().trim();
           if (s.isNotEmpty) return s;

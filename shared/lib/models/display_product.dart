@@ -85,7 +85,9 @@ class DisplayProduct {
   /// True when the product has optional extras to choose from
   /// (and is not weight-based or size-based).
   bool get hasExtras =>
-      !isWeightProduct && !isSizedProduct && extras.where((e) => e.isActive).isNotEmpty;
+      !isWeightProduct &&
+      !isSizedProduct &&
+      extras.where((e) => e.isActive).isNotEmpty;
 
   bool get isNormalProduct => !isWeightProduct && !isSizedProduct && !hasExtras;
 

@@ -164,10 +164,10 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
   // ── Filtering ───────────────────────────────────────────────────────────
 
   bool _matchesFilter(bool showOnWeb) => switch (_filter) {
-        _VisFilter.all => true,
-        _VisFilter.shown => showOnWeb,
-        _VisFilter.hidden => !showOnWeb,
-      };
+    _VisFilter.all => true,
+    _VisFilter.shown => showOnWeb,
+    _VisFilter.hidden => !showOnWeb,
+  };
 
   bool _matchesSearch(String name, String nameAr) {
     if (_search.isEmpty) return true;
@@ -183,9 +183,11 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
     for (final c in _categories) {
       final catMatches = _matchesSearch(c.name, c.nameAr);
       final products = c.products
-          .where((p) =>
-              (catMatches || _matchesSearch(p.name, p.nameAr)) &&
-              _matchesFilter(p.showOnWeb))
+          .where(
+            (p) =>
+                (catMatches || _matchesSearch(p.name, p.nameAr)) &&
+                _matchesFilter(p.showOnWeb),
+          )
           .toList();
       final keepForSelf = catMatches && _matchesFilter(c.showOnWeb);
       if (products.isNotEmpty || keepForSelf) {
@@ -196,7 +198,9 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
   }
 
   List<_VisExtra> get _visibleExtras => _extras
-      .where((e) => _matchesSearch(e.name, e.nameAr) && _matchesFilter(e.showOnWeb))
+      .where(
+        (e) => _matchesSearch(e.name, e.nameAr) && _matchesFilter(e.showOnWeb),
+      )
       .toList();
 
   // ── Build ───────────────────────────────────────────────────────────────
@@ -228,9 +232,7 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
             ],
           ),
           Expanded(
-            child: TabBarView(
-              children: [_buildTreeTab(), _buildExtrasTab()],
-            ),
+            child: TabBarView(children: [_buildTreeTab(), _buildExtrasTab()]),
           ),
         ],
       ),
@@ -244,7 +246,11 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.cloud_off, size: 56, color: AppTheme.textSecondary),
+            const Icon(
+              Icons.cloud_off,
+              size: 56,
+              color: AppTheme.textSecondary,
+            ),
             const SizedBox(height: 12),
             const Text(
               'يتطلب اتصالاً بالسيرفر — إعدادات الظهور لا تُحفظ محلياً',
@@ -255,7 +261,10 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
             Text(
               _error ?? '',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+              style: const TextStyle(
+                color: AppTheme.textSecondary,
+                fontSize: 12,
+              ),
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
@@ -321,7 +330,9 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
           itemBuilder: (_) => const [
             PopupMenuItem(value: true, child: Text('إتاحة كل شيء على الموقع')),
             PopupMenuItem(
-                value: false, child: Text('جعل كل شيء غير متاح على الموقع')),
+              value: false,
+              child: Text('جعل كل شيء غير متاح على الموقع'),
+            ),
           ],
         ),
       ],
@@ -335,7 +346,12 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [Expanded(child: search), actions]),
+                Row(
+                  children: [
+                    Expanded(child: search),
+                    actions,
+                  ],
+                ),
                 const SizedBox(height: 8),
                 chips,
               ],
@@ -360,10 +376,10 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
     final sizes = products.expand((p) => p.sizes).toList();
 
     Widget chip(String label) => Chip(
-          label: Text(label, style: const TextStyle(fontSize: 12)),
-          visualDensity: VisualDensity.compact,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        );
+      label: Text(label, style: const TextStyle(fontSize: 12)),
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -373,11 +389,19 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
           spacing: 6,
           runSpacing: 4,
           children: [
-            chip('الأصناف الظاهرة: ${_categories.where((c) => c.showOnWeb).length}/${_categories.length}'),
-            chip('المنتجات المتاحة: ${products.where((p) => p.showOnWeb).length}/${products.length}'),
+            chip(
+              'الأصناف الظاهرة: ${_categories.where((c) => c.showOnWeb).length}/${_categories.length}',
+            ),
+            chip(
+              'المنتجات المتاحة: ${products.where((p) => p.showOnWeb).length}/${products.length}',
+            ),
             if (sizes.isNotEmpty)
-              chip('الأحجام: ${sizes.where((s) => s.showOnWeb).length}/${sizes.length}'),
-            chip('الإضافات: ${_extras.where((e) => e.showOnWeb).length}/${_extras.length}'),
+              chip(
+                'الأحجام: ${sizes.where((s) => s.showOnWeb).length}/${sizes.length}',
+              ),
+            chip(
+              'الإضافات: ${_extras.where((e) => e.showOnWeb).length}/${_extras.length}',
+            ),
           ],
         ),
       ),
@@ -444,12 +468,15 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
                 icon: const Icon(Icons.playlist_add_check, size: 20),
                 onSelected: (value) => _apply([
                   for (final p in cat.products)
-                    if (p.showOnWeb != value) _VisChange('product', p.id, value),
+                    if (p.showOnWeb != value)
+                      _VisChange('product', p.id, value),
                 ]),
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: true, child: Text('إتاحة كل المنتجات')),
                   PopupMenuItem(
-                      value: false, child: Text('جعل كل المنتجات غير متاحة')),
+                    value: false,
+                    child: Text('جعل كل المنتجات غير متاحة'),
+                  ),
                 ],
               ),
             _VisSwitch(
@@ -463,8 +490,10 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
           if (cat.products.isEmpty)
             const Padding(
               padding: EdgeInsets.all(16),
-              child: Text('لا توجد منتجات في هذا الصنف',
-                  style: TextStyle(color: AppTheme.textSecondary)),
+              child: Text(
+                'لا توجد منتجات في هذا الصنف',
+                style: TextStyle(color: AppTheme.textSecondary),
+              ),
             )
           else
             // Children stay interactive — the flags are independent — but a
@@ -476,8 +505,10 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
                   if (!cat.showOnWeb)
                     const Padding(
                       padding: EdgeInsets.only(bottom: 4),
-                      child: _Badge('الصنف مخفي — منتجاته لا تظهر على الموقع',
-                          AppTheme.textSecondary),
+                      child: _Badge(
+                        'الصنف مخفي — منتجاته لا تظهر على الموقع',
+                        AppTheme.textSecondary,
+                      ),
                     ),
                   for (final p in cat.products) _buildProductRow(p),
                 ],
@@ -489,7 +520,8 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
   }
 
   Widget _buildProductRow(_VisProduct p) {
-    final allSizesHidden = p.sizes.isNotEmpty && p.sizes.every((s) => !s.showOnWeb);
+    final allSizesHidden =
+        p.sizes.isNotEmpty && p.sizes.every((s) => !s.showOnWeb);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -508,9 +540,13 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
               if (allSizesHidden) ...[
                 const SizedBox(width: 6),
                 const Tooltip(
-                  message: 'كل الأحجام مخفية — المنتج سيظهر «غير متاح» على الموقع',
-                  child: Icon(Icons.warning_amber,
-                      size: 18, color: AppTheme.warningColor),
+                  message:
+                      'كل الأحجام مخفية — المنتج سيظهر «غير متاح» على الموقع',
+                  child: Icon(
+                    Icons.warning_amber,
+                    size: 18,
+                    color: AppTheme.warningColor,
+                  ),
                 ),
               ],
             ],
@@ -519,10 +555,14 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
             spacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('${p.price.toStringAsFixed(0)} ج.م',
-                  style: const TextStyle(fontSize: 12)),
-              if (!p.isActive) const _Badge('مخفي من الكاشير', AppTheme.warningColor),
-              if (!p.isAvailable) const _Badge('غير متوفر', AppTheme.errorColor),
+              Text(
+                '${p.price.toStringAsFixed(0)} ج.م',
+                style: const TextStyle(fontSize: 12),
+              ),
+              if (!p.isActive)
+                const _Badge('مخفي من الكاشير', AppTheme.warningColor),
+              if (!p.isAvailable)
+                const _Badge('غير متوفر', AppTheme.errorColor),
             ],
           ),
           trailing: _VisSwitch(
@@ -534,7 +574,10 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
         if (p.sizes.isNotEmpty)
           Padding(
             padding: const EdgeInsetsDirectional.only(
-                start: 48, end: 16, bottom: 10),
+              start: 48,
+              end: 16,
+              bottom: 10,
+            ),
             child: Wrap(
               spacing: 6,
               runSpacing: 4,
@@ -602,7 +645,9 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
                     final e = extras[i];
                     return Card(
                       margin: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 3),
+                        horizontal: 12,
+                        vertical: 3,
+                      ),
                       child: ListTile(
                         dense: true,
                         title: Text(e.nameAr.isEmpty ? e.name : e.nameAr),
@@ -610,11 +655,15 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
                           spacing: 6,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Text('+${e.price.toStringAsFixed(0)} ج.م',
-                                style: const TextStyle(fontSize: 12)),
+                            Text(
+                              '+${e.price.toStringAsFixed(0)} ج.م',
+                              style: const TextStyle(fontSize: 12),
+                            ),
                             if (!e.isActive)
                               const _Badge(
-                                  'مخفي من الكاشير', AppTheme.warningColor),
+                                'مخفي من الكاشير',
+                                AppTheme.warningColor,
+                              ),
                           ],
                         ),
                         trailing: _VisSwitch(
@@ -649,14 +698,13 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
     ];
 
     if (changes.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لا يوجد ما يتغير')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('لا يوجد ما يتغير')));
       return;
     }
 
-    final productCount =
-        changes.where((c) => c.type == 'product').length;
+    final productCount = changes.where((c) => c.type == 'product').length;
     final message = value
         ? 'سيتم إتاحة $productCount منتجاً على الموقع (بالإضافة إلى الأصناف والأحجام والإضافات).'
         : 'سيتم جعل $productCount منتجاً غير متاح — لن يستطيع العملاء طلب أي منتج من الموقع.';
@@ -677,7 +725,8 @@ class _WebVisibilityScreenState extends State<WebVisibilityScreen>
                 ? null
                 : ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.errorColor,
-                    foregroundColor: Colors.white),
+                    foregroundColor: Colors.white,
+                  ),
             child: const Text('تأكيد'),
           ),
         ],
@@ -735,7 +784,11 @@ class _Badge extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: TextStyle(fontSize: 10, color: color, fontWeight: FontWeight.w600),
+        style: TextStyle(
+          fontSize: 10,
+          color: color,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -754,9 +807,11 @@ class _EmptyState extends StatelessWidget {
         children: [
           Icon(icon, size: 48, color: AppTheme.textSecondary),
           const SizedBox(height: 10),
-          Text(message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppTheme.textSecondary)),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppTheme.textSecondary),
+          ),
         ],
       ),
     );
@@ -793,26 +848,26 @@ class _VisCategory {
   });
 
   factory _VisCategory.fromJson(Map<String, dynamic> j) => _VisCategory(
-        id: j['id'] as String? ?? '',
-        name: j['name'] as String? ?? '',
-        nameAr: j['nameAr'] as String? ?? '',
-        isActive: j['isActive'] as bool? ?? true,
-        showOnWeb: j['showOnWeb'] as bool? ?? true,
-        products: ((j['products'] as List?) ?? [])
-            .map((p) => _VisProduct.fromJson(p as Map<String, dynamic>))
-            .toList(),
-      );
+    id: j['id'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    nameAr: j['nameAr'] as String? ?? '',
+    isActive: j['isActive'] as bool? ?? true,
+    showOnWeb: j['showOnWeb'] as bool? ?? true,
+    products: ((j['products'] as List?) ?? [])
+        .map((p) => _VisProduct.fromJson(p as Map<String, dynamic>))
+        .toList(),
+  );
 
   /// A filtered view that keeps sharing the same product instances, so an
   /// optimistic flip on the source list shows through immediately.
   _VisCategory withProducts(List<_VisProduct> filtered) => _VisCategory(
-        id: id,
-        name: name,
-        nameAr: nameAr,
-        isActive: isActive,
-        showOnWeb: showOnWeb,
-        products: filtered,
-      );
+    id: id,
+    name: name,
+    nameAr: nameAr,
+    isActive: isActive,
+    showOnWeb: showOnWeb,
+    products: filtered,
+  );
 }
 
 class _VisProduct {
@@ -837,17 +892,17 @@ class _VisProduct {
   });
 
   factory _VisProduct.fromJson(Map<String, dynamic> j) => _VisProduct(
-        id: j['id'] as String? ?? '',
-        name: j['name'] as String? ?? '',
-        nameAr: j['nameAr'] as String? ?? '',
-        price: (j['price'] as num?)?.toDouble() ?? 0,
-        isActive: j['isActive'] as bool? ?? true,
-        isAvailable: j['isAvailable'] as bool? ?? true,
-        showOnWeb: j['showOnWeb'] as bool? ?? true,
-        sizes: ((j['sizes'] as List?) ?? [])
-            .map((s) => _VisSize.fromJson(s as Map<String, dynamic>))
-            .toList(),
-      );
+    id: j['id'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    nameAr: j['nameAr'] as String? ?? '',
+    price: (j['price'] as num?)?.toDouble() ?? 0,
+    isActive: j['isActive'] as bool? ?? true,
+    isAvailable: j['isAvailable'] as bool? ?? true,
+    showOnWeb: j['showOnWeb'] as bool? ?? true,
+    sizes: ((j['sizes'] as List?) ?? [])
+        .map((s) => _VisSize.fromJson(s as Map<String, dynamic>))
+        .toList(),
+  );
 }
 
 class _VisSize {
@@ -866,12 +921,12 @@ class _VisSize {
   });
 
   factory _VisSize.fromJson(Map<String, dynamic> j) => _VisSize(
-        id: j['id'] as String? ?? '',
-        name: j['name'] as String? ?? '',
-        nameAr: j['nameAr'] as String? ?? '',
-        price: (j['price'] as num?)?.toDouble() ?? 0,
-        showOnWeb: j['showOnWeb'] as bool? ?? true,
-      );
+    id: j['id'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    nameAr: j['nameAr'] as String? ?? '',
+    price: (j['price'] as num?)?.toDouble() ?? 0,
+    showOnWeb: j['showOnWeb'] as bool? ?? true,
+  );
 }
 
 class _VisExtra {
@@ -892,11 +947,11 @@ class _VisExtra {
   });
 
   factory _VisExtra.fromJson(Map<String, dynamic> j) => _VisExtra(
-        id: j['id'] as String? ?? '',
-        name: j['name'] as String? ?? '',
-        nameAr: j['nameAr'] as String? ?? '',
-        price: (j['price'] as num?)?.toDouble() ?? 0,
-        isActive: j['isActive'] as bool? ?? true,
-        showOnWeb: j['showOnWeb'] as bool? ?? true,
-      );
+    id: j['id'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    nameAr: j['nameAr'] as String? ?? '',
+    price: (j['price'] as num?)?.toDouble() ?? 0,
+    isActive: j['isActive'] as bool? ?? true,
+    showOnWeb: j['showOnWeb'] as bool? ?? true,
+  );
 }

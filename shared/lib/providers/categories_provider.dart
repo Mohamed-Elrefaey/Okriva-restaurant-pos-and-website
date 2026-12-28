@@ -70,7 +70,7 @@ class CategoriesProvider extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> forceDelete(String categoryId) async {
-    final result = await _api.deleteCategory(categoryId);
+    await _api.deleteCategory(categoryId);
     _categories.removeWhere((c) => c.id == categoryId);
     notifyListeners();
     return {'success': true};

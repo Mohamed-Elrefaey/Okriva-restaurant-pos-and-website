@@ -3,14 +3,14 @@ class AppConfig {
 }
 
 class StorageKeys {
-  static const setupComplete  = 'setup_complete_v1';
-  static const restaurantId   = 'selected_restaurant_id';
+  static const setupComplete = 'setup_complete_v1';
+  static const restaurantId = 'selected_restaurant_id';
   static const restaurantName = 'selected_restaurant_name';
   static const restaurantSlug = 'selected_restaurant_slug';
-  static const branchId       = 'selected_branch_id';
-  static const branchName     = 'selected_branch_name';
-  static const branchSlug     = 'selected_branch_slug';
-  static const mainBranchId   = 'main_branch_id';
+  static const branchId = 'selected_branch_id';
+  static const branchName = 'selected_branch_name';
+  static const branchSlug = 'selected_branch_slug';
+  static const mainBranchId = 'main_branch_id';
 }
 
 class SecureKeys {
@@ -22,7 +22,11 @@ class RestaurantOption {
   final String id;
   final String name;
   final String slug;
-  const RestaurantOption({required this.id, required this.name, required this.slug});
+  const RestaurantOption({
+    required this.id,
+    required this.name,
+    required this.slug,
+  });
 }
 
 class BranchOption {

@@ -1,5 +1,4 @@
 import 'package:bcrypt/bcrypt.dart';
-import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quickserve_shared/models/user_model.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
@@ -12,14 +11,15 @@ import 'package:quickserve_shared/utils/log.dart';
 
 // ── Login result constants ────────────────────────────────────────────────────
 class LoginResult {
-  static const ok               = 'ok';
-  static const wrongPin         = 'wrong_pin';
-  static const locked           = 'locked';
-  static const blockedDeleted   = 'blocked_deleted';   // server says user deleted
-  static const blockedInactive  = 'blocked_inactive';  // server says user inactive
-  static const noCacheOffline   = 'no_cache_offline';  // offline + no local cache
-  static const notFound         = 'not_found';
-  static const noUsers          = 'no_users';          // server has 0 users
+  static const ok = 'ok';
+  static const wrongPin = 'wrong_pin';
+  static const locked = 'locked';
+  static const blockedDeleted = 'blocked_deleted'; // server says user deleted
+  static const blockedInactive =
+      'blocked_inactive'; // server says user inactive
+  static const noCacheOffline = 'no_cache_offline'; // offline + no local cache
+  static const notFound = 'not_found';
+  static const noUsers = 'no_users'; // server has 0 users
 }
 
 /// Local-only auth service — no server dependency.
@@ -28,22 +28,23 @@ class LoginResult {
 /// the shared `"user"` table. Session stored in SQLite `current_session`.
 class LocalAuthService {
   static User? _currentUser;
-  static bool  _isOfflineMode = false;
+  static bool _isOfflineMode = false;
 
-  static const _kDeviceToken  = 'device_branch_token';  // JWT refreshed on every login
+  static const _kDeviceToken =
+      'device_branch_token'; // JWT refreshed on every login
   static const _kDeviceBranchId = 'device_branch_id';
-  static const _kSessionHours  = 24;
+  static const _kSessionHours = 24;
 
   // Rate limit / lockout removed — login no longer locks after failed attempts.
 
   // ─── Getters ──────────────────────────────────────────────────────────────
 
-  static User?   get currentUser     => _currentUser;
-  static bool    get isLoggedIn      => _currentUser != null;
-  static bool    get isOfflineMode   => _isOfflineMode;
+  static User? get currentUser => _currentUser;
+  static bool get isLoggedIn => _currentUser != null;
+  static bool get isOfflineMode => _isOfflineMode;
   static String? get currentRestaurantId => _currentUser?.restaurantId;
-  static String? get currentBranchId    => _currentUser?.branchId;
-  static bool    get isAdmin => UserRole.isAdmin(_currentUser?.role);
+  static String? get currentBranchId => _currentUser?.branchId;
+  static bool get isAdmin => UserRole.isAdmin(_currentUser?.role);
 
   // ─── Startup auto-login ───────────────────────────────────────────────────
 
@@ -54,7 +55,7 @@ class LocalAuthService {
       if (session == null) return false;
 
       final startedAt = session['started_at'] as int? ?? 0;
-      final expiryMs  = startedAt + (_kSessionHours * 60 * 60 * 1000);
+      final expiryMs = startedAt + (_kSessionHours * 60 * 60 * 1000);
       if (DateTime.now().millisecondsSinceEpoch > expiryMs) {
         await LocalDatabase.clearCurrentSession();
         Log.d('LocalAuth', 'LocalAuthService: session expired');
@@ -62,16 +63,16 @@ class LocalAuthService {
       }
 
       _currentUser = User(
-        id:           session['user_id']   as String? ?? '',
-        name:         session['user_name'] as String? ?? '',
-        username:     '',
-        pin:          '',
-        role:         session['user_role'] as String? ?? '',
-        phone:        '',
+        id: session['user_id'] as String? ?? '',
+        name: session['user_name'] as String? ?? '',
+        username: '',
+        pin: '',
+        role: session['user_role'] as String? ?? '',
+        phone: '',
         restaurantId: session['branch_id'] as String? ?? '',
-        branchId:     session['branch_id'] as String?,
-        isActive:     true,
-        createdAt:    DateTime.now(),
+        branchId: session['branch_id'] as String?,
+        isActive: true,
+        createdAt: DateTime.now(),
       );
 
       await LocalDatabase.touchSession();
@@ -150,75 +151,105 @@ class LocalAuthService {
 
     // 2a. Try "user" table (locally created + server-synced users)
     final rows = await db.rawQuery(
-        'SELECT id, name, role, pin, branch_id, restaurant_id, is_active FROM "user"');
-    Log.d('LocalAuth', '🔑 loginByPin: found ${rows.length} total users in "user" table');
+      'SELECT id, name, role, pin, branch_id, restaurant_id, is_active FROM "user"',
+    );
+    Log.d(
+      'LocalAuth',
+      '🔑 loginByPin: found ${rows.length} total users in "user" table',
+    );
     bool foundInactiveMatch = false;
     for (final row in rows) {
       final stored = row['pin'] as String? ?? '';
       if (stored.isEmpty) continue;
       try {
-        final hash = stored.startsWith('\$2b') ? stored.replaceFirst('\$2b', '\$2a') : stored;
+        final hash = stored.startsWith('\$2b')
+            ? stored.replaceFirst('\$2b', '\$2a')
+            : stored;
         final match = hash.startsWith('\$2')
             ? BCrypt.checkpw(pin, hash)
             : pin == stored;
         if (match) {
           if ((row['is_active'] as int? ?? 0) == 1) {
             _isOfflineMode = true;
-            final role     = row['role'] as String? ?? '';
-            final storedBid = (row['branch_id'] as String?) ?? (row['restaurant_id'] as String?) ?? '';
+            final role = row['role'] as String? ?? '';
+            final storedBid =
+                (row['branch_id'] as String?) ??
+                (row['restaurant_id'] as String?) ??
+                '';
             final branchId = await _resolveBranchId(role, storedBid);
             await _setCurrentUserFromCache(
-              row['id']   as String,
+              row['id'] as String,
               row['name'] as String? ?? '',
               role,
               branchId,
             );
-            Log.d('LocalAuth', 'LocalAuthService: PIN login via "user" table — ${row['name']} (branch: $branchId)');
+            Log.d(
+              'LocalAuth',
+              'LocalAuthService: PIN login via "user" table — ${row['name']} (branch: $branchId)',
+            );
             await _refreshServerToken(pin, api);
             return LoginResult.ok;
           }
           foundInactiveMatch = true;
         }
       } catch (e) {
-        Log.e('LocalAuth', 'LocalAuthService: BCrypt error for user ${row['id']}: $e');
+        Log.e(
+          'LocalAuth',
+          'LocalAuthService: BCrypt error for user ${row['id']}: $e',
+        );
       }
     }
     // If the user exists in the synced "user" table but is disabled, do NOT
     // fall through to local_users (which may still have a stale is_active=1).
     if (foundInactiveMatch) {
-      Log.d('LocalAuth', 'LocalAuthService: user found in "user" table but inactive — rejecting');
+      Log.d(
+        'LocalAuth',
+        'LocalAuthService: user found in "user" table but inactive — rejecting',
+      );
       return LoginResult.blockedInactive;
     }
 
     // 2b. Try local_users cache (server-synced with pinHash)
     final localRows = await db.rawQuery(
-        'SELECT * FROM local_users WHERE is_active = 1');
-    Log.d('LocalAuth', '🔑 loginByPin: found ${localRows.length} users in local_users cache');
+      'SELECT * FROM local_users WHERE is_active = 1',
+    );
+    Log.d(
+      'LocalAuth',
+      '🔑 loginByPin: found ${localRows.length} users in local_users cache',
+    );
     for (final row in localRows) {
       final stored = row['pin_hash'] as String? ?? '';
       if (stored.isEmpty) continue;
       try {
-        final hash = stored.startsWith('\$2b') ? stored.replaceFirst('\$2b', '\$2a') : stored;
+        final hash = stored.startsWith('\$2b')
+            ? stored.replaceFirst('\$2b', '\$2a')
+            : stored;
         final match = hash.startsWith('\$2')
             ? BCrypt.checkpw(pin, hash)
             : pin == stored;
         if (match) {
           _isOfflineMode = true;
-          final role     = row['role'] as String? ?? '';
+          final role = row['role'] as String? ?? '';
           final storedBid = row['branch_id'] as String? ?? '';
           final branchId = await _resolveBranchId(role, storedBid);
           await _setCurrentUserFromCache(
-            row['id']   as String,
+            row['id'] as String,
             row['name'] as String? ?? '',
             role,
             branchId,
           );
-          Log.d('LocalAuth', 'LocalAuthService: PIN login via local_users cache (branch: $branchId)');
+          Log.d(
+            'LocalAuth',
+            'LocalAuthService: PIN login via local_users cache (branch: $branchId)',
+          );
           await _refreshServerToken(pin, api);
           return LoginResult.ok;
         }
       } catch (e) {
-        Log.e('LocalAuth', 'LocalAuthService: BCrypt error for local_user ${row['id']}: $e');
+        Log.e(
+          'LocalAuth',
+          'LocalAuthService: BCrypt error for local_user ${row['id']}: $e',
+        );
       }
     }
 
@@ -237,7 +268,10 @@ class LocalAuthService {
       final error = data['error'] as String?;
       if (error != null) {
         if (error == 'NO_USERS') {
-          Log.d('LocalAuth', 'LocalAuthService: server has 0 users — redirecting to setup');
+          Log.d(
+            'LocalAuth',
+            'LocalAuthService: server has 0 users — redirecting to setup',
+          );
           return LoginResult.noUsers;
         }
         if (error == 'USER_NOT_FOUND') {
@@ -253,23 +287,23 @@ class LocalAuthService {
       final userData = data['user'] as Map<String, dynamic>?;
       if (userData == null) return null;
 
-      final userId   = userData['id']       as String? ?? '';
-      final name     = userData['name']     as String? ?? '';
-      final role     = userData['role']     as String? ?? '';
+      final userId = userData['id'] as String? ?? '';
+      final name = userData['name'] as String? ?? '';
+      final role = userData['role'] as String? ?? '';
       final branchId =
-          (data['branch'] as Map<String, dynamic>?)?['id'] as String?
-          ?? userData['branchId'] as String?
-          ?? '';
-      final pinHash  = userData['pin']      as String? ?? '';
+          (data['branch'] as Map<String, dynamic>?)?['id'] as String? ??
+          userData['branchId'] as String? ??
+          '';
+      final pinHash = userData['pin'] as String? ?? '';
 
       // Cache user locally for future offline login
       if (pinHash.isNotEmpty && userId.isNotEmpty) {
         await LocalDatabase.upsertLocalUser(
-          id:       userId,
-          name:     name,
-          role:     role,
+          id: userId,
+          name: name,
+          role: role,
           branchId: branchId,
-          pinHash:  pinHash,
+          pinHash: pinHash,
         );
       }
 
@@ -280,7 +314,10 @@ class LocalAuthService {
         await prefs2.setString(_kDeviceToken, token);
         if (branchId.isNotEmpty) {
           await prefs2.setString(_kDeviceBranchId, branchId);
-          await OfflineDatabaseService.savePreference('device_branch_id', branchId);
+          await OfflineDatabaseService.savePreference(
+            'device_branch_id',
+            branchId,
+          );
         }
       }
 
@@ -288,7 +325,10 @@ class LocalAuthService {
       final branchData = data['branch'] as Map<String, dynamic>?;
       final apiKey = branchData?['apiKey'] as String?;
       if (apiKey != null && apiKey.isNotEmpty && branchId.isNotEmpty) {
-        await LocalDatabase.saveBranchConfig(branchId: branchId, apiKey: apiKey);
+        await LocalDatabase.saveBranchConfig(
+          branchId: branchId,
+          apiKey: apiKey,
+        );
       }
 
       if (token != null) api.setToken(token);
@@ -301,7 +341,10 @@ class LocalAuthService {
       _isOfflineMode = false;
       await _setCurrentUserFromCache(userId, name, role, resolvedBranch);
 
-      Log.d('LocalAuth', 'LocalAuthService: server PIN login — $name (branch: $resolvedBranch)');
+      Log.d(
+        'LocalAuth',
+        'LocalAuthService: server PIN login — $name (branch: $resolvedBranch)',
+      );
       return LoginResult.ok;
     } catch (e) {
       Log.e('LocalAuth', 'LocalAuthService: server login failed: $e');
@@ -322,27 +365,27 @@ class LocalAuthService {
       final data = await api.loginWithPinOnly(pin) as Map<String, dynamic>?;
       if (data == null) return false;
 
-      final token    = data['token']  as String?;
-      final userData = data['user']   as Map<String, dynamic>?;
+      final token = data['token'] as String?;
+      final userData = data['user'] as Map<String, dynamic>?;
       if (token == null || userData == null) return false;
 
-      final userId   = userData['id']       as String? ?? '';
-      final name     = userData['name']     as String? ?? '';
-      final role     = userData['role']     as String? ?? '';
+      final userId = userData['id'] as String? ?? '';
+      final name = userData['name'] as String? ?? '';
+      final role = userData['role'] as String? ?? '';
       final branchId =
-          (data['branch'] as Map<String, dynamic>?)?['id'] as String?
-          ?? userData['branchId'] as String?
-          ?? '';
-      final pinHash  = userData['pin']      as String? ?? '';
+          (data['branch'] as Map<String, dynamic>?)?['id'] as String? ??
+          userData['branchId'] as String? ??
+          '';
+      final pinHash = userData['pin'] as String? ?? '';
 
       // Cache pin hash locally so next login is fully offline
       if (pinHash.isNotEmpty && userId.isNotEmpty) {
         await LocalDatabase.upsertLocalUser(
-          id:       userId,
-          name:     name,
-          role:     role,
+          id: userId,
+          name: name,
+          role: role,
           branchId: branchId,
-          pinHash:  pinHash,
+          pinHash: pinHash,
         );
         Log.d('LocalAuth', 'LocalAuthService: bootstrap cached user $name');
       }
@@ -359,7 +402,10 @@ class LocalAuthService {
       await prefs2.setString(_kDeviceToken, token);
       if (branchId.isNotEmpty) {
         await prefs2.setString(_kDeviceBranchId, branchId);
-        await OfflineDatabaseService.savePreference('device_branch_id', branchId);
+        await OfflineDatabaseService.savePreference(
+          'device_branch_id',
+          branchId,
+        );
       }
 
       // Save the branch API key so CatalogServerSync can use it instead of the
@@ -367,8 +413,14 @@ class LocalAuthService {
       final branch = data['branch'] as Map<String, dynamic>?;
       final apiKey = branch?['apiKey'] as String?;
       if (apiKey != null && apiKey.isNotEmpty && branchId.isNotEmpty) {
-        await LocalDatabase.saveBranchConfig(branchId: branchId, apiKey: apiKey);
-        Log.d('LocalAuth', 'LocalAuthService: saved apiKey for offline-first sync');
+        await LocalDatabase.saveBranchConfig(
+          branchId: branchId,
+          apiKey: apiKey,
+        );
+        Log.d(
+          'LocalAuth',
+          'LocalAuthService: saved apiKey for offline-first sync',
+        );
       }
 
       // Set token on API service for subsequent requests
@@ -392,11 +444,7 @@ class LocalAuthService {
   static Future<int> getGlobalRemainingAttempts() async => 999;
 
   /// Legacy per-user login — kept for compatibility.
-  static Future<String> login(
-    String userId,
-    String pin, {
-    dynamic api,
-  }) async {
+  static Future<String> login(String userId, String pin, {dynamic api}) async {
     return _localCacheLogin(userId, pin);
   }
 
@@ -406,40 +454,47 @@ class LocalAuthService {
     final cached = await LocalDatabase.getLocalUser(userId);
     if (cached != null) {
       final pinHash = cached['pin_hash'] as String? ?? '';
-      final match   = pinHash.startsWith('\$2')
+      final match = pinHash.startsWith('\$2')
           ? BCrypt.checkpw(pin, pinHash)
           : pin == pinHash;
 
       if (!match) return LoginResult.wrongPin;
 
       _isOfflineMode = true;
-      final name     = cached['name']      as String? ?? '';
-      final role     = cached['role']      as String? ?? '';
+      final name = cached['name'] as String? ?? '';
+      final role = cached['role'] as String? ?? '';
       final branchId = cached['branch_id'] as String? ?? '';
       await _setCurrentUserFromCache(userId, name, role, branchId);
-      Log.d('LocalAuth', 'LocalAuthService: offline login via local_users cache');
+      Log.d(
+        'LocalAuth',
+        'LocalAuthService: offline login via local_users cache',
+      );
       return LoginResult.ok;
     }
 
     // Fall back to the shared "user" table (from old arch or direct create)
-    final db   = await OfflineDatabaseService.database;
-    final rows = await db.query('"user"',
-        where: 'id = ? AND is_active = 1', whereArgs: [userId], limit: 1);
+    final db = await OfflineDatabaseService.database;
+    final rows = await db.query(
+      '"user"',
+      where: 'id = ? AND is_active = 1',
+      whereArgs: [userId],
+      limit: 1,
+    );
 
     if (rows.isNotEmpty) {
-      final row     = rows.first;
-      final stored  = row['pin'] as String? ?? '';
-      final match   = stored.startsWith('\$2')
+      final row = rows.first;
+      final stored = row['pin'] as String? ?? '';
+      final match = stored.startsWith('\$2')
           ? BCrypt.checkpw(pin, stored)
           : pin == stored;
 
       if (!match) return LoginResult.wrongPin;
 
       _isOfflineMode = true;
-      final name     = row['name']      as String? ?? '';
-      final role     = row['role']      as String? ?? '';
-      final branchId = row['branch_id'] as String? ??
-                       row['restaurant_id'] as String? ?? '';
+      final name = row['name'] as String? ?? '';
+      final role = row['role'] as String? ?? '';
+      final branchId =
+          row['branch_id'] as String? ?? row['restaurant_id'] as String? ?? '';
       await _setCurrentUserFromCache(userId, name, role, branchId);
       Log.d('LocalAuth', 'LocalAuthService: offline login via "user" table');
       return LoginResult.ok;
@@ -464,23 +519,22 @@ class LocalAuthService {
     // the real restaurant row. Records written under the branch id were
     // invisible to every lookup that resolved the id properly, and web orders
     // failed the foreign key outright.
-    final restaurantId =
-        await LocalDatabase.ensureOrderRestaurantId(branchId);
+    final restaurantId = await LocalDatabase.ensureOrderRestaurantId(branchId);
     _currentUser = User(
-      id:           userId,
-      name:         name,
-      username:     '',
-      pin:          '',
-      role:         role,
-      phone:        '',
+      id: userId,
+      name: name,
+      username: '',
+      pin: '',
+      role: role,
+      phone: '',
       restaurantId: restaurantId,
-      branchId:     branchId,
-      isActive:     true,
-      createdAt:    DateTime.now(),
+      branchId: branchId,
+      isActive: true,
+      createdAt: DateTime.now(),
     );
 
     await LocalDatabase.saveCurrentSession(
-      userId:   userId,
+      userId: userId,
       userName: name,
       userRole: role,
       branchId: branchId,
@@ -517,7 +571,10 @@ class LocalAuthService {
     if (branchId.isNotEmpty) {
       await OfflineDatabaseService.savePreference('device_branch_id', branchId);
     }
-    Log.d('LocalAuth', 'LocalAuthService: device token saved (branch: $branchId)');
+    Log.d(
+      'LocalAuth',
+      'LocalAuthService: device token saved (branch: $branchId)',
+    );
   }
 
   static Future<String?> getDeviceToken() async {
@@ -530,7 +587,10 @@ class LocalAuthService {
   /// logins take the offline path and never refresh it — so admin API calls
   /// (category/product upload, sync) eventually fail with 401. Fire-and-forget:
   /// never blocks the login flow and swallows all errors when offline.
-  static Future<void> refreshDeviceTokenIfOnline(String pin, dynamic api) async {
+  static Future<void> refreshDeviceTokenIfOnline(
+    String pin,
+    dynamic api,
+  ) async {
     if (api == null) return;
     try {
       if (!await ConnectivityService.isOnline()) return;
@@ -539,20 +599,26 @@ class LocalAuthService {
       if (token == null || token.isEmpty) return;
       // Server returns branch id at data.branch.id (NOT data.user.branchId).
       final serverBranchId =
-          (data?['branch'] as Map<String, dynamic>?)?['id'] as String?
-          ?? (data?['user'] as Map<String, dynamic>?)?['branchId'] as String?
-          ?? '';
+          (data?['branch'] as Map<String, dynamic>?)?['id'] as String? ??
+          (data?['user'] as Map<String, dynamic>?)?['branchId'] as String? ??
+          '';
       if (serverBranchId.isNotEmpty) {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_kDeviceToken, token);
         await prefs.setString(_kDeviceBranchId, serverBranchId);
-        await OfflineDatabaseService.savePreference('device_branch_id', serverBranchId);
+        await OfflineDatabaseService.savePreference(
+          'device_branch_id',
+          serverBranchId,
+        );
         // Migrate any local DB records that still reference the old local
         // branch ID so they are consistent with the server branch ID.
         await _migrateLocalBranchIds(serverBranchId);
       }
       api.setToken(token);
-      Log.d('LocalAuth', 'LocalAuthService: device token refreshed after login');
+      Log.d(
+        'LocalAuth',
+        'LocalAuthService: device token refreshed after login',
+      );
     } catch (e) {
       Log.w('LocalAuth', 'LocalAuthService: token refresh skipped: $e');
     }
@@ -568,8 +634,15 @@ class LocalAuthService {
       final oldId = session?['branch_id'] as String?;
       if (oldId == null || oldId == branchId) return;
       final db = await LocalDatabase.database;
-      await db.update('current_session', {'branch_id': branchId}, where: 'id = 1');
-      await db.update('cashier_shifts', {'branch_id': branchId}, where: 'branch_id = ?', whereArgs: [oldId]);
+      await db.update('current_session', {
+        'branch_id': branchId,
+      }, where: 'id = 1');
+      await db.update(
+        'cashier_shifts',
+        {'branch_id': branchId},
+        where: 'branch_id = ?',
+        whereArgs: [oldId],
+      );
       if (_currentUser?.branchId == oldId) {
         _currentUser = User(
           id: _currentUser!.id,
@@ -578,14 +651,16 @@ class LocalAuthService {
           pin: _currentUser!.pin,
           role: _currentUser!.role,
           phone: _currentUser!.phone,
-          restaurantId:
-              await LocalDatabase.ensureOrderRestaurantId(branchId),
+          restaurantId: await LocalDatabase.ensureOrderRestaurantId(branchId),
           branchId: branchId,
           isActive: _currentUser!.isActive,
           createdAt: _currentUser!.createdAt,
         );
       }
-      Log.d('LocalAuth', 'LocalAuthService: migrated local branch IDs $oldId → $branchId');
+      Log.d(
+        'LocalAuth',
+        'LocalAuthService: migrated local branch IDs $oldId → $branchId',
+      );
     } catch (e) {
       Log.w('LocalAuth', 'LocalAuthService: branch ID migration skipped: $e');
     }
@@ -594,7 +669,7 @@ class LocalAuthService {
   // ─── Logout ───────────────────────────────────────────────────────────────
 
   static Future<void> logout() async {
-    _currentUser  = null;
+    _currentUser = null;
     _isOfflineMode = false;
     await LocalDatabase.clearCurrentSession();
     await SessionService.instance.clearSession();
@@ -616,7 +691,10 @@ class LocalAuthService {
   /// Admin/Manager always logs in under the main branch so they can see all
   /// data regardless of which device or branch they're on.
   /// Cashier uses their stored branch_id.
-  static Future<String> _resolveBranchId(String role, String storedBranchId) async {
+  static Future<String> _resolveBranchId(
+    String role,
+    String storedBranchId,
+  ) async {
     final isAdmin = UserRole.isAdmin(role);
     if (!isAdmin) return storedBranchId;
 
@@ -628,10 +706,15 @@ class LocalAuthService {
       String? serverBranchId = prefs.getString(_kDeviceBranchId);
       if (serverBranchId == null || serverBranchId.isEmpty) {
         // Fallback to SQLite preferences (survives SharedPreferences wipe)
-        serverBranchId = await OfflineDatabaseService.getPreference('device_branch_id');
+        serverBranchId = await OfflineDatabaseService.getPreference(
+          'device_branch_id',
+        );
       }
       if (serverBranchId != null && serverBranchId.isNotEmpty) {
-        Log.d('LocalAuth', 'LocalAuthService: admin → using server branch $serverBranchId');
+        Log.d(
+          'LocalAuth',
+          'LocalAuthService: admin → using server branch $serverBranchId',
+        );
         return serverBranchId;
       }
     } catch (e) {
@@ -661,5 +744,4 @@ class LocalAuthService {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_kDeviceBranchId) ?? '';
   }
-
 }

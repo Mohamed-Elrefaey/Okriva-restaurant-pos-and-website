@@ -20,5 +20,3 @@ class BranchAwareScaffold extends StatelessWidget {
     return bodyBuilder(branchId);
   }
 }
-
-

@@ -30,8 +30,8 @@ class CartBadgeButton extends StatelessWidget {
                       color: CustomerColors.primary,
                       shape: BoxShape.circle,
                     ),
-                    constraints: const BoxConstraints(
-                        minWidth: 18, minHeight: 18),
+                    constraints:
+                        const BoxConstraints(minWidth: 18, minHeight: 18),
                     child: Text(
                       '${cart.itemCount}',
                       style: const TextStyle(

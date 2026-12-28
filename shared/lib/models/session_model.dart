@@ -32,7 +32,8 @@ class CashierSession {
       userName: json['user']?['name'],
       openedAt: DateTime.parse(json['openedAt']),
       openingBalance: (json['openingBalance'] ?? 0).toDouble(),
-      closedAt: json['closedAt'] != null ? DateTime.parse(json['closedAt']) : null,
+      closedAt:
+          json['closedAt'] != null ? DateTime.parse(json['closedAt']) : null,
       closingBalance: json['closingBalance']?.toDouble(),
       expectedAmount: json['expectedAmount']?.toDouble(),
       difference: json['difference']?.toDouble(),

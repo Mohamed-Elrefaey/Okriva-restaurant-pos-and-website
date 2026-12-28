@@ -36,7 +36,7 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
-      colorScheme: ColorScheme.light(
+      colorScheme: const ColorScheme.light(
         primary: lightPrimary,
         surface: lightSurface,
         background: lightBackground,
@@ -105,8 +105,8 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         labelStyle: const TextStyle(color: Color(0xFF333333)),
-        hintStyle: TextStyle(color: lightHint),
-        floatingLabelStyle: TextStyle(color: lightPrimary),
+        hintStyle: const TextStyle(color: lightHint),
+        floatingLabelStyle: const TextStyle(color: lightPrimary),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: Color(0xFFE0E0E0)),
@@ -153,7 +153,7 @@ class AppTheme {
             fontWeight: FontWeight.w600),
         unselectedLabelTextStyle:
             const TextStyle(color: Color(0xFF757575), fontSize: 12),
-        indicatorColor: Color(0xFF4CAF50).withAlpha(25),
+        indicatorColor: const Color(0xFF4CAF50).withAlpha(25),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
@@ -175,10 +175,10 @@ class AppTheme {
         titleTextStyle: TextStyle(color: Color(0xFF000000), fontSize: 16),
         subtitleTextStyle: TextStyle(color: Color(0xFF666666), fontSize: 14),
       ),
-      chipTheme: ChipThemeData(
-        labelStyle: const TextStyle(color: Color(0xFF000000), fontSize: 12),
-        backgroundColor: const Color(0xFFF0F0F0),
-        secondaryLabelStyle: const TextStyle(color: Colors.white),
+      chipTheme: const ChipThemeData(
+        labelStyle: TextStyle(color: Color(0xFF000000), fontSize: 12),
+        backgroundColor: Color(0xFFF0F0F0),
+        secondaryLabelStyle: TextStyle(color: Colors.white),
       ),
       dividerTheme: const DividerThemeData(
         color: Color(0xFFEEEEEE),
@@ -200,7 +200,7 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      colorScheme: ColorScheme.dark(
+      colorScheme: const ColorScheme.dark(
         primary: darkPrimary,
         surface: darkSurface,
         background: darkBackground,
@@ -269,8 +269,8 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         labelStyle: const TextStyle(color: Color(0xFFE0E0E0)),
-        hintStyle: TextStyle(color: darkHint),
-        floatingLabelStyle: TextStyle(color: darkPrimary),
+        hintStyle: const TextStyle(color: darkHint),
+        floatingLabelStyle: const TextStyle(color: darkPrimary),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: Color(0xFF4A4A4A)),
@@ -317,7 +317,7 @@ class AppTheme {
             fontWeight: FontWeight.w600),
         unselectedLabelTextStyle:
             const TextStyle(color: Color(0xFFA0A0A0), fontSize: 12),
-        indicatorColor: Color(0xFF66BB6A).withAlpha(77),
+        indicatorColor: const Color(0xFF66BB6A).withAlpha(77),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
@@ -339,10 +339,10 @@ class AppTheme {
         titleTextStyle: TextStyle(color: Color(0xFFFFFFFF), fontSize: 16),
         subtitleTextStyle: TextStyle(color: Color(0xFFA0A0A0), fontSize: 14),
       ),
-      chipTheme: ChipThemeData(
-        labelStyle: const TextStyle(color: Color(0xFFE0E0E0), fontSize: 12),
-        backgroundColor: const Color(0xFF3A3A3A),
-        secondaryLabelStyle: const TextStyle(color: Colors.white),
+      chipTheme: const ChipThemeData(
+        labelStyle: TextStyle(color: Color(0xFFE0E0E0), fontSize: 12),
+        backgroundColor: Color(0xFF3A3A3A),
+        secondaryLabelStyle: TextStyle(color: Colors.white),
       ),
       dividerTheme: const DividerThemeData(
         color: Color(0xFF3A3A3A),

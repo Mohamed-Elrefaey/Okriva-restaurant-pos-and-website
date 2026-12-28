@@ -106,8 +106,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
             final order = checkout.placedOrder;
             if (order == null) {
               return const Center(
-                child: CircularProgressIndicator(
-                    color: CustomerColors.primary),
+                child: CircularProgressIndicator(color: CustomerColors.primary),
               );
             }
             return SingleChildScrollView(
@@ -139,8 +138,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
   }
 
   Widget _buildHeader(WebOrder order) {
-    final isConfirmed =
-        order.isAccepted || order.isCompleted;
+    final isConfirmed = order.isAccepted || order.isCompleted;
     return Column(
       children: [
         SizedBox(
@@ -148,8 +146,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
           child: Stack(
             alignment: Alignment.center,
             children: [
-              if (order.isPending)
-                ..._buildSteamParticles(),
+              if (order.isPending) ..._buildSteamParticles(),
               Container(
                 width: 80,
                 height: 80,
@@ -202,8 +199,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
         const SizedBox(height: 8),
         Text(
           order.isRejected
-              ? (order.rejectionReason ??
-                  'عذراً، لم يتمكن المطعم من قبول طلبك')
+              ? (order.rejectionReason ?? 'عذراً، لم يتمكن المطعم من قبول طلبك')
               : isConfirmed
                   ? 'سيتم تجهيز طلبك وإرساله'
                   : 'سيتم تأكيد طلبك من قِبل المطعم قريباً',
@@ -296,8 +292,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
                   style: GoogleFonts.getFont(
                     CustomerFonts.bodyFont,
                     fontSize: CustomerFonts.labelSm,
-                    fontWeight:
-                        s.isDone ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: s.isDone ? FontWeight.w600 : FontWeight.w500,
                     color: s.isDone
                         ? CustomerColors.secondary
                         : CustomerColors.onSurfaceVariant,
@@ -342,8 +337,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
             ],
           ),
           const SizedBox(height: 12),
-          Divider(
-              color: CustomerColors.outlineVariant.withAlpha(40)),
+          Divider(color: CustomerColors.outlineVariant.withAlpha(40)),
           const SizedBox(height: 4),
           if (order.orderNumber.isNotEmpty)
             _detailRow('رقم الطلب', '#${order.orderNumber}'),
@@ -353,11 +347,10 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
               order.deliveryAddress!.isNotEmpty)
             _detailRow('العنوان', order.deliveryAddress!),
           if (order.deliveryFee > 0)
-            _detailRow('رسوم التوصيل',
-                '${order.deliveryFee.toStringAsFixed(0)} ج.م'),
+            _detailRow(
+                'رسوم التوصيل', '${order.deliveryFee.toStringAsFixed(0)} ج.م'),
           const SizedBox(height: 4),
-          Divider(
-              color: CustomerColors.outlineVariant.withAlpha(40)),
+          Divider(color: CustomerColors.outlineVariant.withAlpha(40)),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
@@ -452,8 +445,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
             ],
           ),
           const SizedBox(height: 12),
-          Divider(
-              color: CustomerColors.outlineVariant.withAlpha(40)),
+          Divider(color: CustomerColors.outlineVariant.withAlpha(40)),
           ...order.items.map((item) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Row(
@@ -504,13 +496,14 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
                           if (item.extras.isNotEmpty)
                             Text(
                               item.extras
-                                  .map((e) => e.quantity > 1 ? '${e.extraName} ×${e.quantity}' : e.extraName)
+                                  .map((e) => e.quantity > 1
+                                      ? '${e.extraName} ×${e.quantity}'
+                                      : e.extraName)
                                   .join(', '),
                               style: GoogleFonts.getFont(
                                 CustomerFonts.bodyFont,
                                 fontSize: CustomerFonts.bodySm,
-                                color:
-                                    CustomerColors.tertiary.withAlpha(180),
+                                color: CustomerColors.tertiary.withAlpha(180),
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -662,8 +655,7 @@ class _StepCircle extends StatelessWidget {
           ? const Icon(Icons.check_rounded,
               size: 18, color: CustomerColors.secondary)
           : Icon(data.icon,
-              size: 16,
-              color: CustomerColors.onSurfaceVariant.withAlpha(150)),
+              size: 16, color: CustomerColors.onSurfaceVariant.withAlpha(150)),
     );
   }
 }

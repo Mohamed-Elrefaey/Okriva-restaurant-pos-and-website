@@ -45,7 +45,8 @@ class MenuProvider extends ChangeNotifier {
   }
 
   List<Product> get newProducts {
-    final sorted = List<Product>.from(_products.where((p) => p.isActive && p.isAvailable));
+    final sorted =
+        List<Product>.from(_products.where((p) => p.isActive && p.isAvailable));
     sorted.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return sorted.take(8).toList();
   }
@@ -74,9 +75,12 @@ class MenuProvider extends ChangeNotifier {
   }
 
   List<Category> get categoriesWithProducts {
-    return _categories.where(
-      (c) => _products.any((p) => p.categoryId == c.id && p.isActive && p.isAvailable),
-    ).toList();
+    return _categories
+        .where(
+          (c) => _products
+              .any((p) => p.categoryId == c.id && p.isActive && p.isAvailable),
+        )
+        .toList();
   }
 
   int get totalItems => _products.length;

@@ -12,7 +12,8 @@ class ConnectionProvider extends ChangeNotifier {
       if (_isConnected != connected) {
         _isConnected = connected;
         notifyListeners();
-        Log.d('Connection', 
+        Log.d(
+          'Connection',
           '🔌 Connection status changed to: ${connected ? "متصل" : "غير متصل"}',
         );
       }
@@ -32,7 +33,10 @@ class ConnectionProvider extends ChangeNotifier {
     // If socket thinks it's disconnected but we have saved credentials,
     // force a reconnection attempt.
     if (!connected) {
-      Log.d('Connection', '🔌 ConnectionProvider: socket disconnected, attempting reconnect...');
+      Log.d(
+        'Connection',
+        '🔌 ConnectionProvider: socket disconnected, attempting reconnect...',
+      );
       SocketService.reconnect();
     }
   }

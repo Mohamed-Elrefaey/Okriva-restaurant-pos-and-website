@@ -87,11 +87,12 @@ class _ShiftButtonState extends State<ShiftButton> {
     if (!mounted || _loadInProgress) return;
     final branchId = _branchId;
     if (branchId.isEmpty) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _activeShift = null;
           _loading = false;
         });
+      }
       return;
     }
     _loadInProgress = true;
@@ -117,11 +118,12 @@ class _ShiftButtonState extends State<ShiftButton> {
       if (shift != null) _startTicker(shift);
     } catch (e) {
       Log.e('ShiftButton', 'ShiftButton._loadActiveShift error: $e');
-      if (mounted)
+      if (mounted) {
         setState(() {
           _activeShift = null;
           _loading = false;
         });
+      }
     } finally {
       _loadInProgress = false;
     }

@@ -81,8 +81,9 @@ class DriverDelivery {
       driverId: json['driverId'] ?? '',
       orderId: json['orderId'] ?? '',
       amount: (json['amount'] ?? 0).toDouble(),
-      collectedAt:
-          json['collectedAt'] != null ? DateTime.parse(json['collectedAt']) : null,
+      collectedAt: json['collectedAt'] != null
+          ? DateTime.parse(json['collectedAt'])
+          : null,
       status: json['status'] ?? 'ASSIGNED',
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'])

@@ -53,10 +53,14 @@ class _ProductsScreenState extends State<ProductsScreen>
   List<Product> _filteredProducts(List<Product> products) {
     return products.where((p) {
       if (!_showInactive && !p.isActive) return false;
-      if (_categoryFilter != null && p.categoryId != _categoryFilter) return false;
+      if (_categoryFilter != null && p.categoryId != _categoryFilter) {
+        return false;
+      }
       if (_searchFilter.isNotEmpty) {
         final q = _searchFilter.toLowerCase();
-        if (!p.name.toLowerCase().contains(q) && !p.nameAr.contains(q)) return false;
+        if (!p.name.toLowerCase().contains(q) && !p.nameAr.contains(q)) {
+          return false;
+        }
       }
       return true;
     }).toList();
@@ -64,7 +68,9 @@ class _ProductsScreenState extends State<ProductsScreen>
 
   @override
   Widget build(BuildContext context) {
-    return BranchAwareScaffold(bodyBuilder: (branchId) => _buildContent(branchId));
+    return BranchAwareScaffold(
+      bodyBuilder: (branchId) => _buildContent(branchId),
+    );
   }
 
   Widget _buildContent(String branchId) {
@@ -122,7 +128,8 @@ class _ProductsScreenState extends State<ProductsScreen>
                           ElevatedButton.icon(
                             icon: const Icon(Icons.add, size: 18),
                             label: const Text('إضافة منتج جديد'),
-                            onPressed: () => _openForm(context, branchId: branchId),
+                            onPressed: () =>
+                                _openForm(context, branchId: branchId),
                           ),
                         ],
                       ),
@@ -143,8 +150,11 @@ class _ProductsScreenState extends State<ProductsScreen>
                             products: catProducts,
                             isExpanded: _isCategoryExpanded(cat.id),
                             onToggle: (v) => _toggleCategory(cat.id),
-                            onEdit: (product) =>
-                                _openForm(context, product: product, branchId: branchId),
+                            onEdit: (product) => _openForm(
+                              context,
+                              product: product,
+                              branchId: branchId,
+                            ),
                             onDelete: (product) =>
                                 _confirmDelete(context, product, branchId),
                             onForceDelete: (product) =>
@@ -196,7 +206,7 @@ class _ProductsScreenState extends State<ProductsScreen>
                     if (filtered != total)
                       Text(
                         ' من $total',
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: AppTheme.textSecondary,
                           fontSize: 13,
                         ),
@@ -251,7 +261,10 @@ class _ProductsScreenState extends State<ProductsScreen>
               if (filtered != total)
                 Text(
                   ' من $total',
-                  style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                  style: const TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontSize: 13,
+                  ),
                 ),
               const SizedBox(width: 12),
               SizedBox(width: 260, child: _buildSearchField()),
@@ -388,11 +401,15 @@ class _ProductsScreenState extends State<ProductsScreen>
             child: const Text('إلغاء'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.errorColor,
+            ),
             onPressed: () async {
-                  Navigator.pop(ctx);
+              Navigator.pop(ctx);
               try {
-                await context.read<RestaurantApiService>().deleteProduct(product.id);
+                await context.read<RestaurantApiService>().deleteProduct(
+                  product.id,
+                );
                 if (!context.mounted) return;
                 await context.read<ProductsProvider>().loadData();
               } catch (e) {
@@ -413,7 +430,11 @@ class _ProductsScreenState extends State<ProductsScreen>
     );
   }
 
-  void _confirmForceDelete(BuildContext context, Product product, String branchId) {
+  void _confirmForceDelete(
+    BuildContext context,
+    Product product,
+    String branchId,
+  ) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -451,11 +472,15 @@ class _ProductsScreenState extends State<ProductsScreen>
             child: const Text('إلغاء'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.errorColor,
+            ),
             onPressed: () async {
               Navigator.pop(ctx);
               try {
-                await context.read<RestaurantApiService>().deleteProduct(product.id);
+                await context.read<RestaurantApiService>().deleteProduct(
+                  product.id,
+                );
                 if (!context.mounted) return;
                 await context.read<ProductsProvider>().loadData();
               } catch (e) {
@@ -477,10 +502,14 @@ class _ProductsScreenState extends State<ProductsScreen>
   }
 
   Future<void> _reactivateProduct(
-      BuildContext context, Product product, String branchId) async {
+    BuildContext context,
+    Product product,
+    String branchId,
+  ) async {
     try {
       await context.read<RestaurantApiService>().updateProduct(product.id, {
-        'isActive': true, 'isAvailable': product.isAvailable,
+        'isActive': true,
+        'isAvailable': product.isAvailable,
       });
       if (!context.mounted) return;
       await context.read<ProductsProvider>().loadData();
@@ -496,7 +525,10 @@ class _ProductsScreenState extends State<ProductsScreen>
     }
   }
 
-  Future<void> _uploadExcelFile(String branchId, ProductsProvider provider) async {
+  Future<void> _uploadExcelFile(
+    String branchId,
+    ProductsProvider provider,
+  ) async {
     try {
       final api = context.read<RestaurantApiService>();
       final result = await FilePicker.pickFiles(
@@ -507,7 +539,14 @@ class _ProductsScreenState extends State<ProductsScreen>
       if (result == null) return;
       final bytes = result.files.first.bytes;
       if (bytes == null) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('فشل قراءة الملف'), backgroundColor: AppTheme.errorColor));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('فشل قراءة الملف'),
+              backgroundColor: AppTheme.errorColor,
+            ),
+          );
+        }
         return;
       }
 
@@ -523,50 +562,74 @@ class _ProductsScreenState extends State<ProductsScreen>
       final errors = <String>[];
       try {
         Excel wb;
-        try { wb = Excel.decodeBytes(bytes); }
-        catch (e) { throw Exception('تعذّر فتح الملف — تأكد أنه ملف Excel صحيح (.xlsx)'); }
+        try {
+          wb = Excel.decodeBytes(bytes);
+        } catch (e) {
+          throw Exception('تعذّر فتح الملف — تأكد أنه ملف Excel صحيح (.xlsx)');
+        }
 
         Sheet? sheet;
         for (final k in wb.tables.keys) {
-          final s = wb.tables[k]; if (s != null && s.rows.isNotEmpty) { sheet = s; break; }
+          final s = wb.tables[k];
+          if (s != null && s.rows.isNotEmpty) {
+            sheet = s;
+            break;
+          }
         }
-        if (sheet == null || sheet.rows.length < 2) throw Exception('الملف فارغ أو لا يحتوي على بيانات');
+        if (sheet == null || sheet.rows.length < 2) {
+          throw Exception('الملف فارغ أو لا يحتوي على بيانات');
+        }
 
         final headers = <String, int>{};
         final hrow = sheet.rows[0];
         for (int i = 0; i < hrow.length; i++) {
           try {
-            final v = hrow[i]?.value; if (v == null) continue;
-            String k; try { k = ((v as dynamic).text as String? ?? '').trim(); } catch (_) { k = v.toString().trim(); }
+            final v = hrow[i]?.value;
+            if (v == null) continue;
+            String k;
+            try {
+              k = ((v as dynamic).text as String? ?? '').trim();
+            } catch (_) {
+              k = v.toString().trim();
+            }
             if (k.isNotEmpty) headers[k.toLowerCase()] = i;
           } catch (e) {
             Log.w('Products', '_uploadExcelFile failed', e);
           }
         }
 
-        final nameArCol   = headers['namear'];
-        final nameEnCol   = headers['name'];
+        final nameArCol = headers['namear'];
+        final nameEnCol = headers['name'];
         final categoryCol = headers['category'];
-        final priceCol    = headers['price'];
-        final descCol     = headers['description'];
-        final activeCol   = headers['isactive'];
+        final priceCol = headers['price'];
+        final descCol = headers['description'];
+        final activeCol = headers['isactive'];
 
         if (nameArCol == null && nameEnCol == null) {
-          throw Exception('عمود الاسم غير موجود\nالموجود: ${headers.keys.join(", ")}\nالمطلوب: nameAr أو name');
+          throw Exception(
+            'عمود الاسم غير موجود\nالموجود: ${headers.keys.join(", ")}\nالمطلوب: nameAr أو name',
+          );
         }
 
         // Helper: safe text and double readers for this sheet's rows
         String rt(List<Data?> row, int? idx) {
           if (idx == null || idx >= row.length) return '';
-          final v = row[idx]?.value; if (v == null) return '';
-          try { return ((v as dynamic).text as String? ?? '').trim(); } catch (_) { return v.toString().trim(); }
+          final v = row[idx]?.value;
+          if (v == null) return '';
+          try {
+            return ((v as dynamic).text as String? ?? '').trim();
+          } catch (_) {
+            return v.toString().trim();
+          }
         }
+
         double rd(List<Data?> row, int? idx) {
           if (idx == null || idx >= row.length) return 0.0;
-          final v = row[idx]?.value; if (v == null) return 0.0;
+          final v = row[idx]?.value;
+          if (v == null) return 0.0;
           try {
             if (v is DoubleCellValue) return v.value;
-            if (v is IntCellValue)    return v.value.toDouble();
+            if (v is IntCellValue) return v.value.toDouble();
           } catch (e) {
             Log.w('Products', 'rd failed', e);
           }
@@ -576,30 +639,43 @@ class _ProductsScreenState extends State<ProductsScreen>
         for (int i = 1; i < sheet.rows.length; i++) {
           try {
             final row = sheet.rows[i];
-            if (row.isEmpty) { skipped++; continue; }
+            if (row.isEmpty) {
+              skipped++;
+              continue;
+            }
 
-            final nameAr  = rt(row, nameArCol);
-            final nameEn  = rt(row, nameEnCol);
+            final nameAr = rt(row, nameArCol);
+            final nameEn = rt(row, nameEnCol);
             final display = nameAr.isNotEmpty ? nameAr : nameEn;
-            if (display.isEmpty) { skipped++; continue; }
+            if (display.isEmpty) {
+              skipped++;
+              continue;
+            }
 
             // Category lookup
             final catSlug = rt(row, categoryCol);
-            final catId   = catSlug.isNotEmpty
+            final catId = catSlug.isNotEmpty
                 ? (catMap[catSlug.toLowerCase()] ??
-                   (provider.categories.isNotEmpty ? provider.categories.first.id : ''))
-                : (provider.categories.isNotEmpty ? provider.categories.first.id : '');
+                      (provider.categories.isNotEmpty
+                          ? provider.categories.first.id
+                          : ''))
+                : (provider.categories.isNotEmpty
+                      ? provider.categories.first.id
+                      : '');
 
             // Sizes: size1_name/price … size3_name/price
             final sizes = <Map<String, dynamic>>[];
             for (int s = 1; s <= 3; s++) {
-              final sName  = rt(row, headers['size${s}_name']);
+              final sName = rt(row, headers['size${s}_name']);
               final sPrice = rd(row, headers['size${s}_price']);
               if (sName.isNotEmpty && sPrice > 0) {
                 sizes.add({
                   'id': '${DateTime.now().microsecondsSinceEpoch}_$s',
-                  'name': sName, 'nameAr': sName,
-                  'price': sPrice, 'sku': '', 'isAvailable': true,
+                  'name': sName,
+                  'nameAr': sName,
+                  'price': sPrice,
+                  'sku': '',
+                  'isAvailable': true,
                 });
               }
             }
@@ -608,8 +684,11 @@ class _ProductsScreenState extends State<ProductsScreen>
               final price = rd(row, priceCol);
               sizes.add({
                 'id': '${DateTime.now().microsecondsSinceEpoch}_1',
-                'name': 'standard', 'nameAr': 'قياسي',
-                'price': price, 'sku': '', 'isAvailable': true,
+                'name': 'standard',
+                'nameAr': 'قياسي',
+                'price': price,
+                'sku': '',
+                'isAvailable': true,
               });
             }
 
@@ -618,29 +697,37 @@ class _ProductsScreenState extends State<ProductsScreen>
             if (activeCol != null) {
               final av = row.length > activeCol ? row[activeCol]?.value : null;
               if (av != null) {
-                try { if (av is BoolCellValue) isActive = av.value; }
-                catch (e) {
-      Log.w('Products', 'rd failed', e);
-    }
+                try {
+                  if (av is BoolCellValue) isActive = av.value;
+                } catch (e) {
+                  Log.w('Products', 'rd failed', e);
+                }
                 final as_ = av.toString().toLowerCase().trim();
-                if (as_ == 'false' || as_ == '0' || as_ == 'no' || as_ == 'لا') isActive = false;
+                if (as_ == 'false' ||
+                    as_ == '0' ||
+                    as_ == 'no' ||
+                    as_ == 'لا') {
+                  isActive = false;
+                }
               }
             }
 
             final basePrice = (sizes.first['price'] as double?) ?? 0.0;
-            final desc      = rt(row, descCol);
+            final desc = rt(row, descCol);
 
             await api.createProduct({
-              'nameAr':      nameAr.isNotEmpty ? nameAr : display,
-              'name':        nameEn.isNotEmpty ? nameEn : display,
-              'categoryId':  catId,
-              'isActive':    isActive,
+              'nameAr': nameAr.isNotEmpty ? nameAr : display,
+              'name': nameEn.isNotEmpty ? nameEn : display,
+              'categoryId': catId,
+              'isActive': isActive,
               'isAvailable': true,
-              'price':       basePrice,
+              'price': basePrice,
               if (desc.isNotEmpty) 'description': desc,
             });
             saved++;
-          } catch (_) { skipped++; }
+          } catch (_) {
+            skipped++;
+          }
         }
       } catch (e) {
         errors.add('$e');
@@ -654,24 +741,36 @@ class _ProductsScreenState extends State<ProductsScreen>
         builder: (ctx) => AlertDialog(
           title: Text('تم إضافة $saved منتج'),
           content: errors.isEmpty
-              ? Text('تمت إضافة $saved منتج بنجاح.'
-                  '${skipped > 0 ? "\n(تم تخطي $skipped سطر فارغ)" : ""}')
+              ? Text(
+                  'تمت إضافة $saved منتج بنجاح.'
+                  '${skipped > 0 ? "\n(تم تخطي $skipped سطر فارغ)" : ""}',
+                )
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (saved > 0) Text('تم إضافة $saved منتج.'),
                     const SizedBox(height: 8),
-                    ...errors.map((e) => Text('• $e', style: const TextStyle(fontSize: 13))),
+                    ...errors.map(
+                      (e) => Text('• $e', style: const TextStyle(fontSize: 13)),
+                    ),
                   ],
                 ),
-          actions: [ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('حسناً'),
+            ),
+          ],
         ),
       );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ في رفع الملف: $e'), backgroundColor: AppTheme.errorColor),
+          SnackBar(
+            content: Text('خطأ في رفع الملف: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
         );
       }
     }
@@ -686,9 +785,7 @@ class _ProductsScreenState extends State<ProductsScreen>
       final provider = context.read<ProductsProvider>();
       final products = provider.products;
       // category id → Arabic name, so the export shows readable names.
-      final catNameById = {
-        for (final c in provider.categories) c.id: c.nameAr,
-      };
+      final catNameById = {for (final c in provider.categories) c.id: c.nameAr};
 
       final wb = Excel.createExcel();
       final sheet = wb['Sheet1'];
@@ -711,19 +808,32 @@ class _ProductsScreenState extends State<ProductsScreen>
       if (products.isEmpty) {
         // No real data yet — write sample rows as a starting template.
         sheet.appendRow([
-          TextCellValue('برجر كلاسيك'), TextCellValue('Classic Burger'),
-          TextCellValue('برجر'), DoubleCellValue(75.0),
-          TextCellValue(''), DoubleCellValue(0), TextCellValue(''), DoubleCellValue(0),
-          TextCellValue(''), DoubleCellValue(0),
-          TextCellValue('true'), TextCellValue(''),
+          TextCellValue('برجر كلاسيك'),
+          TextCellValue('Classic Burger'),
+          TextCellValue('برجر'),
+          const DoubleCellValue(75.0),
+          TextCellValue(''),
+          const DoubleCellValue(0),
+          TextCellValue(''),
+          const DoubleCellValue(0),
+          TextCellValue(''),
+          const DoubleCellValue(0),
+          TextCellValue('true'),
+          TextCellValue(''),
         ]);
         sheet.appendRow([
-          TextCellValue('بيتزا مرغريتا'), TextCellValue('Margherita Pizza'),
-          TextCellValue('بيتزا'), DoubleCellValue(0),
-          TextCellValue('صغير'), DoubleCellValue(65.0),
-          TextCellValue('وسط'),  DoubleCellValue(85.0),
-          TextCellValue('كبير'), DoubleCellValue(100.0),
-          TextCellValue('true'), TextCellValue('بيتزا بالجبنة الطازجة'),
+          TextCellValue('بيتزا مرغريتا'),
+          TextCellValue('Margherita Pizza'),
+          TextCellValue('بيتزا'),
+          const DoubleCellValue(0),
+          TextCellValue('صغير'),
+          const DoubleCellValue(65.0),
+          TextCellValue('وسط'),
+          const DoubleCellValue(85.0),
+          TextCellValue('كبير'),
+          const DoubleCellValue(100.0),
+          TextCellValue('true'),
+          TextCellValue('بيتزا بالجبنة الطازجة'),
         ]);
       } else {
         for (final p in products) {
@@ -737,9 +847,12 @@ class _ProductsScreenState extends State<ProductsScreen>
             TextCellValue(p.name),
             TextCellValue(catNameById[p.categoryId] ?? ''),
             DoubleCellValue(basePrice),
-            TextCellValue(sName(0)), DoubleCellValue(sPrice(0)),
-            TextCellValue(sName(1)), DoubleCellValue(sPrice(1)),
-            TextCellValue(sName(2)), DoubleCellValue(sPrice(2)),
+            TextCellValue(sName(0)),
+            DoubleCellValue(sPrice(0)),
+            TextCellValue(sName(1)),
+            DoubleCellValue(sPrice(1)),
+            TextCellValue(sName(2)),
+            DoubleCellValue(sPrice(2)),
             TextCellValue(p.isActive ? 'true' : 'false'),
             TextCellValue(p.description ?? ''),
           ]);
@@ -753,13 +866,18 @@ class _ProductsScreenState extends State<ProductsScreen>
       await file.writeAsBytes(encoded);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم تصدير ${products.length} منتج: ${file.path}')),
+          SnackBar(
+            content: Text('تم تصدير ${products.length} منتج: ${file.path}'),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: $e'), backgroundColor: AppTheme.errorColor),
+          SnackBar(
+            content: Text('خطأ: $e'),
+            backgroundColor: AppTheme.errorColor,
+          ),
         );
       }
     }

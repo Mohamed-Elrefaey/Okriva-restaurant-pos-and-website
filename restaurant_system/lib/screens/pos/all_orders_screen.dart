@@ -74,11 +74,12 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
 
     // Use BranchProvider first (matches the migrated restaurant_id in the order
     // table), then fall back to auth user fields.
-    final branchId = context.read<BranchProvider>().currentBranchId
-        ?? context.read<AuthProvider>().currentUser?.branchId
-        ?? context.read<AuthProvider>().currentUser?.restaurantId
-        ?? LocalAuthService.currentUser?.restaurantId
-        ?? '';
+    final branchId =
+        context.read<BranchProvider>().currentBranchId ??
+        context.read<AuthProvider>().currentUser?.branchId ??
+        context.read<AuthProvider>().currentUser?.restaurantId ??
+        LocalAuthService.currentUser?.restaurantId ??
+        '';
 
     if (branchId.isEmpty) {
       if (mounted) setState(() => _isLoading = false);
@@ -104,7 +105,9 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
       rawOrders = await LocalDatabase.getOrdersInShiftRange(
         branchId: branchId,
         startedAtMs: shiftRange.start.millisecondsSinceEpoch,
-        endedAtMs: shiftRange.isActive ? null : shiftRange.end.millisecondsSinceEpoch,
+        endedAtMs: shiftRange.isActive
+            ? null
+            : shiftRange.end.millisecondsSinceEpoch,
         shiftId: shiftRange.shiftId,
       );
     } catch (e) {
@@ -135,7 +138,9 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
     parsed.sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     final startStr = _formatShiftTime(shiftRange.start);
-    final endStr = shiftRange.isActive ? 'الآن' : _formatShiftTime(shiftRange.end);
+    final endStr = shiftRange.isActive
+        ? 'الآن'
+        : _formatShiftTime(shiftRange.end);
 
     if (mounted) {
       setState(() {
@@ -147,7 +152,10 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
         _isLoading = false;
       });
     }
-    Log.d('AllOrders', '📋 AllOrders: loaded ${parsed.length} orders for shift [$startStr–$endStr]');
+    Log.d(
+      'AllOrders',
+      '📋 AllOrders: loaded ${parsed.length} orders for shift [$startStr–$endStr]',
+    );
   }
 
   String _formatShiftTime(DateTime dt) {
@@ -162,7 +170,9 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
     }
     if (_filterType != 'ALL') {
       if (_filterType == 'PICKUP') {
-        filtered = filtered.where((o) => o.type.toUpperCase().contains('PICKUP')).toList();
+        filtered = filtered
+            .where((o) => o.type.toUpperCase().contains('PICKUP'))
+            .toList();
       } else {
         filtered = filtered.where((o) => o.type == _filterType).toList();
       }
@@ -181,9 +191,9 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
         final serialMatch = RegExp(r'[#*]?(\d+)').firstMatch(displayNumber);
         final serialNum = serialMatch?.group(1) ?? '';
         return displayNumber.toLowerCase().contains(query) ||
-          serialNum.contains(query) ||
-          (o.customerName?.toLowerCase().contains(query) ?? false) ||
-          o.customerPhone.contains(query);
+            serialNum.contains(query) ||
+            (o.customerName?.toLowerCase().contains(query) ?? false) ||
+            o.customerPhone.contains(query);
       }).toList();
     }
     return filtered;
@@ -194,7 +204,8 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
     if (order.status == 'CANCELLED') return false;
     if (order.status == 'REJECTED') return false;
     if (order.type == 'DELIVERY' &&
-        (order.status == 'DELIVERY_WITH_DRIVER' || order.status == 'DELIVERY_AWAITING_CASH')) {
+        (order.status == 'DELIVERY_WITH_DRIVER' ||
+            order.status == 'DELIVERY_AWAITING_CASH')) {
       return false;
     }
     return true;
@@ -257,8 +268,10 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('إلغاء الطلب',
-                  style: TextStyle(color: Colors.white)),
+              child: const Text(
+                'إلغاء الطلب',
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         ),
@@ -269,22 +282,27 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
     final api = context.read<RestaurantApiService>();
 
     try {
-      final serverId =
-          await LocalDatabase.getServerIdForLocalId('orders', order.id);
+      final serverId = await LocalDatabase.getServerIdForLocalId(
+        'orders',
+        order.id,
+      );
       await LocalDatabase.updateOrderStatusAndEnqueue(
         order.id,
         'CANCELLED',
         serverId: serverId,
       );
-      api.updateOrderStatus(serverId ?? order.id, 'CANCELLED')
+      api
+          .updateOrderStatus(serverId ?? order.id, 'CANCELLED')
           .catchError((_) => null);
       if (mounted) _loadOrders();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('فشل إلغاء الطلب. حاول مرة أخرى.'),
-          backgroundColor: Colors.red,
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('فشل إلغاء الطلب. حاول مرة أخرى.'),
+            backgroundColor: Colors.red,
+          ),
+        );
       }
     }
   }
@@ -302,18 +320,39 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
   void _showPrintMenu(Order order) {
     showMenu<String>(
       context: context,
-      position: RelativeRect.fromLTRB(100, 100, 100, 100),
+      position: const RelativeRect.fromLTRB(100, 100, 100, 100),
       items: [
-        const PopupMenuItem(value: 'kitchen', child: Row(
-          children: [Icon(Icons.restaurant, size: 18), SizedBox(width: 8), Text('طبخ')],
-        )),
-        const PopupMenuItem(value: 'invoice', child: Row(
-          children: [Icon(Icons.receipt_long, size: 18), SizedBox(width: 8), Text('فاتورة')],
-        )),
+        const PopupMenuItem(
+          value: 'kitchen',
+          child: Row(
+            children: [
+              Icon(Icons.restaurant, size: 18),
+              SizedBox(width: 8),
+              Text('طبخ'),
+            ],
+          ),
+        ),
+        const PopupMenuItem(
+          value: 'invoice',
+          child: Row(
+            children: [
+              Icon(Icons.receipt_long, size: 18),
+              SizedBox(width: 8),
+              Text('فاتورة'),
+            ],
+          ),
+        ),
         if (order.type == 'DELIVERY')
-          const PopupMenuItem(value: 'delivery', child: Row(
-            children: [Icon(Icons.delivery_dining, size: 18), SizedBox(width: 8), Text('توصيل')],
-          )),
+          const PopupMenuItem(
+            value: 'delivery',
+            child: Row(
+              children: [
+                Icon(Icons.delivery_dining, size: 18),
+                SizedBox(width: 8),
+                Text('توصيل'),
+              ],
+            ),
+          ),
       ],
     ).then((value) {
       if (value == null || !mounted) return;
@@ -338,7 +377,10 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
           break;
         case 'delivery':
           if (fullOrder.type == 'DELIVERY') {
-            await printService.printDeliveryReceiptFromOrder(fullOrder, copies: 2);
+            await printService.printDeliveryReceiptFromOrder(
+              fullOrder,
+              copies: 2,
+            );
           }
           break;
       }
@@ -393,7 +435,10 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
           children: [
             const Text('جميع الطلبات', style: TextStyle(fontSize: 16)),
             if (_shiftLabel.isNotEmpty)
-              Text(_shiftLabel, style: const TextStyle(fontSize: 11, color: Colors.white70)),
+              Text(
+                _shiftLabel,
+                style: const TextStyle(fontSize: 11, color: Colors.white70),
+              ),
           ],
         ),
         centerTitle: false,
@@ -415,36 +460,56 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : _filteredOrders.isEmpty
-                    ? Center(
-                        child: _hasNoShiftEver
-                            ? const Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.hourglass_empty, size: 56, color: Colors.grey),
-                                  SizedBox(height: 12),
-                                  Text('ابدأ الشيفت لعرض الطلبات',
-                                      style: TextStyle(color: Colors.grey, fontSize: 15)),
-                                ],
-                              )
-                            : Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.receipt_long, size: 56, color: Colors.grey),
-                                  const SizedBox(height: 12),
-                                  const Text('لا توجد طلبات في هذا الشيفت',
-                                      style: TextStyle(color: Colors.grey)),
-                                  if (_shiftLabel.isNotEmpty) ...[
-                                    const SizedBox(height: 6),
-                                    Text(_shiftLabel,
-                                        style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                                  ],
-                                ],
+                ? Center(
+                    child: _hasNoShiftEver
+                        ? const Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.hourglass_empty,
+                                size: 56,
+                                color: Colors.grey,
                               ),
-                      )
-                    : RefreshIndicator(
-                        onRefresh: _loadOrders,
-                        child: _buildOrdersTable(_filteredOrders),
-                      ),
+                              SizedBox(height: 12),
+                              Text(
+                                'ابدأ الشيفت لعرض الطلبات',
+                                style: TextStyle(
+                                  color: Colors.grey,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ],
+                          )
+                        : Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.receipt_long,
+                                size: 56,
+                                color: Colors.grey,
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'لا توجد طلبات في هذا الشيفت',
+                                style: TextStyle(color: Colors.grey),
+                              ),
+                              if (_shiftLabel.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  _shiftLabel,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                  )
+                : RefreshIndicator(
+                    onRefresh: _loadOrders,
+                    child: _buildOrdersTable(_filteredOrders),
+                  ),
           ),
         ],
       ),
@@ -472,17 +537,59 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
                       dataRowMaxHeight: double.infinity,
                       columnSpacing: 0,
                       horizontalMargin: 10,
-                      headingRowColor: WidgetStateProperty.all(Colors.blueGrey.shade800),
-                      border: TableBorder.all(color: Colors.grey.shade700, width: 1),
+                      headingRowColor: WidgetStateProperty.all(
+                        Colors.blueGrey.shade800,
+                      ),
+                      border: TableBorder.all(
+                        color: Colors.grey.shade700,
+                        width: 1,
+                      ),
                       columns: const [
-                        DataColumn(label: SizedBox(width: 55,  child: _ColHeader('رقم'))),
-                        DataColumn(label: SizedBox(width: 80,  child: _ColHeader('النوع'))),
-                        DataColumn(label: SizedBox(width: 110, child: _ColHeader('العميل'))),
-                        DataColumn(label: SizedBox(width: 210, child: _ColHeader('المنتجات'))),
-                        DataColumn(label: SizedBox(width: 90,  child: _ColHeader('الإجمالي'))),
-                        DataColumn(label: SizedBox(width: 90,  child: _ColHeader('الحالة'))),
-                        DataColumn(label: SizedBox(width: 65,  child: _ColHeader('الوقت'))),
-                        DataColumn(label: SizedBox(width: 90,  child: _ColHeader('إجراء'))),
+                        DataColumn(
+                          label: SizedBox(width: 55, child: _ColHeader('رقم')),
+                        ),
+                        DataColumn(
+                          label: SizedBox(
+                            width: 80,
+                            child: _ColHeader('النوع'),
+                          ),
+                        ),
+                        DataColumn(
+                          label: SizedBox(
+                            width: 110,
+                            child: _ColHeader('العميل'),
+                          ),
+                        ),
+                        DataColumn(
+                          label: SizedBox(
+                            width: 210,
+                            child: _ColHeader('المنتجات'),
+                          ),
+                        ),
+                        DataColumn(
+                          label: SizedBox(
+                            width: 90,
+                            child: _ColHeader('الإجمالي'),
+                          ),
+                        ),
+                        DataColumn(
+                          label: SizedBox(
+                            width: 90,
+                            child: _ColHeader('الحالة'),
+                          ),
+                        ),
+                        DataColumn(
+                          label: SizedBox(
+                            width: 65,
+                            child: _ColHeader('الوقت'),
+                          ),
+                        ),
+                        DataColumn(
+                          label: SizedBox(
+                            width: 90,
+                            child: _ColHeader('إجراء'),
+                          ),
+                        ),
                       ],
                       // Display number = position sorted oldest→newest (#1=first, #N=latest).
                       // This avoids showing duplicate '#1' values when a shift spans
@@ -506,13 +613,14 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
   }
 
   DataRow _buildDataRow(Order order) {
-    final type  = order.type.toUpperCase();
+    final type = order.type.toUpperCase();
     final cairo = _toCairoTime(order.createdAt);
-    final hh    = cairo.hour.toString().padLeft(2, '0');
-    final mm    = cairo.minute.toString().padLeft(2, '0');
+    final hh = cairo.hour.toString().padLeft(2, '0');
+    final mm = cairo.minute.toString().padLeft(2, '0');
 
     final name = order.customerName ?? '';
-    final customerDisplay = (name.isEmpty ||
+    final customerDisplay =
+        (name.isEmpty ||
             name == 'عميل نقد' ||
             name == 'cash customer' ||
             name == 'اوردر صاله')
@@ -535,154 +643,194 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
         // رقم — position-based counter (oldest = #1, newest = #N).
         // Does not use simpleOrderNumber: the server's daily serial resets at
         // midnight, so any shift spanning midnight produces duplicate '#1' values.
-        DataCell(Padding(
-          padding: vPad,
-          child: SizedBox(
-            width: 55,
-            child: Text(
-              order.displayOrderNumber,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-            ),
-          ),
-        )),
-
-        // النوع
-        DataCell(Padding(
-          padding: vPad,
-          child: SizedBox(width: 80, child: _OrderTypeBadge(_getTypeLabel(type))),
-        )),
-
-        // العميل
-        DataCell(Padding(
-          padding: vPad,
-          child: SizedBox(
-            width: 110,
-            child: Text(
-              customerDisplay,
-              textAlign: TextAlign.right,
-              overflow: TextOverflow.ellipsis,
-              maxLines: 2,
-              style: const TextStyle(fontSize: 12),
-            ),
-          ),
-        )),
-
-        // المنتجات — vertical padding only; column shrinks to content height
-        DataCell(Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: SizedBox(
-            width: 210,
-            child: order.items.isEmpty
-                ? const Text('—', style: TextStyle(color: Colors.grey, fontSize: 12))
-                : Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisSize: MainAxisSize.min,
-                    children: order.items.expand((item) => [
-                      Text(
-                        '${item.productName} ×${item.quantity}',
-                        textAlign: TextAlign.right,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      ...item.extras.map((extra) => Text(
-                        '+ ${extra.extraName}'
-                        '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
-                        textAlign: TextAlign.right,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 10, color: Colors.orange[700]),
-                      )),
-                    ]).toList(),
-                  ),
-          ),
-        )),
-
-        // الإجمالي
-        DataCell(Padding(
-          padding: vPad,
-          child: SizedBox(
-            width: 90,
-            child: Text(
-              '${order.total.toStringAsFixed(0)} ج.م',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 12,
-                color: order.isPaid ? Colors.green.shade400 : Colors.red.shade400,
+        DataCell(
+          Padding(
+            padding: vPad,
+            child: SizedBox(
+              width: 55,
+              child: Text(
+                order.displayOrderNumber,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
               ),
             ),
           ),
-        )),
+        ),
+
+        // النوع
+        DataCell(
+          Padding(
+            padding: vPad,
+            child: SizedBox(
+              width: 80,
+              child: _OrderTypeBadge(_getTypeLabel(type)),
+            ),
+          ),
+        ),
+
+        // العميل
+        DataCell(
+          Padding(
+            padding: vPad,
+            child: SizedBox(
+              width: 110,
+              child: Text(
+                customerDisplay,
+                textAlign: TextAlign.right,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ),
+        ),
+
+        // المنتجات — vertical padding only; column shrinks to content height
+        DataCell(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: SizedBox(
+              width: 210,
+              child: order.items.isEmpty
+                  ? const Text(
+                      '—',
+                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                    )
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: order.items
+                          .expand(
+                            (item) => [
+                              Text(
+                                '${item.productName} ×${item.quantity}',
+                                textAlign: TextAlign.right,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              ...item.extras.map(
+                                (extra) => Text(
+                                  '+ ${extra.extraName}'
+                                  '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
+                                  textAlign: TextAlign.right,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: Colors.orange[700],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                          .toList(),
+                    ),
+            ),
+          ),
+        ),
+
+        // الإجمالي
+        DataCell(
+          Padding(
+            padding: vPad,
+            child: SizedBox(
+              width: 90,
+              child: Text(
+                '${order.total.toStringAsFixed(0)} ج.م',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  color: order.isPaid
+                      ? Colors.green.shade400
+                      : Colors.red.shade400,
+                ),
+              ),
+            ),
+          ),
+        ),
 
         // الحالة
-        DataCell(Padding(
-          padding: vPad,
-          child: SizedBox(width: 90, child: _StatusBadge(order.status)),
-        )),
+        DataCell(
+          Padding(
+            padding: vPad,
+            child: SizedBox(width: 90, child: _StatusBadge(order.status)),
+          ),
+        ),
 
         // الوقت
-        DataCell(Padding(
-          padding: vPad,
-          child: SizedBox(
-            width: 65,
-            child: Text(
-              '$hh:$mm',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12),
+        DataCell(
+          Padding(
+            padding: vPad,
+            child: SizedBox(
+              width: 65,
+              child: Text(
+                '$hh:$mm',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12),
+              ),
             ),
           ),
-        )),
+        ),
 
         // إجراء
-        DataCell(Padding(
-          padding: vPad,
-          child: SizedBox(
-            width: 90,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_canEdit(order))
-                  _ActionIcon(
-                    icon: Icons.edit_outlined,
-                    color: Colors.blue.shade300,
-                    tooltip: 'تعديل',
-                    onPressed: () => _editOrder(order),
-                  )
-                else
-                  Tooltip(
-                    message: _getLockTooltip(order),
-                    child: Icon(Icons.lock_outline, size: 16, color: Colors.grey.shade600),
-                  ),
-                const SizedBox(width: 4),
-                _ActionIcon(
-                  icon: Icons.print_outlined,
-                  color: Colors.white70,
-                  tooltip: 'طباعة',
-                  onPressed: () => _showPrintMenu(order),
-                ),
-                if (_canCancel(order)) ...[
+        DataCell(
+          Padding(
+            padding: vPad,
+            child: SizedBox(
+              width: 90,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_canEdit(order))
+                    _ActionIcon(
+                      icon: Icons.edit_outlined,
+                      color: Colors.blue.shade300,
+                      tooltip: 'تعديل',
+                      onPressed: () => _editOrder(order),
+                    )
+                  else
+                    Tooltip(
+                      message: _getLockTooltip(order),
+                      child: Icon(
+                        Icons.lock_outline,
+                        size: 16,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
                   const SizedBox(width: 4),
                   _ActionIcon(
-                    icon: Icons.cancel_outlined,
-                    color: Colors.red.shade400,
-                    tooltip: _cancelTooltip(order),
-                    onPressed: () => _cancelOrder(order),
+                    icon: Icons.print_outlined,
+                    color: Colors.white70,
+                    tooltip: 'طباعة',
+                    onPressed: () => _showPrintMenu(order),
                   ),
+                  if (_canCancel(order)) ...[
+                    const SizedBox(width: 4),
+                    _ActionIcon(
+                      icon: Icons.cancel_outlined,
+                      color: Colors.red.shade400,
+                      tooltip: _cancelTooltip(order),
+                      onPressed: () => _cancelOrder(order),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-        )),
+        ),
       ],
     );
   }
 
   Widget _buildSummaryBar(List<Order> orders) {
-    final total     = orders.fold(0.0, (s, o) => s + o.total);
-    final paid      = orders.where((o) => o.isPaid).length;
-    final unpaid    = orders.where((o) => !o.isPaid).length;
+    final total = orders.fold(0.0, (s, o) => s + o.total);
+    final paid = orders.where((o) => o.isPaid).length;
+    final unpaid = orders.where((o) => !o.isPaid).length;
     final cancelled = orders
         .where((o) => o.status == 'CANCELLED' || o.status == 'REJECTED')
         .length;
@@ -699,10 +847,22 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
           Wrap(
             spacing: 12,
             children: [
-              _SummaryChip(label: 'الكل',        value: '${orders.length}', color: Colors.white),
-              _SummaryChip(label: 'مدفوع',       value: '$paid',     color: Colors.green),
-              _SummaryChip(label: 'غير مدفوع',   value: '$unpaid',   color: Colors.orange),
-              _SummaryChip(label: 'ملغي/مرفوض',  value: '$cancelled', color: Colors.grey),
+              _SummaryChip(
+                label: 'الكل',
+                value: '${orders.length}',
+                color: Colors.white,
+              ),
+              _SummaryChip(label: 'مدفوع', value: '$paid', color: Colors.green),
+              _SummaryChip(
+                label: 'غير مدفوع',
+                value: '$unpaid',
+                color: Colors.orange,
+              ),
+              _SummaryChip(
+                label: 'ملغي/مرفوض',
+                value: '$cancelled',
+                color: Colors.grey,
+              ),
             ],
           ),
           Text(
@@ -739,7 +899,10 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
                 style: const TextStyle(fontSize: 12),
                 decoration: InputDecoration(
                   hintText: 'بحث برقم، العميل، الهاتف',
-                  hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 12),
+                  hintStyle: TextStyle(
+                    color: Colors.grey.shade500,
+                    fontSize: 12,
+                  ),
                   prefixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
                           icon: const Icon(Icons.clear, size: 16),
@@ -752,8 +915,10 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
                       : const Icon(Icons.search, size: 18),
                   filled: true,
                   fillColor: Colors.blueGrey.shade900,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 0,
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
                     borderSide: BorderSide(color: Colors.grey.shade700),
@@ -789,10 +954,10 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
           _FilterDropdown(
             value: _filterType,
             items: const [
-              _DropdownItem(value: 'ALL',      label: 'النوع'),
-              _DropdownItem(value: 'PICKUP',   label: 'استلام'),
+              _DropdownItem(value: 'ALL', label: 'النوع'),
+              _DropdownItem(value: 'PICKUP', label: 'استلام'),
               _DropdownItem(value: 'DELIVERY', label: 'توصيل'),
-              _DropdownItem(value: 'DINE_IN',  label: 'صالة'),
+              _DropdownItem(value: 'DINE_IN', label: 'صالة'),
             ],
             onChanged: (v) => setState(() => _filterType = v),
           ),
@@ -802,15 +967,15 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
           _FilterDropdown(
             value: _filterStatus,
             items: const [
-              _DropdownItem(value: 'ALL',                  label: 'الحالة'),
-              _DropdownItem(value: 'PENDING',              label: 'انتظار'),
-              _DropdownItem(value: 'ACCEPTED',             label: 'مقبول'),
-              _DropdownItem(value: 'PREPARING',            label: 'تحضير'),
-              _DropdownItem(value: 'READY',                label: 'جاهز'),
+              _DropdownItem(value: 'ALL', label: 'الحالة'),
+              _DropdownItem(value: 'PENDING', label: 'انتظار'),
+              _DropdownItem(value: 'ACCEPTED', label: 'مقبول'),
+              _DropdownItem(value: 'PREPARING', label: 'تحضير'),
+              _DropdownItem(value: 'READY', label: 'جاهز'),
               _DropdownItem(value: 'DELIVERY_WITH_DRIVER', label: 'مع السواق'),
-              _DropdownItem(value: 'COMPLETED',            label: 'مكتمل'),
-              _DropdownItem(value: 'CANCELLED',            label: 'ملغي'),
-              _DropdownItem(value: 'REJECTED',             label: 'مرفوض'),
+              _DropdownItem(value: 'COMPLETED', label: 'مكتمل'),
+              _DropdownItem(value: 'CANCELLED', label: 'ملغي'),
+              _DropdownItem(value: 'REJECTED', label: 'مرفوض'),
             ],
             onChanged: (v) => setState(() => _filterStatus = v),
           ),
@@ -820,8 +985,8 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
           _FilterDropdown(
             value: _filterPayment,
             items: const [
-              _DropdownItem(value: 'ALL',   label: 'الدفع'),
-              _DropdownItem(value: 'PAID',  label: 'مدفوع'),
+              _DropdownItem(value: 'ALL', label: 'الدفع'),
+              _DropdownItem(value: 'PAID', label: 'مدفوع'),
               _DropdownItem(value: 'UNPAID', label: 'غير مدفوع'),
             ],
             onChanged: (v) => setState(() => _filterPayment = v),
@@ -838,7 +1003,8 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
     if (order.status == 'COMPLETED') return 'مكتمل — لا يمكن التعديل';
     if (order.status == 'CANCELLED') return 'ملغي — لا يمكن التعديل';
     if (order.type == 'DELIVERY' &&
-        (order.status == 'DELIVERY_WITH_DRIVER' || order.status == 'DELIVERY_AWAITING_CASH')) {
+        (order.status == 'DELIVERY_WITH_DRIVER' ||
+            order.status == 'DELIVERY_AWAITING_CASH')) {
       return 'مع السواق — لا يمكن تعديل المنتجات';
     }
     return 'لا يمكن التعديل';
@@ -846,9 +1012,9 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
 
   Widget? _buildLockBanner(Order order) {
     final Map<String, (Color, String)> banners = {
-      'REJECTED': (Colors.red,    'هذا الطلب مرفوض ولا يمكن التعديل عليه'),
+      'REJECTED': (Colors.red, 'هذا الطلب مرفوض ولا يمكن التعديل عليه'),
       'COMPLETED': (Colors.green, 'هذا الطلب مكتمل ولا يمكن التعديل عليه'),
-      'CANCELLED': (Colors.grey,  'هذا الطلب ملغي ولا يمكن التعديل عليه'),
+      'CANCELLED': (Colors.grey, 'هذا الطلب ملغي ولا يمكن التعديل عليه'),
     };
     final entry = banners[order.status];
     if (entry != null) {
@@ -882,8 +1048,14 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
           Icon(icon, size: 16, color: color),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(msg,
-                style: TextStyle(fontSize: 13, color: color, fontWeight: FontWeight.w500)),
+            child: Text(
+              msg,
+              style: TextStyle(
+                fontSize: 13,
+                color: color,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
         ],
       ),
@@ -898,7 +1070,8 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
         // Drag handle
         Center(
           child: Container(
-            width: 40, height: 4,
+            width: 40,
+            height: 4,
             margin: const EdgeInsets.only(bottom: 16),
             decoration: BoxDecoration(
               color: Colors.grey.shade400,
@@ -911,7 +1084,10 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
           children: [
             Icon(Icons.person, size: 16, color: Colors.grey[600]),
             const SizedBox(width: 4),
-            Text(order.customerName ?? 'بدون اسم', style: const TextStyle(fontSize: 13)),
+            Text(
+              order.customerName ?? 'بدون اسم',
+              style: const TextStyle(fontSize: 13),
+            ),
             const SizedBox(width: 16),
             Icon(Icons.phone, size: 16, color: Colors.grey[600]),
             const SizedBox(width: 4),
@@ -919,28 +1095,41 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
             const Spacer(),
             Icon(Icons.access_time, size: 16, color: Colors.grey[600]),
             const SizedBox(width: 4),
-            Text(_formatDate(order.createdAt),
-                style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            Text(
+              _formatDate(order.createdAt),
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
           ],
         ),
         if (order.type == 'DELIVERY' && order.deliveryAddress != null) ...[
           const SizedBox(height: 4),
-          Row(children: [
-            Icon(Icons.location_on, size: 16, color: Colors.grey[600]),
-            const SizedBox(width: 4),
-            Expanded(child: Text(order.deliveryAddress!, style: const TextStyle(fontSize: 13))),
-          ]),
+          Row(
+            children: [
+              Icon(Icons.location_on, size: 16, color: Colors.grey[600]),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  order.deliveryAddress!,
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+            ],
+          ),
         ],
         if (order.notes != null && order.notes!.isNotEmpty) ...[
           const SizedBox(height: 4),
-          Row(children: [
-            Icon(Icons.notes, size: 16, color: Colors.grey[600]),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Text('ملاحظات: ${order.notes}',
-                  style: const TextStyle(fontSize: 13, color: Colors.orange)),
-            ),
-          ]),
+          Row(
+            children: [
+              Icon(Icons.notes, size: 16, color: Colors.grey[600]),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  'ملاحظات: ${order.notes}',
+                  style: const TextStyle(fontSize: 13, color: Colors.orange),
+                ),
+              ),
+            ],
+          ),
         ],
         if (order.status == 'REJECTED' && order.rejectionReason != null) ...[
           const SizedBox(height: 8),
@@ -955,85 +1144,140 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [
-                  const Icon(Icons.cancel_outlined, size: 16, color: Colors.red),
-                  const SizedBox(width: 4),
-                  const Text('سبب الرفض:',
-                      style: TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.bold)),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(order.rejectionReason!, style: const TextStyle(fontSize: 13))),
-                ]),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.cancel_outlined,
+                      size: 16,
+                      color: Colors.red,
+                    ),
+                    const SizedBox(width: 4),
+                    const Text(
+                      'سبب الرفض:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.red,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        order.rejectionReason!,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
                 if (order.cashierName != null) ...[
                   const SizedBox(height: 4),
-                  Row(children: [
-                    const Icon(Icons.person_outline, size: 16, color: Colors.grey),
-                    const SizedBox(width: 4),
-                    Text('رُفض بواسطة: ${order.cashierName}',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[700])),
-                    if (order.rejectedAt != null) ...[
-                      const SizedBox(width: 8),
-                      Text(_formatDate(order.rejectedAt!),
-                          style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.person_outline,
+                        size: 16,
+                        color: Colors.grey,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'رُفض بواسطة: ${order.cashierName}',
+                        style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                      ),
+                      if (order.rejectedAt != null) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          _formatDate(order.rejectedAt!),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey,
+                          ),
+                        ),
+                      ],
                     ],
-                  ]),
+                  ),
                 ],
               ],
             ),
           ),
         ],
-        if (order.status != 'REJECTED' && order.source == 'WEB' && order.cashierName != null) ...[
+        if (order.status != 'REJECTED' &&
+            order.source == 'WEB' &&
+            order.cashierName != null) ...[
           const SizedBox(height: 4),
-          Row(children: [
-            const Icon(Icons.check_circle_outline, size: 16, color: Colors.green),
-            const SizedBox(width: 4),
-            Text('قبله: ${order.cashierName}',
-                style: TextStyle(fontSize: 12, color: Colors.grey[700])),
-            if (order.acceptedAt != null) ...[
-              const SizedBox(width: 8),
-              Text(_formatDate(order.acceptedAt!),
-                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          Row(
+            children: [
+              const Icon(
+                Icons.check_circle_outline,
+                size: 16,
+                color: Colors.green,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                'قبله: ${order.cashierName}',
+                style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+              ),
+              if (order.acceptedAt != null) ...[
+                const SizedBox(width: 8),
+                Text(
+                  _formatDate(order.acceptedAt!),
+                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                ),
+              ],
             ],
-          ]),
+          ),
         ],
         const Divider(height: 16),
-        ...order.items.expand((item) => [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: Row(
-              children: [
-                Text('${item.quantity}x ', style: const TextStyle(fontSize: 13)),
-                Expanded(
-                  child: Text(
-                    '${item.productName}${item.sizeName != null ? ' (${item.sizeName})' : ''}',
+        ...order.items.expand(
+          (item) => [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Row(
+                children: [
+                  Text(
+                    '${item.quantity}x ',
                     style: const TextStyle(fontSize: 13),
                   ),
-                ),
-                Text(
-                  '${item.totalPrice.toStringAsFixed(0)} ج.م',
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                ),
-              ],
-            ),
-          ),
-          ...item.extras.map((extra) => Padding(
-            padding: const EdgeInsets.only(bottom: 2, right: 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '+ ${extra.extraName}'
-                        '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
-                    style: TextStyle(fontSize: 11, color: Colors.orange[700]),
+                  Expanded(
+                    child: Text(
+                      '${item.productName}${item.sizeName != null ? ' (${item.sizeName})' : ''}',
+                      style: const TextStyle(fontSize: 13),
+                    ),
                   ),
-                ),
-                Text(
-                  '+${extra.unitPrice.toStringAsFixed(0)} ج.م',
-                  style: TextStyle(fontSize: 11, color: Colors.orange[700]),
-                ),
-              ],
+                  Text(
+                    '${item.totalPrice.toStringAsFixed(0)} ج.م',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          )),
-        ]),
+            ...item.extras.map(
+              (extra) => Padding(
+                padding: const EdgeInsets.only(bottom: 2, right: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '+ ${extra.extraName}'
+                        '${extra.quantity > 1 ? ' ×${extra.quantity}' : ''}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.orange[700],
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '+${extra.unitPrice.toStringAsFixed(0)} ج.م',
+                      style: TextStyle(fontSize: 11, color: Colors.orange[700]),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1042,18 +1286,22 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
               'المجموع: ${order.total.toStringAsFixed(0)} ج.م',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
-            Row(children: [
-              _pillBadge(
-                order.isPaid ? 'مدفوع' : 'غير مدفوع',
-                order.isPaid ? Colors.green : Colors.orange,
-              ),
-              const SizedBox(width: 8),
-              _pillBadge(
-                order.source == 'POS' ? 'كاشير' : 'ويب',
-                order.source == 'POS' ? Colors.green : Colors.purple,
-                icon: order.source == 'POS' ? Icons.point_of_sale : Icons.language,
-              ),
-            ]),
+            Row(
+              children: [
+                _pillBadge(
+                  order.isPaid ? 'مدفوع' : 'غير مدفوع',
+                  order.isPaid ? Colors.green : Colors.orange,
+                ),
+                const SizedBox(width: 8),
+                _pillBadge(
+                  order.source == 'POS' ? 'كاشير' : 'ويب',
+                  order.source == 'POS' ? Colors.green : Colors.purple,
+                  icon: order.source == 'POS'
+                      ? Icons.point_of_sale
+                      : Icons.language,
+                ),
+              ],
+            ),
           ],
         ),
       ],
@@ -1074,7 +1322,14 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
             Icon(icon, size: 14, color: color),
             const SizedBox(width: 3),
           ],
-          Text(text, style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w500)),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 12,
+              color: color,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ],
       ),
     );
@@ -1092,11 +1347,15 @@ class _AllOrdersScreenState extends State<AllOrdersScreen> {
 
   String _getTypeLabel(String type) {
     switch (type) {
-      case 'DELIVERY': return 'توصيل';
+      case 'DELIVERY':
+        return 'توصيل';
       case 'PICKUP':
-      case 'PICKUP_UNPAID': return 'استلام';
-      case 'DINE_IN': return 'صالة';
-      default: return type;
+      case 'PICKUP_UNPAID':
+        return 'استلام';
+      case 'DINE_IN':
+        return 'صالة';
+      default:
+        return type;
     }
   }
 }
@@ -1109,14 +1368,14 @@ class _ColHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-        text,
-        textAlign: TextAlign.right,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.bold,
-          fontSize: 13,
-        ),
-      );
+    text,
+    textAlign: TextAlign.right,
+    style: const TextStyle(
+      color: Colors.white,
+      fontWeight: FontWeight.bold,
+      fontSize: 13,
+    ),
+  );
 }
 
 class _OrderTypeBadge extends StatelessWidget {
@@ -1124,11 +1383,11 @@ class _OrderTypeBadge extends StatelessWidget {
   const _OrderTypeBadge(this.label);
 
   Color get _color => switch (label) {
-        'توصيل'  => Colors.blue,
-        'صالة'   => Colors.purple,
-        'استلام' => Colors.orange,
-        _        => Colors.grey,
-      };
+    'توصيل' => Colors.blue,
+    'صالة' => Colors.purple,
+    'استلام' => Colors.orange,
+    _ => Colors.grey,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1154,30 +1413,30 @@ class _StatusBadge extends StatelessWidget {
   const _StatusBadge(this.status);
 
   Color get _color => switch (status) {
-        'COMPLETED'              => Colors.green,
-        'CANCELLED'              => Colors.red,
-        'REJECTED'               => Colors.red,
-        'DELIVERY_WITH_DRIVER'   => Colors.indigo,
-        'DELIVERY_AWAITING_CASH' => Colors.cyan,
-        'PREPARING'              => Colors.purple,
-        'ACCEPTED'               => Colors.blue,
-        'READY'                  => Colors.teal,
-        'PENDING'                => Colors.orange,
-        _                        => Colors.grey,
-      };
+    'COMPLETED' => Colors.green,
+    'CANCELLED' => Colors.red,
+    'REJECTED' => Colors.red,
+    'DELIVERY_WITH_DRIVER' => Colors.indigo,
+    'DELIVERY_AWAITING_CASH' => Colors.cyan,
+    'PREPARING' => Colors.purple,
+    'ACCEPTED' => Colors.blue,
+    'READY' => Colors.teal,
+    'PENDING' => Colors.orange,
+    _ => Colors.grey,
+  };
 
   String get _label => switch (status) {
-        'COMPLETED'              => 'مكتمل',
-        'CANCELLED'              => 'ملغي',
-        'REJECTED'               => 'مرفوض',
-        'DELIVERY_WITH_DRIVER'   => 'مع السواق',
-        'DELIVERY_AWAITING_CASH' => 'انتظار تحصيل',
-        'PREPARING'              => 'قيد التحضير',
-        'ACCEPTED'               => 'مقبول',
-        'READY'                  => 'جاهز',
-        'PENDING'                => 'انتظار',
-        _                        => status,
-      };
+    'COMPLETED' => 'مكتمل',
+    'CANCELLED' => 'ملغي',
+    'REJECTED' => 'مرفوض',
+    'DELIVERY_WITH_DRIVER' => 'مع السواق',
+    'DELIVERY_AWAITING_CASH' => 'انتظار تحصيل',
+    'PREPARING' => 'قيد التحضير',
+    'ACCEPTED' => 'مقبول',
+    'READY' => 'جاهز',
+    'PENDING' => 'انتظار',
+    _ => status,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1201,18 +1460,31 @@ class _StatusBadge extends StatelessWidget {
 class _SummaryChip extends StatelessWidget {
   final String label;
   final String value;
-  final Color  color;
-  const _SummaryChip({required this.label, required this.value, required this.color});
+  final Color color;
+  const _SummaryChip({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: TextStyle(color: Colors.grey.shade400, fontSize: 12)),
+        Text(
+          label,
+          style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
+        ),
         const SizedBox(width: 4),
-        Text(value,
-            style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13)),
+        Text(
+          value,
+          style: TextStyle(
+            color: color,
+            fontWeight: FontWeight.bold,
+            fontSize: 13,
+          ),
+        ),
       ],
     );
   }
@@ -1220,8 +1492,8 @@ class _SummaryChip extends StatelessWidget {
 
 class _ActionIcon extends StatelessWidget {
   final IconData icon;
-  final Color    color;
-  final String   tooltip;
+  final Color color;
+  final String tooltip;
   final VoidCallback onPressed;
 
   const _ActionIcon({
@@ -1256,7 +1528,7 @@ class _DropdownItem {
 }
 
 class _FilterDropdown extends StatelessWidget {
-  final String            value;
+  final String value;
   final List<_DropdownItem> items;
   final ValueChanged<String> onChanged;
 
@@ -1293,19 +1565,23 @@ class _FilterDropdown extends StatelessWidget {
           style: const TextStyle(color: Colors.white, fontSize: 12),
           dropdownColor: Colors.blueGrey.shade800,
           alignment: AlignmentDirectional.centerEnd,
-          items: items.map((item) => DropdownMenuItem<String>(
-            value: item.value,
-            child: Text(
-              item.label,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 12,
-                color: item.value == value
-                    ? Colors.blue.shade300
-                    : Colors.white,
-              ),
-            ),
-          )).toList(),
+          items: items
+              .map(
+                (item) => DropdownMenuItem<String>(
+                  value: item.value,
+                  child: Text(
+                    item.label,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: item.value == value
+                          ? Colors.blue.shade300
+                          : Colors.white,
+                    ),
+                  ),
+                ),
+              )
+              .toList(),
           onChanged: (v) {
             if (v != null) onChanged(v);
           },

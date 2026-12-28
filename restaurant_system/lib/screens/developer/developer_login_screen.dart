@@ -56,9 +56,7 @@ class _DeveloperLoginScreenState extends State<DeveloperLoginScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('لوحة المطور - تسجيل الدخول'),
-      ),
+      appBar: AppBar(title: const Text('لوحة المطور - تسجيل الدخول')),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),

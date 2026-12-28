@@ -11,7 +11,7 @@ class Formatters {
   }
 
   static String formatCurrencyShort(double amount) {
-    return '${amount.toStringAsFixed(0)}';
+    return amount.toStringAsFixed(0);
   }
 
   static String formatDate(DateTime date) {

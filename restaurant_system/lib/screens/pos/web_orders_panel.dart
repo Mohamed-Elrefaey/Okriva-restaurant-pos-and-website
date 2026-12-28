@@ -50,7 +50,10 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!_isMounted) return;
       final orderId = data['orderId'] as String?;
       if (orderId == null) return;
-      Log.d('WebOrdersPanel', '✅ Order $orderId accepted - removing from panel');
+      Log.d(
+        'WebOrdersPanel',
+        '✅ Order $orderId accepted - removing from panel',
+      );
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
         _newCustomerOrderIds.remove(orderId);
@@ -62,7 +65,10 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!_isMounted) return;
       final orderId = data['orderId'] as String?;
       if (orderId == null) return;
-      Log.e('WebOrdersPanel', '❌ Order $orderId rejected - removing from panel');
+      Log.e(
+        'WebOrdersPanel',
+        '❌ Order $orderId rejected - removing from panel',
+      );
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
         _newCustomerOrderIds.remove(orderId);
@@ -74,7 +80,10 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
       if (!_isMounted) return;
       final orderId = data['orderId'] as String?;
       if (orderId == null) return;
-      Log.d('WebOrdersPanel', '🚫 Order $orderId cancelled - removing from panel');
+      Log.d(
+        'WebOrdersPanel',
+        '🚫 Order $orderId cancelled - removing from panel',
+      );
       setState(() {
         _webOrders.removeWhere((o) => o.id == orderId);
       });
@@ -131,14 +140,21 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
     try {
       final api = context.read<RestaurantApiService>();
       final authProvider = context.read<AuthProvider>();
-      Log.d('WebOrdersPanel', 
+      Log.d(
+        'WebOrdersPanel',
         '📡 _loadWebOrders: token=${api.token != null ? 'non-null' : 'NULL'}',
       );
       final orders = await api.getPendingWebOrders();
       if (_isMounted) {
-        Log.d('WebOrdersPanel', '📡 _loadWebOrders: got ${orders.length} orders from API');
+        Log.d(
+          'WebOrdersPanel',
+          '📡 _loadWebOrders: got ${orders.length} orders from API',
+        );
         final pending = orders.where((o) => o.isPending).toList();
-        Log.d('WebOrdersPanel', '📡 _loadWebOrders: ${pending.length} pending after filter');
+        Log.d(
+          'WebOrdersPanel',
+          '📡 _loadWebOrders: ${pending.length} pending after filter',
+        );
         final newIds = <String>{};
         final restaurantId = authProvider.currentUser?.restaurantId;
         if (restaurantId != null) {
@@ -161,7 +177,8 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
             ..addAll(newIds);
           _isLoading = false;
         });
-        Log.d('WebOrdersPanel', 
+        Log.d(
+          'WebOrdersPanel',
           '📡 _loadWebOrders: setState complete, _webOrders=${_webOrders.length}',
         );
       }
@@ -180,8 +197,10 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
     final phone = (order.customerPhone).trim();
     if (phone.isEmpty || restaurantId.isEmpty) return;
     try {
-      final existing =
-          await OfflineDatabaseService.getCustomer(restaurantId, phone);
+      final existing = await OfflineDatabaseService.getCustomer(
+        restaurantId,
+        phone,
+      );
       var customerId = existing?['id'] as String? ?? '';
       if (customerId.isEmpty) {
         customerId = 'web_${phone}_${DateTime.now().millisecondsSinceEpoch}';
@@ -197,8 +216,9 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
 
       // Same de-duplication as the till: one row per distinct address, and the
       // first one on file stays the default.
-      final saved =
-          await OfflineDatabaseService.getCustomerAddresses(customerId);
+      final saved = await OfflineDatabaseService.getCustomerAddresses(
+        customerId,
+      );
       final match = saved.where(
         (a) => (a['address'] as String? ?? '').trim() == address,
       );
@@ -207,7 +227,8 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
           ? (existingAddr['is_default'] as int? ?? 0) == 1
           : saved.isEmpty;
       await OfflineDatabaseService.saveCustomerAddress({
-        'id': existingAddr?['id'] ??
+        'id':
+            existingAddr?['id'] ??
             'web_${customerId}_${DateTime.now().millisecondsSinceEpoch}',
         'customerId': customerId,
         'customer_id': customerId,
@@ -297,8 +318,9 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         // حفظ الطلب محلياً" — so the order never reached the orders screen.
         // ensureOrderRestaurantId resolves (and creates) the real row, which
         // is what the till's own save path has always used.
-        final localRestaurantId =
-            await LocalDatabase.ensureOrderRestaurantId(branchId);
+        final localRestaurantId = await LocalDatabase.ensureOrderRestaurantId(
+          branchId,
+        );
         final orderToSave = <String, dynamic>{
           'id': localId,
           'branchId': branchId,
@@ -347,7 +369,8 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         // till — the same gap the pickup path had.
         await _registerWebCustomer(order, localRestaurantId);
       } catch (e, stack) {
-        Log.e('WebOrdersPanel', 
+        Log.e(
+          'WebOrdersPanel',
           '❌ Web order save failed (order will not appear in lists): $e\n$stack',
         );
         // Red, not orange: the order is accepted on the server but exists
@@ -433,8 +456,9 @@ class _WebOrdersPanelState extends State<WebOrdersPanel> {
         // Same foreign key as the accept path: the branch id is not a row in
         // the local restaurant table, so a rejected order silently failed to
         // record too.
-        final localRestaurantId =
-            await LocalDatabase.ensureOrderRestaurantId(branchId);
+        final localRestaurantId = await LocalDatabase.ensureOrderRestaurantId(
+          branchId,
+        );
         await OfflineDatabaseService.saveOrder({
           'id': localId,
           'branchId': branchId,

@@ -3,13 +3,17 @@ import 'package:uuid/uuid.dart';
 import 'local_database.dart';
 import 'package:quickserve_shared/utils/log.dart';
 
-
 class ShiftRange {
   final String? shiftId;
   final DateTime start;
   final DateTime end;
   final bool isActive;
-  const ShiftRange({this.shiftId, required this.start, required this.end, required this.isActive});
+  const ShiftRange({
+    this.shiftId,
+    required this.start,
+    required this.end,
+    required this.isActive,
+  });
 }
 
 class ShiftService extends ChangeNotifier {
@@ -71,10 +75,16 @@ class ShiftService extends ChangeNotifier {
   static Future<Map<String, dynamic>?> getLastEndedShift(String branchId) =>
       LocalDatabase.getLastEndedShift(branchId);
 
-  static Future<String> getNextOrderNumber(String branchId, {bool isWeb = false}) async {
+  static Future<String> getNextOrderNumber(
+    String branchId, {
+    bool isWeb = false,
+  }) async {
     final shift = await getActiveShift(branchId);
     if (shift != null) {
-      return LocalDatabase.getNextShiftOrderNumber(shift['id'] as String, isWeb: isWeb);
+      return LocalDatabase.getNextShiftOrderNumber(
+        shift['id'] as String,
+        isWeb: isWeb,
+      );
     }
     if (isWeb) {
       final legacy = await LocalDatabase.getNextWebOrderNumber(branchId);
@@ -136,7 +146,7 @@ class ShiftService extends ChangeNotifier {
       await db.update(
         'cashier_shifts',
         {
-          'ended_at':   DateTime.now().millisecondsSinceEpoch,
+          'ended_at': DateTime.now().millisecondsSinceEpoch,
           'end_reason': 'تم الإغلاق تلقائياً',
         },
         where: 'branch_id = ? AND ended_at IS NULL',
@@ -146,17 +156,31 @@ class ShiftService extends ChangeNotifier {
       Log.w('Shift', 'getDisplayShiftRange failed', e);
     }
 
-    final id  = const Uuid().v4();
+    final id = const Uuid().v4();
     final now = DateTime.now();
 
-    final db       = await LocalDatabase.database;
-    final dayStart = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
-    final dayEnd   = DateTime(now.year, now.month, now.day, 23, 59, 59).millisecondsSinceEpoch;
-    final rows     = await db.rawQuery('''
+    final db = await LocalDatabase.database;
+    final dayStart = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).millisecondsSinceEpoch;
+    final dayEnd = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      23,
+      59,
+      59,
+    ).millisecondsSinceEpoch;
+    final rows = await db.rawQuery(
+      '''
       SELECT COUNT(*) as count FROM cashier_shifts
       WHERE branch_id = ? AND started_at >= ? AND started_at <= ?
-    ''', [branchId, dayStart, dayEnd]);
-    final todayCount  = (rows.first['count'] as int?) ?? 0;
+    ''',
+      [branchId, dayStart, dayEnd],
+    );
+    final todayCount = (rows.first['count'] as int?) ?? 0;
     final shiftNumber = todayCount + 1;
     final d = now.day.toString().padLeft(2, '0');
     final m = now.month.toString().padLeft(2, '0');
@@ -164,11 +188,11 @@ class ShiftService extends ChangeNotifier {
     final shiftName = 'شيفت$shiftNumber $d/$m/$y';
 
     await LocalDatabase.startShift(
-      id:           id,
-      cashierId:    cashierId,
-      cashierName:  cashierName,
-      branchId:     branchId,
-      shiftName:    shiftName,
+      id: id,
+      cashierId: cashierId,
+      cashierName: cashierName,
+      branchId: branchId,
+      shiftName: shiftName,
     );
     final shift = await LocalDatabase.getShiftById(id);
     _hasActiveShift = true;
@@ -194,36 +218,43 @@ class ShiftService extends ChangeNotifier {
     return shift!;
   }
 
-  static Future<ShiftReportData> getShiftReport(Map<String, dynamic> shift) async {
-    final branchId    = shift['branch_id'] as String;
+  static Future<ShiftReportData> getShiftReport(
+    Map<String, dynamic> shift,
+  ) async {
+    final branchId = shift['branch_id'] as String;
     final startedAtMs = shift['started_at'] as int;
-    final endedAtMs   = shift['ended_at'] as int?;
+    final endedAtMs = shift['ended_at'] as int?;
 
-    final orders   = await LocalDatabase.getOrdersInShiftRange(
-      branchId:    branchId,
+    final orders = await LocalDatabase.getOrdersInShiftRange(
+      branchId: branchId,
       startedAtMs: startedAtMs,
-      endedAtMs:   endedAtMs,
-      shiftId:     shift['id'] as String?,
+      endedAtMs: endedAtMs,
+      shiftId: shift['id'] as String?,
     );
     final expenses = await LocalDatabase.getExpensesInShiftRange(
-      branchId:    branchId,
+      branchId: branchId,
       startedAtMs: startedAtMs,
-      endedAtMs:   endedAtMs,
-      shiftId:     shift['id'] as String?,
+      endedAtMs: endedAtMs,
+      shiftId: shift['id'] as String?,
     );
 
     final orderIds = orders.map((o) => o['id'] as String).toList();
     final itemRows = await LocalDatabase.getItemsForOrders(orderIds);
 
-    return ShiftReportData(shift: shift, orders: orders, expenses: expenses, itemRows: itemRows);
+    return ShiftReportData(
+      shift: shift,
+      orders: orders,
+      expenses: expenses,
+      itemRows: itemRows,
+    );
   }
 }
 
 class ShiftReportData {
-  final Map<String, dynamic>        shift;
-  final List<Map<String, dynamic>>  orders;
-  final List<Map<String, dynamic>>  expenses;
-  final List<Map<String, dynamic>>  itemRows;
+  final Map<String, dynamic> shift;
+  final List<Map<String, dynamic>> orders;
+  final List<Map<String, dynamic>> expenses;
+  final List<Map<String, dynamic>> itemRows;
 
   const ShiftReportData({
     required this.shift,
@@ -234,16 +265,13 @@ class ShiftReportData {
 
   int get orderCount => orders.length;
 
-  double get totalRevenue => orders.fold<double>(
-    0.0,
-    (sum, o) {
-      final isPaid   = (o['is_paid'] as int?) == 1;
-      final status   = o['status'] as String? ?? '';
-      if (['CANCELLED', 'REJECTED'].contains(status)) return sum;
-      if (!isPaid) return sum;
-      return sum + (o['total'] as num? ?? 0).toDouble();
-    },
-  );
+  double get totalRevenue => orders.fold<double>(0.0, (sum, o) {
+    final isPaid = (o['is_paid'] as int?) == 1;
+    final status = o['status'] as String? ?? '';
+    if (['CANCELLED', 'REJECTED'].contains(status)) return sum;
+    if (!isPaid) return sum;
+    return sum + (o['total'] as num? ?? 0).toDouble();
+  });
 
   double get totalExpenses => expenses.fold<double>(
     0.0,

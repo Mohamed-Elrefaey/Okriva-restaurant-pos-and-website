@@ -230,8 +230,7 @@ class Order {
     }
   }
 
-  static bool _bool(dynamic value) =>
-      value == true || value == 1;
+  static bool _bool(dynamic value) => value == true || value == 1;
 
   static int _int(dynamic value, [int fallback = 0]) {
     if (value == null) return fallback;
@@ -250,9 +249,9 @@ class Order {
         [];
     final storedSubtotal = (json['subtotal'] ?? 0).toDouble();
     final storedTotal = (json['total'] ?? 0).toDouble();
-    final deliveryFee = (json['deliveryFee'] ?? json['delivery_fee'] ?? 0).toDouble();
-    final itemsTotal =
-        items.fold(0.0, (sum, item) => sum + item.totalPrice);
+    final deliveryFee =
+        (json['deliveryFee'] ?? json['delivery_fee'] ?? 0).toDouble();
+    final itemsTotal = items.fold(0.0, (sum, item) => sum + item.totalPrice);
     final fallbackSubtotal =
         (storedSubtotal == 0 && itemsTotal > 0) ? itemsTotal : storedSubtotal;
     final fallbackTotal = (storedTotal == 0 && itemsTotal > 0)
@@ -261,20 +260,27 @@ class Order {
 
     return Order(
       id: json['id']?.toString() ?? '',
-      branchId: (json['branchId'] ?? json['branch_id'] ?? json['restaurant_id'])?.toString(),
-      orderNumber: (json['orderNumber'] ?? json['order_number'])?.toString() ?? '',
+      branchId: (json['branchId'] ?? json['branch_id'] ?? json['restaurant_id'])
+          ?.toString(),
+      orderNumber:
+          (json['orderNumber'] ?? json['order_number'])?.toString() ?? '',
       serialNumber: _int(json['serialNumber'] ?? json['serial_number']),
-      simpleOrderNumber: (json['simpleOrderNumber'] ?? json['simple_order_number'])?.toString() ?? '',
+      simpleOrderNumber:
+          (json['simpleOrderNumber'] ?? json['simple_order_number'])
+                  ?.toString() ??
+              '',
       cashierName: (json['cashierName'] ?? json['cashier_name'])?.toString(),
       offlineId: json['offlineId']?.toString(),
       type: json['type']?.toString() ?? '',
       status: json['status']?.toString() ?? 'NEW',
       customerId: (json['customerId'] ?? json['customer_id'])?.toString() ?? '',
-      customerPhone: (json['customerPhone'] ?? json['customer_phone'])?.toString() ?? '',
+      customerPhone:
+          (json['customerPhone'] ?? json['customer_phone'])?.toString() ?? '',
       customerName: (json['customerName'] ?? json['customer_name'])?.toString(),
       areaId: (json['areaId'] ?? json['area_id'])?.toString(),
       areaName: json['area'] is Map ? json['area']['name']?.toString() : null,
-      deliveryAddress: (json['deliveryAddress'] ?? json['delivery_address'])?.toString(),
+      deliveryAddress:
+          (json['deliveryAddress'] ?? json['delivery_address'])?.toString(),
       deliveryFee: deliveryFee,
       tax: (json['tax'] ?? 0).toDouble(),
       paymentMethod: json['paymentMethod']?.toString(),
@@ -288,16 +294,32 @@ class Order {
       source: json['source']?.toString() ?? 'POS',
       isPrinted: _bool(json['isPrinted'] ?? json['is_printed']),
       createdById: (json['createdById'] ?? json['created_by_id'])?.toString(),
-      createdByName: (json['createdBy'] is Map ? json['createdBy']['name']?.toString() : null) ?? json['cashierName']?.toString(),
-      acceptedByName: json['acceptedByName']?.toString() ?? (json['acceptedBy'] is Map ? json['acceptedBy']['name']?.toString() : null),
-      rejectedById: (json['rejectedById'] ?? json['rejected_by_id'])?.toString(),
-      rejectedByName: (json['rejectedByName'] ?? json['rejected_by_name'])?.toString() ?? (json['rejectedBy'] is Map ? json['rejectedBy']['name']?.toString() : null),
+      createdByName: (json['createdBy'] is Map
+              ? json['createdBy']['name']?.toString()
+              : null) ??
+          json['cashierName']?.toString(),
+      acceptedByName: json['acceptedByName']?.toString() ??
+          (json['acceptedBy'] is Map
+              ? json['acceptedBy']['name']?.toString()
+              : null),
+      rejectedById:
+          (json['rejectedById'] ?? json['rejected_by_id'])?.toString(),
+      rejectedByName:
+          (json['rejectedByName'] ?? json['rejected_by_name'])?.toString() ??
+              (json['rejectedBy'] is Map
+                  ? json['rejectedBy']['name']?.toString()
+                  : null),
       paidById: json['paidById']?.toString(),
-      paidByName: json['paidByName']?.toString() ?? (json['paidBy'] is Map ? json['paidBy']['name']?.toString() : null),
+      paidByName: json['paidByName']?.toString() ??
+          (json['paidBy'] is Map ? json['paidBy']['name']?.toString() : null),
       handedToDriverById: json['handedToDriverById']?.toString(),
-      handedToDriverByName: json['handedToDriverByName']?.toString() ?? (json['handedToDriverBy'] is Map ? json['handedToDriverBy']['name']?.toString() : null),
+      handedToDriverByName: json['handedToDriverByName']?.toString() ??
+          (json['handedToDriverBy'] is Map
+              ? json['handedToDriverBy']['name']?.toString()
+              : null),
       handedToDriverAt: _dt(json['handedToDriverAt']),
-      rejectionReason: (json['rejectionReason'] ?? json['rejection_reason'])?.toString(),
+      rejectionReason:
+          (json['rejectionReason'] ?? json['rejection_reason'])?.toString(),
       rejectedAt: _dt(json['rejectedAt'] ?? json['rejected_at']),
       acceptedAt: _dt(json['acceptedAt']),
       items: items,
@@ -435,19 +457,28 @@ class OrderActionLog {
       action: json['action'] ?? '',
       cashierId: json['cashierId'],
       cashierName: json['cashierName'],
-      timestamp: json['timestamp'] != null ? DateTime.parse(json['timestamp']) : DateTime.now(),
+      timestamp: json['timestamp'] != null
+          ? DateTime.parse(json['timestamp'])
+          : DateTime.now(),
     );
   }
 
   String get actionLabel {
     switch (action) {
-      case 'created': return 'تم الإنشاء';
-      case 'accepted': return 'تم القبول';
-      case 'rejected': return 'تم الرفض';
-      case 'paid': return 'تم الدفع';
-      case 'handed_to_driver': return 'تم التسليم للسواق';
-      case 'completed': return 'مكتمل';
-      default: return action;
+      case 'created':
+        return 'تم الإنشاء';
+      case 'accepted':
+        return 'تم القبول';
+      case 'rejected':
+        return 'تم الرفض';
+      case 'paid':
+        return 'تم الدفع';
+      case 'handed_to_driver':
+        return 'تم التسليم للسواق';
+      case 'completed':
+        return 'مكتمل';
+      default:
+        return action;
     }
   }
 }
@@ -482,7 +513,9 @@ class OfflineOrder {
     return OfflineOrder(
       localId: json['localId'] ?? '',
       orderData: json['orderData'] ?? '',
-      createdAt: json['createdAt'] != null ? DateTime.parse(json['createdAt']) : DateTime.now(),
+      createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'])
+          : DateTime.now(),
       synced: json['synced'] ?? false,
       serverId: json['serverId'],
       error: json['error'],

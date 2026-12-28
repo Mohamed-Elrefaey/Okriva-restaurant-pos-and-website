@@ -54,11 +54,12 @@ class _ExpensesScreenState extends State<ExpensesScreen>
   // ── Dialogs ────────────────────────────────────────────────────────────────
 
   void _showAddExpenseDialog([Map<String, dynamic>? existing]) {
-    final nameCtrl   = TextEditingController(text: existing?['name'] as String?);
+    final nameCtrl = TextEditingController(text: existing?['name'] as String?);
     final amountCtrl = TextEditingController(
       text: existing != null ? '${existing['amount']}' : '',
     );
-    String selectedCat = existing?['category'] as String? ?? ExpenseCategory.other;
+    String selectedCat =
+        existing?['category'] as String? ?? ExpenseCategory.other;
     final screenCtx = context;
 
     showDialog<void>(
@@ -85,8 +86,12 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                   TextField(
                     controller: amountCtrl,
                     textAlign: TextAlign.right,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'المبلغ (ج.م)'),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'المبلغ (ج.م)',
+                    ),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
@@ -110,13 +115,16 @@ class _ExpensesScreenState extends State<ExpensesScreen>
               ),
               ElevatedButton(
                 onPressed: () async {
-                  final name   = nameCtrl.text.trim();
+                  final name = nameCtrl.text.trim();
                   final amount = double.tryParse(amountCtrl.text.trim());
 
                   if (name.isEmpty) {
                     ScaffoldMessenger.of(screenCtx).showSnackBar(
                       const SnackBar(
-                        content: Text('أدخل اسم المصروف', textAlign: TextAlign.right),
+                        content: Text(
+                          'أدخل اسم المصروف',
+                          textAlign: TextAlign.right,
+                        ),
                         backgroundColor: Colors.red,
                       ),
                     );
@@ -125,7 +133,10 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                   if (amount == null || amount <= 0) {
                     ScaffoldMessenger.of(screenCtx).showSnackBar(
                       const SnackBar(
-                        content: Text('أدخل مبلغ صحيح', textAlign: TextAlign.right),
+                        content: Text(
+                          'أدخل مبلغ صحيح',
+                          textAlign: TextAlign.right,
+                        ),
                         backgroundColor: Colors.red,
                       ),
                     );
@@ -133,20 +144,21 @@ class _ExpensesScreenState extends State<ExpensesScreen>
                   }
 
                   if (existing == null) {
-                    final activeShift =
-                        await ShiftService.getActiveShift(_branchId);
+                    final activeShift = await ShiftService.getActiveShift(
+                      _branchId,
+                    );
                     await ExpenseService.addExpense(
                       branchId: _branchId,
-                      name:     name,
-                      amount:   amount,
+                      name: name,
+                      amount: amount,
                       category: selectedCat,
-                      shiftId:  activeShift?['id'] as String?,
+                      shiftId: activeShift?['id'] as String?,
                     );
                   } else {
                     await ExpenseService.updateExpense(
-                      id:       existing['id'] as String,
-                      name:     name,
-                      amount:   amount,
+                      id: existing['id'] as String,
+                      name: name,
+                      amount: amount,
                       category: selectedCat,
                     );
                   }
@@ -223,10 +235,9 @@ class _ExpensesScreenState extends State<ExpensesScreen>
         children: [
           Text(
             'المصروفات',
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(fontWeight: FontWeight.bold),
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
           ),
           const Spacer(),
           FilledButton.icon(
@@ -302,12 +313,14 @@ class _ExpensesScreenState extends State<ExpensesScreen>
   }
 
   Widget _buildExpenseRow(Map<String, dynamic> expense) {
-    final dt     = DateTime.fromMillisecondsSinceEpoch(expense['created_at'] as int);
-    final date   = DateFormat('dd/MM HH:mm').format(dt);
+    final dt = DateTime.fromMillisecondsSinceEpoch(
+      expense['created_at'] as int,
+    );
+    final date = DateFormat('dd/MM HH:mm').format(dt);
     final amount = (expense['amount'] as num).toDouble();
-    final cat    = expense['category'] as String? ?? '';
-    final name   = expense['name'] as String? ?? '';
-    final color  = _categoryColor(cat);
+    final cat = expense['category'] as String? ?? '';
+    final name = expense['name'] as String? ?? '';
+    final color = _categoryColor(cat);
 
     return Card(
       margin: EdgeInsets.zero,
@@ -335,8 +348,17 @@ class _ExpensesScreenState extends State<ExpensesScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  Text(date, style: const TextStyle(color: Colors.grey, fontSize: 11)),
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  Text(
+                    date,
+                    style: const TextStyle(color: Colors.grey, fontSize: 11),
+                  ),
                 ],
               ),
             ),
@@ -359,7 +381,11 @@ class _ExpensesScreenState extends State<ExpensesScreen>
               ),
             ),
             IconButton(
-              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+              icon: const Icon(
+                Icons.delete_outline,
+                size: 18,
+                color: Colors.red,
+              ),
               tooltip: 'حذف',
               onPressed: () => _deleteExpense(expense),
               style: IconButton.styleFrom(
@@ -375,12 +401,18 @@ class _ExpensesScreenState extends State<ExpensesScreen>
 
   Color _categoryColor(String cat) {
     switch (cat) {
-      case ExpenseCategory.rawMaterials: return Colors.orange;
-      case ExpenseCategory.rent:         return Colors.blue;
-      case ExpenseCategory.maintenance:  return Colors.purple;
-      case ExpenseCategory.salaries:     return Colors.teal;
-      case ExpenseCategory.utilities:    return Colors.indigo;
-      default:                           return Colors.grey;
+      case ExpenseCategory.rawMaterials:
+        return Colors.orange;
+      case ExpenseCategory.rent:
+        return Colors.blue;
+      case ExpenseCategory.maintenance:
+        return Colors.purple;
+      case ExpenseCategory.salaries:
+        return Colors.teal;
+      case ExpenseCategory.utilities:
+        return Colors.indigo;
+      default:
+        return Colors.grey;
     }
   }
 
@@ -397,7 +429,10 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          Text(
+            label,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+          ),
           Text(
             Formatters.formatCurrency(_totalShown),
             style: const TextStyle(

@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'connectivity_service.dart';
 import 'local_database.dart';
 import 'package:quickserve_shared/utils/log.dart';
@@ -14,15 +13,27 @@ class UserService {
     try {
       final online = await ConnectivityService.isOnline();
       if (!online) {
-        Log.d('User', 'UserService: syncOnStartup — server offline, using local cache');
+        Log.d(
+          'User',
+          'UserService: syncOnStartup — server offline, using local cache',
+        );
         final count = await LocalDatabase.getLocalUsersCount();
-        Log.d('User', 'UserService: syncOnStartup — $count cached users available');
+        Log.d(
+          'User',
+          'UserService: syncOnStartup — $count cached users available',
+        );
         return;
       }
-      Log.d('User', 'UserService: syncOnStartup — server reachable, forcing full sync');
+      Log.d(
+        'User',
+        'UserService: syncOnStartup — server reachable, forcing full sync',
+      );
       await LocalDatabase.syncUsersFromServer(api);
       final count = await LocalDatabase.getLocalUsersCount();
-      Log.d('User', 'UserService: syncOnStartup — done, local cache has $count users');
+      Log.d(
+        'User',
+        'UserService: syncOnStartup — done, local cache has $count users',
+      );
     } catch (e) {
       Log.e('User', 'UserService: syncOnStartup — error: $e');
     }
@@ -44,7 +55,8 @@ class UserService {
 
       final localCount = await LocalDatabase.getLocalUsersCount();
       if (serverUsers.length != localCount) {
-        Log.d('User', 
+        Log.d(
+          'User',
           'UserService: COUNT MISMATCH — server=${serverUsers.length}, local=$localCount',
         );
         return false;
@@ -57,11 +69,17 @@ class UserService {
           !serverIds.containsAll(localIds)) {
         final missing = serverIds.difference(localIds);
         final extra = localIds.difference(serverIds);
-        Log.d('User', 'UserService: ID MISMATCH — missing=$missing, extra=$extra');
+        Log.d(
+          'User',
+          'UserService: ID MISMATCH — missing=$missing, extra=$extra',
+        );
         return false;
       }
 
-      Log.d('User', 'UserService: local cache is consistent with server ($localCount users)');
+      Log.d(
+        'User',
+        'UserService: local cache is consistent with server ($localCount users)',
+      );
       return true;
     } catch (e) {
       Log.e('User', 'UserService: consistency check error: $e');
@@ -74,12 +92,21 @@ class UserService {
   static Future<void> forceSyncFromServer(dynamic api) async {
     Log.d('User', 'UserService: forceSyncFromServer — starting forced sync...');
     final before = await LocalDatabase.getLocalUsersCount();
-    Log.d('User', 'UserService: forceSyncFromServer — local cache had $before users before sync');
+    Log.d(
+      'User',
+      'UserService: forceSyncFromServer — local cache had $before users before sync',
+    );
     await LocalDatabase.syncUsersFromServer(api);
     final after = await LocalDatabase.getLocalUsersCount();
-    Log.d('User', 'UserService: forceSyncFromServer — complete, local now has $after users');
+    Log.d(
+      'User',
+      'UserService: forceSyncFromServer — complete, local now has $after users',
+    );
     if (after == 0) {
-      Log.e('User', 'UserService: forceSyncFromServer — ⚠️ 0 users after sync (server may have 0 or API may have failed)');
+      Log.e(
+        'User',
+        'UserService: forceSyncFromServer — ⚠️ 0 users after sync (server may have 0 or API may have failed)',
+      );
     }
   }
 }

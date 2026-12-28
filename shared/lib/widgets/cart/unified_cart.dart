@@ -150,10 +150,10 @@ class UnifiedCartState extends State<UnifiedCart> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           color: Colors.blue.shade50,
-          child: Row(
+          child: const Row(
             children: [
               Icon(Icons.language, size: 16, color: Colors.blue),
-              const SizedBox(width: 8),
+              SizedBox(width: 8),
               Text('طلب من الويب - قيد المراجعة',
                   style: TextStyle(color: Colors.blue, fontSize: 12)),
             ],
@@ -611,7 +611,7 @@ class UnifiedCartState extends State<UnifiedCart> {
             // Name only: the count now sits in the badge beside the phone
             // field, and printing it twice invited exactly the disagreement
             // this line used to show.
-            '${cart.customer!.name ?? cart.customer!.phone}',
+            cart.customer!.name ?? cart.customer!.phone,
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
           ),
         ),
@@ -781,7 +781,7 @@ class UnifiedCartState extends State<UnifiedCart> {
           )
         else if (customer.addresses.isNotEmpty)
           DropdownButtonFormField<CustomerAddress>(
-            value: selected,
+            initialValue: selected,
             decoration: InputDecoration(
               isDense: true,
               contentPadding:
@@ -831,7 +831,6 @@ class UnifiedCartState extends State<UnifiedCart> {
               if (selected.building != null && selected.building!.isNotEmpty)
                 Text('مبنى: ${selected.building}',
                     style: TextStyle(fontSize: 11, color: muted)),
-
               if (selected.landmark != null && selected.landmark!.isNotEmpty)
                 Text('معلم: ${selected.landmark}',
                     style: TextStyle(fontSize: 11, color: muted)),
@@ -934,9 +933,10 @@ class UnifiedCartState extends State<UnifiedCart> {
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
-                  value: dialogAreas.any((area) => area.id == selectedAreaId)
-                      ? selectedAreaId
-                      : null,
+                  initialValue:
+                      dialogAreas.any((area) => area.id == selectedAreaId)
+                          ? selectedAreaId
+                          : null,
                   decoration: InputDecoration(
                     labelText: 'منطقة التوصيل *',
                     helperText: dialogAreas.isEmpty
@@ -1222,95 +1222,6 @@ class UnifiedCartState extends State<UnifiedCart> {
     );
   }
 
-  Widget _buildAreaField(CartProvider cart) {
-    if (widget.areas == null || widget.areas!.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    // When a saved address with a linked area is selected, the area is locked
-    // (cannot be changed) because the address is bound to exactly one area.
-    final selectedAddr = cart.selectedAddress;
-    final areaLocked = selectedAddr != null &&
-        selectedAddr.areaId != null &&
-        selectedAddr.areaId!.isNotEmpty;
-
-    return Row(children: [
-      Icon(
-        areaLocked ? Icons.lock : Icons.map,
-        size: 16,
-        color: areaLocked ? Colors.orange[700] : Colors.grey[600],
-      ),
-      const SizedBox(width: 8),
-      Expanded(
-        child: DropdownButtonFormField<String>(
-          value: cart.areaId,
-          decoration: InputDecoration(
-            hintText: 'المنطقة',
-            isDense: true,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            suffixIcon: areaLocked
-                ? Tooltip(
-                    message: 'المنطقة مربوطة بالعنوان المحدد',
-                    child:
-                        Icon(Icons.link, size: 14, color: Colors.orange[700]),
-                  )
-                : null,
-          ),
-          style: const TextStyle(fontSize: 12),
-          items: widget.areas!
-              .map((a) => DropdownMenuItem(
-                  value: a.id,
-                  child: Text(
-                      '${a.nameAr} (${a.deliveryFee.toStringAsFixed(0)} ج.م)')))
-              .toList(),
-          // Disable when area is locked to a saved address
-          onChanged: areaLocked
-              ? null
-              : (id) {
-                  if (id != null) {
-                    final area = widget.areas!.firstWhere((a) => a.id == id);
-                    cart.setAreaId(id, deliveryFee: area.deliveryFee);
-                  }
-                },
-        ),
-      ),
-    ]);
-  }
-
-  Widget _buildAddressField(CartProvider cart) {
-    return Row(children: [
-      Icon(Icons.edit_location, size: 16, color: Colors.grey[600]),
-      const SizedBox(width: 8),
-      Expanded(
-        child: TextField(
-          controller: _addressFieldController,
-          decoration: InputDecoration(
-            hintText: 'العنوان التفصيلي (الشارع، المبنى، الدور)',
-            isDense: true,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-          ),
-          style: const TextStyle(fontSize: 12),
-          onChanged: (v) {
-            _isUserEditing = true;
-            if (v.trim().isNotEmpty) {
-              cart.setSelectedAddress(CustomerAddress(
-                id: '_manual_${DateTime.now().millisecondsSinceEpoch}',
-                address: v.trim(),
-                areaId: cart.areaId,
-              ));
-            } else {
-              cart.setSelectedAddress(null);
-            }
-            _isUserEditing = false;
-          },
-        ),
-      ),
-    ]);
-  }
-
   Widget _buildNotesField(CartProvider cart) {
     return TextField(
       controller: _notesController,
@@ -1447,10 +1358,11 @@ class UnifiedCartState extends State<UnifiedCart> {
     if (!mounted) return;
     if (widget.showDineIn && cart.isDineIn) {
       if (cart.tableNumber == null || cart.tableNumber!.isEmpty) {
-        if (mounted)
+        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('الرجاء إدخال رقم التربيزة'),
           ));
+        }
         return;
       }
     } else if (cart.isTakeaway) {
@@ -1460,24 +1372,27 @@ class UnifiedCartState extends State<UnifiedCart> {
       // When the customer is at the counter, both fields stay optional.
       if (_customerNotPresent) {
         if (cart.customerPhone.isEmpty) {
-          if (mounted)
+          if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
               content: Text('يرجى إدخال رقم الهاتف'),
             ));
+          }
           return;
         }
         if (cart.customerPhone.length < 10) {
-          if (mounted)
+          if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
               content: Text('رقم الهاتف غير صحيح'),
             ));
+          }
           return;
         }
         if (cart.customerName.isEmpty) {
-          if (mounted)
+          if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
               content: Text('يرجى إدخال اسم العميل'),
             ));
+          }
           return;
         }
       }
@@ -1486,10 +1401,11 @@ class UnifiedCartState extends State<UnifiedCart> {
       // delivery address is required. No "customer not present" checkbox.
       if (cart.selectedAddress == null ||
           (cart.selectedAddress?.address ?? '').isEmpty) {
-        if (mounted)
+        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('الرجاء إدخال العنوان'),
           ));
+        }
         return;
       }
       // A zone, or a fee quoted by hand for an address outside every zone on

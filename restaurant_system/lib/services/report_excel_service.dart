@@ -26,16 +26,19 @@ class ReportExcelService {
     required String branchId,
     required DateTime startDate,
     required DateTime endDate,
-    bool includeOrders   = true,
+    bool includeOrders = true,
     bool includeProducts = true,
-    bool includeRevenue  = true,
+    bool includeRevenue = true,
     bool includeExpenses = true,
   }) async {
     final start = DateTime(startDate.year, startDate.month, startDate.day);
-    final end = DateTime(endDate.year, endDate.month, endDate.day)
-        .add(const Duration(days: 1));
+    final end = DateTime(
+      endDate.year,
+      endDate.month,
+      endDate.day,
+    ).add(const Duration(days: 1));
 
-    final orders   = await _queryOrders(branchId, start, end);
+    final orders = await _queryOrders(branchId, start, end);
     final products = includeProducts
         ? await _queryProductSummary(branchId, start, end)
         : <Map<String, dynamic>>[];
@@ -48,7 +51,7 @@ class ReportExcelService {
     final excel = Excel.createExcel();
 
     _buildSummarySheet(excel, orders, products, expenses, startDate, endDate);
-    if (includeOrders)   _buildRevenueDetailSheet(excel, orders);
+    if (includeOrders) _buildRevenueDetailSheet(excel, orders);
     if (includeProducts) _buildProductsSoldSheet(excel, products);
     if (includeExpenses) _buildExpensesDetailSheet(excel, expenses);
 
@@ -66,9 +69,13 @@ class ReportExcelService {
   // ── SQL Queries ───────────────────────────────────────────────────
 
   static Future<List<Map<String, dynamic>>> _queryOrders(
-      String branchId, DateTime start, DateTime end) async {
+    String branchId,
+    DateTime start,
+    DateTime end,
+  ) async {
     final db = await OfflineDatabaseService.database;
-    return db.rawQuery('''
+    return db.rawQuery(
+      '''
       SELECT id, order_number, type, status, source,
              customer_name, customer_phone, delivery_address,
              subtotal, delivery_fee, total,
@@ -79,13 +86,19 @@ class ReportExcelService {
         AND created_at >= ?
         AND created_at < ?
       ORDER BY created_at ASC
-    ''', [branchId, start.toIso8601String(), end.toIso8601String()]);
+    ''',
+      [branchId, start.toIso8601String(), end.toIso8601String()],
+    );
   }
 
   static Future<List<Map<String, dynamic>>> _queryProductSummary(
-      String branchId, DateTime start, DateTime end) async {
+    String branchId,
+    DateTime start,
+    DateTime end,
+  ) async {
     final db = await OfflineDatabaseService.database;
-    return db.rawQuery('''
+    return db.rawQuery(
+      '''
       SELECT oi.product_name, oi.size_name,
              SUM(oi.quantity)    AS total_quantity,
              AVG(oi.unit_price)  AS avg_unit_price,
@@ -99,7 +112,9 @@ class ReportExcelService {
         AND o.created_at < ?
       GROUP BY oi.product_name, oi.size_name
       ORDER BY total_revenue DESC
-    ''', [branchId, start.toIso8601String(), end.toIso8601String()]);
+    ''',
+      [branchId, start.toIso8601String(), end.toIso8601String()],
+    );
   }
 
   // ── Sheet 1: ملخص ─────────────────────────────────────────────────
@@ -120,21 +135,30 @@ class ReportExcelService {
     }).toList();
     final totalOrders = orders.length;
     final totalRevenue = revenueOrders.fold<double>(
-        0, (s, o) => s + ((o['total'] as num?) ?? 0).toDouble());
+      0,
+      (s, o) => s + ((o['total'] as num?) ?? 0).toDouble(),
+    );
     final totalDelivery = revenueOrders.fold<double>(
-        0, (s, o) => s + ((o['delivery_fee'] as num?) ?? 0).toDouble());
-    final avgOrder =
-        revenueOrders.isNotEmpty ? totalRevenue / revenueOrders.length : 0.0;
+      0,
+      (s, o) => s + ((o['delivery_fee'] as num?) ?? 0).toDouble(),
+    );
+    final avgOrder = revenueOrders.isNotEmpty
+        ? totalRevenue / revenueOrders.length
+        : 0.0;
     final paidCount = revenueOrders.where((o) => o['is_paid'] == 1).length;
     final deliveryCount = orders.where((o) => o['type'] == 'DELIVERY').length;
     final dineInCount = orders.where((o) => o['type'] == 'DINE_IN').length;
-    final pickupCount = orders.where((o) =>
-        (o['type'] as String? ?? '').contains('PICKUP')).length;
+    final pickupCount = orders
+        .where((o) => (o['type'] as String? ?? '').contains('PICKUP'))
+        .length;
     final posCount = orders.where((o) => o['source'] == 'POS').length;
     final webCount = orders.where((o) => o['source'] == 'WEB').length;
-    final completedCount = orders.where((o) => o['status'] == 'COMPLETED').length;
-    final cancelledCount = orders.where((o) =>
-        o['status'] == 'CANCELLED' || o['status'] == 'REJECTED').length;
+    final completedCount = orders
+        .where((o) => o['status'] == 'COMPLETED')
+        .length;
+    final cancelledCount = orders
+        .where((o) => o['status'] == 'CANCELLED' || o['status'] == 'REJECTED')
+        .length;
 
     final titleStyle = CellStyle(
       bold: true,
@@ -153,24 +177,60 @@ class ReportExcelService {
       fontColorHex: ExcelColor.white,
       backgroundColorHex: _cHeader,
       horizontalAlign: HorizontalAlign.Center,
-      leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: _cHeader),
-      rightBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: _cHeader),
-      topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: _cHeader),
-      bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: _cHeader),
+      leftBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: _cHeader,
+      ),
+      rightBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: _cHeader,
+      ),
+      topBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: _cHeader,
+      ),
+      bottomBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: _cHeader,
+      ),
     );
     final labelStyle = CellStyle(
       bold: true,
       backgroundColorHex: _cSubHeader,
-      leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-      rightBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-      topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-      bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
+      leftBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+      ),
+      rightBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+      ),
+      topBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+      ),
+      bottomBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+      ),
     );
     final valueStyle = CellStyle(
-      leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-      rightBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-      topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-      bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
+      leftBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+      ),
+      rightBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+      ),
+      topBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+      ),
+      bottomBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+      ),
     );
 
     int r = 0;
@@ -179,14 +239,22 @@ class ReportExcelService {
     _cell(sheet, r, 0, 'تقرير المبيعات', titleStyle);
     sheet.merge(_idx(r, 0), _idx(r, 2));
     r++;
-    _cell(sheet, r, 0,
-        'الفترة: ${_dateFmt.format(startDate)} – ${_dateFmt.format(endDate)}',
-        subtitleStyle);
+    _cell(
+      sheet,
+      r,
+      0,
+      'الفترة: ${_dateFmt.format(startDate)} – ${_dateFmt.format(endDate)}',
+      subtitleStyle,
+    );
     sheet.merge(_idx(r, 0), _idx(r, 2));
     r++;
-    _cell(sheet, r, 0,
-        'تاريخ الإنشاء: ${DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now())}',
-        subtitleStyle);
+    _cell(
+      sheet,
+      r,
+      0,
+      'تاريخ الإنشاء: ${DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now())}',
+      subtitleStyle,
+    );
     sheet.merge(_idx(r, 0), _idx(r, 2));
     r += 2;
 
@@ -200,20 +268,44 @@ class ReportExcelService {
       final vs = alt
           ? CellStyle(
               backgroundColorHex: _cAlt,
-              leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-              rightBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-              topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-              bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
+              leftBorder: Border(
+                borderStyle: BorderStyle.Thin,
+                borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+              ),
+              rightBorder: Border(
+                borderStyle: BorderStyle.Thin,
+                borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+              ),
+              topBorder: Border(
+                borderStyle: BorderStyle.Thin,
+                borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+              ),
+              bottomBorder: Border(
+                borderStyle: BorderStyle.Thin,
+                borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+              ),
             )
           : valueStyle;
       final ls = alt
           ? CellStyle(
               bold: true,
               backgroundColorHex: _cAlt,
-              leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-              rightBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-              topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-              bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
+              leftBorder: Border(
+                borderStyle: BorderStyle.Thin,
+                borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+              ),
+              rightBorder: Border(
+                borderStyle: BorderStyle.Thin,
+                borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+              ),
+              topBorder: Border(
+                borderStyle: BorderStyle.Thin,
+                borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+              ),
+              bottomBorder: Border(
+                borderStyle: BorderStyle.Thin,
+                borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+              ),
             )
           : labelStyle;
       _cell(sheet, r, 0, label, ls);
@@ -225,11 +317,19 @@ class ReportExcelService {
     r++;
     row('إجمالي الطلبات', '$totalOrders');
     r++;
-    row('إجمالي الإيرادات', '${totalRevenue.toStringAsFixed(2)} ج.م', alt: true);
+    row(
+      'إجمالي الإيرادات',
+      '${totalRevenue.toStringAsFixed(2)} ج.م',
+      alt: true,
+    );
     r++;
     row('متوسط قيمة الطلب', '${avgOrder.toStringAsFixed(2)} ج.م');
     r++;
-    row('إجمالي رسوم التوصيل', '${totalDelivery.toStringAsFixed(2)} ج.م', alt: true);
+    row(
+      'إجمالي رسوم التوصيل',
+      '${totalDelivery.toStringAsFixed(2)} ج.م',
+      alt: true,
+    );
     r++;
     row('الطلبات المدفوعة', '$paidCount');
     r++;
@@ -266,37 +366,77 @@ class ReportExcelService {
 
     // الربح والخسارة
     final totalExpenses = expenses.fold<double>(
-        0, (s, e) => s + ((e['amount'] as num?) ?? 0).toDouble());
+      0,
+      (s, e) => s + ((e['amount'] as num?) ?? 0).toDouble(),
+    );
     final netProfit = totalRevenue - totalExpenses;
     section('ملخص الربح والخسارة');
     r++;
     row('إجمالي الإيرادات', '${totalRevenue.toStringAsFixed(2)} ج.م');
     r++;
-    row('إجمالي المصروفات', '${totalExpenses.toStringAsFixed(2)} ج.م', alt: true);
+    row(
+      'إجمالي المصروفات',
+      '${totalExpenses.toStringAsFixed(2)} ج.م',
+      alt: true,
+    );
     r++;
     // Net profit row with colour
     final netLabel = 'صافي الربح';
     final netValue = '${netProfit.toStringAsFixed(2)} ج.م';
     final netColor = netProfit >= 0 ? _cGreen : _cRed;
-    _cell(sheet, r, 0, netLabel,
-        CellStyle(
-          bold: true,
-          backgroundColorHex: _cSubHeader,
-          fontColorHex: netColor,
-          leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-          rightBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-          topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-          bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-        ));
-    _cell(sheet, r, 1, netValue,
-        CellStyle(
-          bold: true,
-          fontColorHex: netColor,
-          leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-          rightBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-          topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-          bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FFBDBDBD')),
-        ));
+    _cell(
+      sheet,
+      r,
+      0,
+      netLabel,
+      CellStyle(
+        bold: true,
+        backgroundColorHex: _cSubHeader,
+        fontColorHex: netColor,
+        leftBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+        ),
+        rightBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+        ),
+        topBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+        ),
+        bottomBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+        ),
+      ),
+    );
+    _cell(
+      sheet,
+      r,
+      1,
+      netValue,
+      CellStyle(
+        bold: true,
+        fontColorHex: netColor,
+        leftBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+        ),
+        rightBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+        ),
+        topBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+        ),
+        bottomBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: ExcelColor.fromHexString('FFBDBDBD'),
+        ),
+      ),
+    );
 
     sheet.setColumnWidth(0, 32.0);
     sheet.setColumnWidth(1, 24.0);
@@ -306,56 +446,117 @@ class ReportExcelService {
   // ── Sheet 2: تفاصيل الإيرادات ────────────────────────────────────
 
   static void _buildRevenueDetailSheet(
-      Excel excel, List<Map<String, dynamic>> orders) {
+    Excel excel,
+    List<Map<String, dynamic>> orders,
+  ) {
     final sheet = excel['تفاصيل الإيرادات'];
     final thin = ExcelColor.fromHexString('FFBDBDBD');
 
-    const headers = ['رقم الطلب', 'النوع', 'حالة الدفع', 'الإجمالي (ج.م)', 'التاريخ', 'الوقت'];
+    const headers = [
+      'رقم الطلب',
+      'النوع',
+      'حالة الدفع',
+      'الإجمالي (ج.م)',
+      'التاريخ',
+      'الوقت',
+    ];
     final hStyle = CellStyle(
       bold: true,
       fontColorHex: ExcelColor.white,
       backgroundColorHex: _cHeader,
       horizontalAlign: HorizontalAlign.Center,
-      leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: _cHeader),
-      rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: _cHeader),
-      topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: _cHeader),
-      bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: _cHeader),
+      leftBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: _cHeader,
+      ),
+      rightBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: _cHeader,
+      ),
+      topBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: _cHeader,
+      ),
+      bottomBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: _cHeader,
+      ),
     );
-    for (int i = 0; i < headers.length; i++) { _cell(sheet, 0, i, headers[i], hStyle); }
+    for (int i = 0; i < headers.length; i++) {
+      _cell(sheet, 0, i, headers[i], hStyle);
+    }
 
     if (orders.isEmpty) {
-      _cell(sheet, 1, 0, 'لا توجد طلبات في هذه الفترة', CellStyle(fontColorHex: _cGrey));
+      _cell(
+        sheet,
+        1,
+        0,
+        'لا توجد طلبات في هذه الفترة',
+        CellStyle(fontColorHex: _cGrey),
+      );
       sheet.merge(_idx(1, 0), _idx(1, 5));
     } else {
       for (int i = 0; i < orders.length; i++) {
-        final o  = orders[i];
+        final o = orders[i];
         final bg = i.isOdd ? _cAlt : ExcelColor.none;
         final cs = CellStyle(
           backgroundColorHex: bg,
-          leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+          leftBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          rightBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          topBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          bottomBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
         );
         final numCs = CellStyle(
           backgroundColorHex: bg,
           horizontalAlign: HorizontalAlign.Center,
-          leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+          leftBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          rightBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          topBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          bottomBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
           numberFormat: NumFormat.standard_2,
         );
 
         DateTime? dt;
-        try { dt = DateTime.parse(o['created_at'] as String? ?? '').toLocal(); } catch (e) {
-      Log.w('ReportExcel', '_buildRevenueDetailSheet failed', e);
-    }
+        try {
+          dt = DateTime.parse(o['created_at'] as String? ?? '').toLocal();
+        } catch (e) {
+          Log.w('ReportExcel', '_buildRevenueDetailSheet failed', e);
+        }
 
         _cell(sheet, i + 1, 0, o['order_number']?.toString() ?? '', cs);
         _cell(sheet, i + 1, 1, _typeLabel(o['type'] as String? ?? ''), cs);
         _cell(sheet, i + 1, 2, o['is_paid'] == 1 ? 'مدفوع' : 'غير مدفوع', cs);
-        _numCell(sheet, i + 1, 3, ((o['total'] as num?) ?? 0).toDouble(), numCs);
+        _numCell(
+          sheet,
+          i + 1,
+          3,
+          ((o['total'] as num?) ?? 0).toDouble(),
+          numCs,
+        );
         _cell(sheet, i + 1, 4, dt != null ? _dateFmt.format(dt) : '', cs);
         _cell(sheet, i + 1, 5, dt != null ? _timeFmt.format(dt) : '', cs);
       }
@@ -363,23 +564,37 @@ class ReportExcelService {
       // Total row
       final totRow = orders.length + 1;
       final grandTotal = orders.fold<double>(
-          0.0, (s, o) => s + ((o['total'] as num?) ?? 0).toDouble());
+        0.0,
+        (s, o) => s + ((o['total'] as num?) ?? 0).toDouble(),
+      );
       final totStyle = CellStyle(
         bold: true,
         backgroundColorHex: _cTotals,
-        leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        rightBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
+        topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        bottomBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
       );
       final totNumStyle = CellStyle(
         bold: true,
         backgroundColorHex: _cTotals,
         horizontalAlign: HorizontalAlign.Center,
-        leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        rightBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
+        topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        bottomBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
         numberFormat: NumFormat.standard_2,
       );
       _cell(sheet, totRow, 0, 'الإجمالي', totStyle);
@@ -401,16 +616,18 @@ class ReportExcelService {
   // ── Sheet 3: المنتجات المباعة (aggregated by product name) ───────────
 
   static void _buildProductsSoldSheet(
-      Excel excel, List<Map<String, dynamic>> productRows) {
+    Excel excel,
+    List<Map<String, dynamic>> productRows,
+  ) {
     // Aggregate product_name across sizes
     final Map<String, Map<String, dynamic>> byName = {};
     for (final p in productRows) {
       final name = p['product_name'] as String? ?? '';
-      final qty  = (p['total_quantity']  as num?)?.toInt()    ?? 0;
-      final rev  = (p['total_revenue']   as num?)?.toDouble() ?? 0.0;
+      final qty = (p['total_quantity'] as num?)?.toInt() ?? 0;
+      final rev = (p['total_revenue'] as num?)?.toDouble() ?? 0.0;
       if (byName.containsKey(name)) {
-        byName[name]!['qty']    = (byName[name]!['qty'] as int) + qty;
-        byName[name]!['rev']    = (byName[name]!['rev'] as double) + rev;
+        byName[name]!['qty'] = (byName[name]!['qty'] as int) + qty;
+        byName[name]!['rev'] = (byName[name]!['rev'] as double) + rev;
       } else {
         byName[name] = {'name': name, 'qty': qty, 'rev': rev};
       }
@@ -420,38 +637,64 @@ class ReportExcelService {
       ..sort((a, b) => (b['qty'] as int).compareTo(a['qty'] as int));
 
     final sheet = excel['المنتجات المباعة'];
-    final thin  = ExcelColor.fromHexString('FFBDBDBD');
+    final thin = ExcelColor.fromHexString('FFBDBDBD');
     final hStyle = CellStyle(
       bold: true,
       fontColorHex: ExcelColor.white,
       backgroundColorHex: ExcelColor.fromHexString('FF1E8449'),
       horizontalAlign: HorizontalAlign.Center,
-      leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FF1E8449')),
-      rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FF1E8449')),
-      topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FF1E8449')),
-      bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: ExcelColor.fromHexString('FF1E8449')),
+      leftBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FF1E8449'),
+      ),
+      rightBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FF1E8449'),
+      ),
+      topBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FF1E8449'),
+      ),
+      bottomBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FF1E8449'),
+      ),
     );
 
     const headers = ['المنتج', 'الكمية المباعة', 'الإيراد (ج.م)'];
-    for (int i = 0; i < headers.length; i++) { _cell(sheet, 0, i, headers[i], hStyle); }
+    for (int i = 0; i < headers.length; i++) {
+      _cell(sheet, 0, i, headers[i], hStyle);
+    }
 
     for (int i = 0; i < sorted.length; i++) {
-      final p  = sorted[i];
+      final p = sorted[i];
       final bg = i.isOdd ? _cAlt : ExcelColor.none;
       final cs = CellStyle(
         backgroundColorHex: bg,
-        leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        rightBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
+        topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        bottomBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
       );
       final numCs = CellStyle(
         backgroundColorHex: bg,
         horizontalAlign: HorizontalAlign.Center,
-        leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        rightBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
+        topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        bottomBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
         numberFormat: NumFormat.standard_2,
       );
       _cell(sheet, i + 1, 0, p['name'] as String, cs);
@@ -463,23 +706,26 @@ class ReportExcelService {
 
     // Totals row
     final totalQty = sorted.fold<int>(0, (s, p) => s + (p['qty'] as int));
-    final totalRev = sorted.fold<double>(0.0, (s, p) => s + (p['rev'] as double));
+    final totalRev = sorted.fold<double>(
+      0.0,
+      (s, p) => s + (p['rev'] as double),
+    );
     final totRow = sorted.length + 1;
     final totStyle = CellStyle(
       bold: true,
       backgroundColorHex: _cTotals,
-      leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-      rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-      topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+      leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+      rightBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+      topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
       bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
     );
     final totNumStyle = CellStyle(
       bold: true,
       backgroundColorHex: _cTotals,
       horizontalAlign: HorizontalAlign.Center,
-      leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-      rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-      topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+      leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+      rightBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+      topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
       bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
       numberFormat: NumFormat.standard_2,
     );
@@ -497,52 +743,95 @@ class ReportExcelService {
   // ── Sheet 4: تفاصيل المصروفات ────────────────────────────────────
 
   static void _buildExpensesDetailSheet(
-      Excel excel, List<Map<String, dynamic>> expenses) {
+    Excel excel,
+    List<Map<String, dynamic>> expenses,
+  ) {
     final sheet = excel['تفاصيل المصروفات'];
-    final thin  = ExcelColor.fromHexString('FFBDBDBD');
+    final thin = ExcelColor.fromHexString('FFBDBDBD');
     final expBlue = ExcelColor.fromHexString('FF1B4F8A');
-    final hStyle  = CellStyle(
+    final hStyle = CellStyle(
       bold: true,
       fontColorHex: ExcelColor.white,
       backgroundColorHex: expBlue,
       horizontalAlign: HorizontalAlign.Center,
-      leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: expBlue),
-      rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: expBlue),
-      topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: expBlue),
-      bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: expBlue),
+      leftBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: expBlue,
+      ),
+      rightBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: expBlue,
+      ),
+      topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: expBlue),
+      bottomBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: expBlue,
+      ),
     );
 
     const headers = ['الاسم', 'التصنيف', 'المبلغ (ج.م)', 'التاريخ', 'الوقت'];
-    for (int i = 0; i < headers.length; i++) { _cell(sheet, 0, i, headers[i], hStyle); }
+    for (int i = 0; i < headers.length; i++) {
+      _cell(sheet, 0, i, headers[i], hStyle);
+    }
 
     if (expenses.isEmpty) {
-      _cell(sheet, 1, 0, 'لا توجد مصروفات في هذه الفترة',
-          CellStyle(fontColorHex: _cGrey));
+      _cell(
+        sheet,
+        1,
+        0,
+        'لا توجد مصروفات في هذه الفترة',
+        CellStyle(fontColorHex: _cGrey),
+      );
       sheet.merge(_idx(1, 0), _idx(1, 4));
     } else {
       for (int i = 0; i < expenses.length; i++) {
-        final e  = expenses[i];
+        final e = expenses[i];
         final bg = i.isOdd ? _cAlt : ExcelColor.none;
         final cs = CellStyle(
           backgroundColorHex: bg,
-          leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+          leftBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          rightBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          topBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          bottomBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
         );
         final numCs = CellStyle(
           backgroundColorHex: bg,
           horizontalAlign: HorizontalAlign.Center,
-          leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-          bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+          leftBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          rightBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          topBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
+          bottomBorder: Border(
+            borderStyle: BorderStyle.Thin,
+            borderColorHex: thin,
+          ),
           numberFormat: NumFormat.standard_2,
         );
 
         final dt = DateTime.fromMillisecondsSinceEpoch(
-            (e['created_at'] as int)).toLocal();
-        _cell(sheet, i + 1, 0, e['name']     as String? ?? '', cs);
+          (e['created_at'] as int),
+        ).toLocal();
+        _cell(sheet, i + 1, 0, e['name'] as String? ?? '', cs);
         _cell(sheet, i + 1, 1, e['category'] as String? ?? '', cs);
         _numCell(sheet, i + 1, 2, (e['amount'] as num).toDouble(), numCs);
         _cell(sheet, i + 1, 3, _dateFmt.format(dt), cs);
@@ -552,23 +841,37 @@ class ReportExcelService {
       // Total row
       final totRow = expenses.length + 1;
       final totalExpenses = expenses.fold<double>(
-          0, (s, e) => s + ((e['amount'] as num?) ?? 0).toDouble());
+        0,
+        (s, e) => s + ((e['amount'] as num?) ?? 0).toDouble(),
+      );
       final totStyle = CellStyle(
         bold: true,
         backgroundColorHex: _cTotals,
-        leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        rightBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
+        topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        bottomBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
       );
       final totNumStyle = CellStyle(
         bold: true,
         backgroundColorHex: _cTotals,
         horizontalAlign: HorizontalAlign.Center,
-        leftBorder:   Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        rightBorder:  Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        topBorder:    Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
-        bottomBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        leftBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        rightBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
+        topBorder: Border(borderStyle: BorderStyle.Thin, borderColorHex: thin),
+        bottomBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: thin,
+        ),
         numberFormat: NumFormat.standard_2,
       );
       _cell(sheet, totRow, 0, 'الإجمالي', totStyle);
@@ -590,13 +893,25 @@ class ReportExcelService {
   static CellIndex _idx(int row, int col) =>
       CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row);
 
-  static void _cell(Sheet sheet, int row, int col, String value, CellStyle style) {
+  static void _cell(
+    Sheet sheet,
+    int row,
+    int col,
+    String value,
+    CellStyle style,
+  ) {
     sheet.cell(_idx(row, col))
       ..value = TextCellValue(value)
       ..cellStyle = style;
   }
 
-  static void _numCell(Sheet sheet, int row, int col, double value, CellStyle style) {
+  static void _numCell(
+    Sheet sheet,
+    int row,
+    int col,
+    double value,
+    CellStyle style,
+  ) {
     sheet.cell(_idx(row, col))
       ..value = DoubleCellValue(value)
       ..cellStyle = style;
@@ -604,7 +919,9 @@ class ReportExcelService {
 
   static Future<String> _saveFile(List<int> bytes, String filename) async {
     Directory? dir;
-    try { dir = await getDownloadsDirectory(); } catch (e) {
+    try {
+      dir = await getDownloadsDirectory();
+    } catch (e) {
       Log.w('ReportExcel', '_saveFile failed', e);
     }
     dir ??= await getApplicationDocumentsDirectory();
@@ -615,11 +932,16 @@ class ReportExcelService {
 
   static String _typeLabel(String type) {
     switch (type) {
-      case 'DELIVERY': return 'توصيل';
-      case 'DINE_IN': return 'صالة';
-      case 'PICKUP': case 'PICKUP_PAID': case 'PICKUP_UNPAID': return 'استلام';
-      default: return type;
+      case 'DELIVERY':
+        return 'توصيل';
+      case 'DINE_IN':
+        return 'صالة';
+      case 'PICKUP':
+      case 'PICKUP_PAID':
+      case 'PICKUP_UNPAID':
+        return 'استلام';
+      default:
+        return type;
     }
   }
-
 }

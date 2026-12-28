@@ -157,8 +157,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         order.createdAt.month,
         order.createdAt.day,
       );
-      if (result.containsKey(day))
+      if (result.containsKey(day)) {
         result[day] = (result[day] ?? 0) + order.total;
+      }
     }
     return result;
   }
@@ -598,10 +599,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                         ),
                         Text(
                           '${p.revenue.toStringAsFixed(0)} ج.م',
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
-                            color: const Color(0xFF10B981),
+                            color: Color(0xFF10B981),
                           ),
                         ),
                       ],
@@ -786,10 +787,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                       const SizedBox(width: 8),
                       Text(
                         '${order.total.toStringAsFixed(0)} ج.م',
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
-                          color: const Color(0xFF10B981),
+                          color: Color(0xFF10B981),
                         ),
                       ),
                     ],

@@ -1,5 +1,4 @@
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:restaurant_system/services/print_service.dart';
@@ -84,8 +83,10 @@ class ShiftReceiptBuilder {
   static Future<void> printProductSalesReport({
     required PrintService printService,
     required String shiftName,
-    required List<({String name, int qty, String category, List<String> extras})>
-        products,
+    required List<
+      ({String name, int qty, String category, List<String> extras})
+    >
+    products,
   }) async {
     if (products.isEmpty) return;
     final bytes = await buildProductSalesReportPdf(
@@ -166,18 +167,26 @@ class ShiftReceiptBuilder {
       ),
     );
     final bytes = await doc.save();
-    Log.d('ShiftReceiptBuilde', '🖨️ Shift report PDF: ${bytes.length} bytes (single continuous page for raster)');
+    Log.d(
+      'ShiftReceiptBuilde',
+      '🖨️ Shift report PDF: ${bytes.length} bytes (single continuous page for raster)',
+    );
     return bytes;
   }
 
   static Future<Uint8List> buildProductSalesReportPdf({
     required String shiftName,
-    required List<({String name, int qty, String category, List<String> extras})>
-        products,
+    required List<
+      ({String name, int qty, String category, List<String> extras})
+    >
+    products,
   }) async {
     // Group products under their categories (uncategorised go last as «أخرى»).
     final grouped =
-        <String, List<({String name, int qty, String category, List<String> extras})>>{};
+        <
+          String,
+          List<({String name, int qty, String category, List<String> extras})>
+        >{};
     for (final p in products) {
       final cat = p.category.trim().isNotEmpty ? p.category.trim() : 'أخرى';
       grouped.putIfAbsent(cat, () => []).add(p);
@@ -217,9 +226,12 @@ class ShiftReceiptBuilder {
       ),
     );
     final bytes = await doc.save();
-    Log.d('ShiftReceiptBuilde', '🖨️ Product-sales report PDF: ${bytes.length} bytes, '
-        '${categoryNames.length} categories, ${products.length} products '
-        '(single continuous page for raster)');
+    Log.d(
+      'ShiftReceiptBuilde',
+      '🖨️ Product-sales report PDF: ${bytes.length} bytes, '
+          '${categoryNames.length} categories, ${products.length} products '
+          '(single continuous page for raster)',
+    );
     return bytes;
   }
 
@@ -233,9 +245,7 @@ class ShiftReceiptBuilder {
     // on 1-bit thermal printers.
     return pw.Container(
       padding: const pw.EdgeInsets.symmetric(vertical: 2, horizontal: 4),
-      decoration: pw.BoxDecoration(
-        border: pw.Border.all(width: 1.2),
-      ),
+      decoration: pw.BoxDecoration(border: pw.Border.all(width: 1.2)),
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
@@ -278,20 +288,20 @@ class ShiftReceiptBuilder {
 
   static pw.Widget _buildProductSalesTable(
     List<({String name, int qty, String category, List<String> extras})>
-        products,
+    products,
   ) {
     pw.TextStyle hStyle() =>
         pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold);
     pw.TextStyle dStyle() => const pw.TextStyle(fontSize: 9);
 
     return pw.Table(
-      border: pw.TableBorder(
-        top: const pw.BorderSide(width: 0.8),
-        bottom: const pw.BorderSide(width: 0.8),
+      border: const pw.TableBorder(
+        top: pw.BorderSide(width: 0.8),
+        bottom: pw.BorderSide(width: 0.8),
         left: pw.BorderSide.none,
         right: pw.BorderSide.none,
-        horizontalInside: const pw.BorderSide(width: 0.4),
-        verticalInside: const pw.BorderSide(width: 0.4),
+        horizontalInside: pw.BorderSide(width: 0.4),
+        verticalInside: pw.BorderSide(width: 0.4),
       ),
       columnWidths: const {0: pw.FixedColumnWidth(22), 1: pw.FlexColumnWidth()},
       children: [
@@ -300,11 +310,7 @@ class ShiftReceiptBuilder {
             border: pw.Border(bottom: pw.BorderSide(width: 0.8)),
           ),
           children: [
-            _tCell(
-              'كم',
-              hStyle(),
-              pw.TextAlign.center,
-            ),
+            _tCell('كم', hStyle(), pw.TextAlign.center),
             _tCell('المنتج', hStyle(), pw.TextAlign.right),
           ],
         ),
@@ -445,10 +451,7 @@ class ShiftReceiptBuilder {
         children: [
           pw.Padding(
             padding: const pw.EdgeInsets.only(right: 8),
-            child: pw.Text(
-              label,
-              style: style,
-            ),
+            child: pw.Text(label, style: style),
           ),
           pw.Text(value, style: style),
         ],
@@ -550,17 +553,11 @@ class ShiftReceiptBuilder {
           children: [
             pw.Text(
               'صافي الربح',
-              style: pw.TextStyle(
-                fontSize: 13,
-                fontWeight: pw.FontWeight.bold,
-              ),
+              style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
             ),
             pw.Text(
               _fmtNum(netProfit),
-              style: pw.TextStyle(
-                fontSize: 13,
-                fontWeight: pw.FontWeight.bold,
-              ),
+              style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
             ),
           ],
         ),

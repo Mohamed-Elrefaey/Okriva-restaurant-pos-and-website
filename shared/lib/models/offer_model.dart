@@ -41,15 +41,21 @@ class Offer {
       name: (json['name'] as String?) ?? '',
       nameAr: (json['nameAr'] as String?) ?? (json['name_ar'] as String?) ?? '',
       imageUrl: (json['imageUrl'] as String?) ?? (json['image_url'] as String?),
-      normalPrice: _parseDouble(json['normalPrice'] ?? json['normal_price'] ?? 0),
+      normalPrice:
+          _parseDouble(json['normalPrice'] ?? json['normal_price'] ?? 0),
       offerPrice: _parseDouble(json['offerPrice'] ?? json['offer_price'] ?? 0),
-      discountAmount: _parseDouble(json['discountAmount'] ?? json['discount_amount'] ?? 0),
-      discountPercent: (json['discountPercent'] as int?) ?? (json['discount_percent'] as int?),
+      discountAmount:
+          _parseDouble(json['discountAmount'] ?? json['discount_amount'] ?? 0),
+      discountPercent: (json['discountPercent'] as int?) ??
+          (json['discount_percent'] as int?),
       startDate: _parseDate(json['startDate'] ?? json['start_date']),
       endDate: _parseDate(json['endDate'] ?? json['end_date']),
       isActive: (json['isActive'] ?? json['is_active'] ?? true) == true,
-      displayOrder: (json['displayOrder'] as int?) ?? (json['display_order'] as int?) ?? 0,
-      branchId: (json['branchId'] as String?) ?? (json['branch_id'] as String?) ?? '',
+      displayOrder: (json['displayOrder'] as int?) ??
+          (json['display_order'] as int?) ??
+          0,
+      branchId:
+          (json['branchId'] as String?) ?? (json['branch_id'] as String?) ?? '',
       items: (json['items'] as List<dynamic>?)
               ?.map((e) => OfferItem.fromJson(e as Map<String, dynamic>))
               .toList() ??
@@ -60,21 +66,21 @@ class Offer {
   }
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'nameAr': nameAr,
-    'imageUrl': imageUrl,
-    'normalPrice': normalPrice,
-    'offerPrice': offerPrice,
-    'discountAmount': discountAmount,
-    'discountPercent': discountPercent,
-    'startDate': startDate?.toIso8601String(),
-    'endDate': endDate?.toIso8601String(),
-    'isActive': isActive,
-    'displayOrder': displayOrder,
-    'branchId': branchId,
-    'items': items.map((e) => e.toJson()).toList(),
-  };
+        'id': id,
+        'name': name,
+        'nameAr': nameAr,
+        'imageUrl': imageUrl,
+        'normalPrice': normalPrice,
+        'offerPrice': offerPrice,
+        'discountAmount': discountAmount,
+        'discountPercent': discountPercent,
+        'startDate': startDate?.toIso8601String(),
+        'endDate': endDate?.toIso8601String(),
+        'isActive': isActive,
+        'displayOrder': displayOrder,
+        'branchId': branchId,
+        'items': items.map((e) => e.toJson()).toList(),
+      };
 
   static double _parseDouble(dynamic v) {
     if (v == null) return 0.0;
@@ -116,26 +122,32 @@ class OfferItem {
   factory OfferItem.fromJson(Map<String, dynamic> json) {
     return OfferItem(
       id: json['id'] as String,
-      offerId: (json['offerId'] as String?) ?? (json['offer_id'] as String?) ?? '',
-      productId: (json['productId'] as String?) ?? (json['product_id'] as String?) ?? '',
-      productName: (json['productName'] as String?) ?? (json['product_name'] as String?),
+      offerId:
+          (json['offerId'] as String?) ?? (json['offer_id'] as String?) ?? '',
+      productId: (json['productId'] as String?) ??
+          (json['product_id'] as String?) ??
+          '',
+      productName:
+          (json['productName'] as String?) ?? (json['product_name'] as String?),
       sizeId: (json['sizeId'] as String?) ?? (json['size_id'] as String?),
       sizeName: (json['sizeName'] as String?) ?? (json['size_name'] as String?),
       quantity: (json['quantity'] as int?) ?? 1,
-      unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? (json['unit_price'] as num?)?.toDouble(),
-      totalPrice: (json['totalPrice'] as num?)?.toDouble() ?? (json['total_price'] as num?)?.toDouble(),
+      unitPrice: (json['unitPrice'] as num?)?.toDouble() ??
+          (json['unit_price'] as num?)?.toDouble(),
+      totalPrice: (json['totalPrice'] as num?)?.toDouble() ??
+          (json['total_price'] as num?)?.toDouble(),
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'offerId': offerId,
-    'productId': productId,
-    'productName': productName,
-    'sizeId': sizeId,
-    'sizeName': sizeName,
-    'quantity': quantity,
-    'unitPrice': unitPrice,
-    'totalPrice': totalPrice,
-  };
+        'id': id,
+        'offerId': offerId,
+        'productId': productId,
+        'productName': productName,
+        'sizeId': sizeId,
+        'sizeName': sizeName,
+        'quantity': quantity,
+        'unitPrice': unitPrice,
+        'totalPrice': totalPrice,
+      };
 }

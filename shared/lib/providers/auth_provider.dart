@@ -40,9 +40,6 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      String? requiredRole;
-      if (appType == 'admin') requiredRole = null; // will check below
-
       final userRow = await OfflineDatabaseService.findUserByPin(pin);
 
       if (userRow == null) {
@@ -58,8 +55,8 @@ class AuthProvider extends ChangeNotifier {
       // If an admin login was requested but the PIN belongs to a cashier,
       // try to find an admin user with the same PIN.
       if (appType == 'admin' && !isAdmin) {
-        final adminRow = await OfflineDatabaseService.findUserByPin(
-            pin, requiredRole: 'ADMIN');
+        final adminRow = await OfflineDatabaseService.findUserByPin(pin,
+            requiredRole: 'ADMIN');
         if (adminRow == null) {
           _error = 'هذا الرقم السري مخصص للكاشير فقط';
           _isLoading = false;

@@ -1,4 +1,3 @@
-import 'package:quickserve_shared/models/driver_model.dart';
 import 'package:quickserve_shared/models/models.dart';
 
 class AuthResponse {

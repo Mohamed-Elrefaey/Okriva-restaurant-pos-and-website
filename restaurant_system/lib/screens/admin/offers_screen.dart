@@ -55,7 +55,10 @@ class _OffersScreenState extends State<OffersScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشل التعديل: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text('فشل التعديل: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -69,7 +72,10 @@ class _OffersScreenState extends State<OffersScreen> {
         title: const Text('حذف العرض'),
         content: Text('هل أنت متأكد من حذف العرض "${offer.nameAr}"؟'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
@@ -85,7 +91,10 @@ class _OffersScreenState extends State<OffersScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('فشل الحذف: $e'), backgroundColor: Colors.red),
+            SnackBar(
+              content: Text('فشل الحذف: $e'),
+              backgroundColor: Colors.red,
+            ),
           );
         }
       }
@@ -107,9 +116,7 @@ class _OffersScreenState extends State<OffersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BranchAwareScaffold(
-      bodyBuilder: (_) => _buildContent(),
-    );
+    return BranchAwareScaffold(bodyBuilder: (_) => _buildContent());
   }
 
   Widget _buildContent() {
@@ -162,10 +169,9 @@ class _OffersScreenState extends State<OffersScreen> {
         children: [
           Text(
             'العروض (${_offers.length})',
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(fontWeight: FontWeight.bold),
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
           ),
           const Spacer(),
           FloatingActionButton.small(
@@ -209,12 +215,16 @@ class _OffersScreenState extends State<OffersScreen> {
                   child: Text(
                     offer.nameAr,
                     style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.bold),
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.green.withAlpha(20),
                     borderRadius: BorderRadius.circular(12),
@@ -222,9 +232,10 @@ class _OffersScreenState extends State<OffersScreen> {
                   child: Text(
                     'توفير ${offer.discountAmount.toStringAsFixed(0)} ج.م',
                     style: const TextStyle(
-                        color: Colors.green,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500),
+                      color: Colors.green,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],
@@ -234,17 +245,21 @@ class _OffersScreenState extends State<OffersScreen> {
               spacing: 16,
               runSpacing: 4,
               children: [
-                _infoChip(Icons.receipt,
-                    'السعر العادي: ${offer.normalPrice.toStringAsFixed(0)} ج.م'),
-                _infoChip(Icons.local_offer,
-                    'عرض: ${offer.offerPrice.toStringAsFixed(0)} ج.م'),
+                _infoChip(
+                  Icons.receipt,
+                  'السعر العادي: ${offer.normalPrice.toStringAsFixed(0)} ج.م',
+                ),
+                _infoChip(
+                  Icons.local_offer,
+                  'عرض: ${offer.offerPrice.toStringAsFixed(0)} ج.م',
+                ),
                 if (offer.discountPercent != null)
-                  _infoChip(Icons.percent,
-                      'خصم ${offer.discountPercent}%'),
-                _infoChip(Icons.calendar_today,
-                    '${_dateLabel(offer.startDate)} - ${_dateLabel(offer.endDate)}'),
-                _infoChip(Icons.inventory,
-                    '${offer.items.length} منتج'),
+                  _infoChip(Icons.percent, 'خصم ${offer.discountPercent}%'),
+                _infoChip(
+                  Icons.calendar_today,
+                  '${_dateLabel(offer.startDate)} - ${_dateLabel(offer.endDate)}',
+                ),
+                _infoChip(Icons.inventory, '${offer.items.length} منتج'),
               ],
             ),
             const SizedBox(height: 8),
@@ -253,7 +268,9 @@ class _OffersScreenState extends State<OffersScreen> {
               children: [
                 TextButton.icon(
                   icon: Icon(
-                    offer.isActive ? Icons.toggle_on : Icons.toggle_off_outlined,
+                    offer.isActive
+                        ? Icons.toggle_on
+                        : Icons.toggle_off_outlined,
                     color: offer.isActive ? Colors.green : Colors.grey,
                   ),
                   label: Text(offer.isActive ? 'نشط' : 'غير نشط'),
@@ -291,9 +308,7 @@ class _OffersScreenState extends State<OffersScreen> {
   Future<void> _openForm({Offer? offer}) async {
     final result = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => OfferFormScreen(offer: offer),
-      ),
+      MaterialPageRoute(builder: (_) => OfferFormScreen(offer: offer)),
     );
     if (result == true) _loadOffers();
   }

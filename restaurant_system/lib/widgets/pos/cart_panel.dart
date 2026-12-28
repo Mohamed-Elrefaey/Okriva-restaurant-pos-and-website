@@ -223,7 +223,6 @@ class _CartPanelState extends State<CartPanel> {
       final auth = context.read<AuthProvider>();
       final cart = context.read<CartProvider>();
       final printService = context.read<PrintService>();
-      final posProvider = context.read<PosProvider>();
       // Fall back to LocalAuthService when offline (AuthProvider.currentUser is null)
       final offlineUser = LocalAuthService.currentUser;
       final userId = auth.currentUser?.id ?? offlineUser?.id ?? '';

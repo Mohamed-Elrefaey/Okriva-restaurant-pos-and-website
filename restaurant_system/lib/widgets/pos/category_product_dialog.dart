@@ -42,9 +42,7 @@ class _CategoryProductDialogState extends State<CategoryProductDialog> {
   }
 
   List<Product> _productsForCategory(Category cat) {
-    return widget.products
-        .where((p) => p.categoryId == cat.id)
-        .toList();
+    return widget.products.where((p) => p.categoryId == cat.id).toList();
   }
 
   Map<Category, List<Product>> get _groupedByCategory {
@@ -53,10 +51,11 @@ class _CategoryProductDialogState extends State<CategoryProductDialog> {
       final products = _searchQuery.isEmpty
           ? _productsForCategory(cat)
           : widget.products
-              .where((p) =>
-                  p.categoryId == cat.id &&
-                  p.nameAr.contains(_searchQuery))
-              .toList();
+                .where(
+                  (p) =>
+                      p.categoryId == cat.id && p.nameAr.contains(_searchQuery),
+                )
+                .toList();
       if (products.isNotEmpty) {
         map[cat] = products;
       }
@@ -110,13 +109,20 @@ class _CategoryProductDialogState extends State<CategoryProductDialog> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.search_off, size: 64, color: Colors.grey[300]),
+                            Icon(
+                              Icons.search_off,
+                              size: 64,
+                              color: Colors.grey[300],
+                            ),
                             const SizedBox(height: 16),
                             Text(
                               _searchQuery.isNotEmpty
                                   ? 'لا توجد نتائج'
                                   : 'لا توجد منتجات',
-                              style: TextStyle(color: Colors.grey[500], fontSize: 18),
+                              style: TextStyle(
+                                color: Colors.grey[500],
+                                fontSize: 18,
+                              ),
                             ),
                           ],
                         ),
@@ -131,7 +137,8 @@ class _CategoryProductDialogState extends State<CategoryProductDialog> {
                             category: cat,
                             products: catProds,
                             isExpanded: _expandedCategories.contains(
-                                widget.categories.indexOf(cat)),
+                              widget.categories.indexOf(cat),
+                            ),
                             onToggle: () => setState(() {
                               final idx = widget.categories.indexOf(cat);
                               if (_expandedCategories.contains(idx)) {
@@ -163,9 +170,9 @@ class _CategoryProductDialogState extends State<CategoryProductDialog> {
         children: [
           const Icon(Icons.restaurant_menu, color: Colors.white, size: 22),
           const SizedBox(width: 8),
-          Text(
+          const Text(
             'اختيار المنتجات',
-            style: const TextStyle(
+            style: TextStyle(
               color: Colors.white,
               fontSize: 18,
               fontWeight: FontWeight.bold,
@@ -210,7 +217,10 @@ class _CategoryProductDialogState extends State<CategoryProductDialog> {
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide.none,
           ),
-          contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          contentPadding: const EdgeInsets.symmetric(
+            vertical: 10,
+            horizontal: 12,
+          ),
         ),
         onChanged: (v) => setState(() => _searchQuery = v),
       ),
@@ -235,8 +245,14 @@ class _CategorySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = CategoryIcons.getIconForCategory(category.nameAr, category.name);
-    final iconColor = CategoryIcons.getIconColor(category.nameAr, category.name);
+    final icon = CategoryIcons.getIconForCategory(
+      category.nameAr,
+      category.name,
+    );
+    final iconColor = CategoryIcons.getIconColor(
+      category.nameAr,
+      category.name,
+    );
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -274,9 +290,14 @@ class _CategorySection extends StatelessWidget {
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primary.withAlpha(15),
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.primary.withAlpha(15),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
@@ -312,14 +333,15 @@ class _CategorySection extends StatelessWidget {
                   mainAxisSpacing: 6,
                 ),
                 itemCount: products.length,
-                itemBuilder: (context, index) =>
-                    _ProductAddTile(
-                      product: products[index],
-                      icon: CategoryIcons.getIconForCategory(
-                          category.nameAr, category.name),
-                      iconColor: iconColor,
-                      onAdd: () => onAddProduct(products[index]),
-                    ),
+                itemBuilder: (context, index) => _ProductAddTile(
+                  product: products[index],
+                  icon: CategoryIcons.getIconForCategory(
+                    category.nameAr,
+                    category.name,
+                  ),
+                  iconColor: iconColor,
+                  onAdd: () => onAddProduct(products[index]),
+                ),
               ),
             ),
             crossFadeState: isExpanded
@@ -368,7 +390,10 @@ class _ProductAddTile extends StatelessWidget {
                   product.nameAr,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
               Container(

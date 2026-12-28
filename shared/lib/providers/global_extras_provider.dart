@@ -74,18 +74,20 @@ class GlobalExtrasProvider extends ChangeNotifier {
   void _scheduleRetry() {
     _retryTimer?.cancel();
     if (_retriesLeft <= 0) {
-      Log.w('GlobalExtras',
+      Log.w(
+          'GlobalExtras',
           'no extras after $_maxRetries attempts — giving up until the next '
-          'sign-in');
+              'sign-in');
       return;
     }
     _retriesLeft--;
     // Widening gap: the first launch of the day usually just needs the token,
     // which lands in a second or two.
     final delay = Duration(seconds: (_maxRetries - _retriesLeft) * 3);
-    Log.i('GlobalExtras',
+    Log.i(
+        'GlobalExtras',
         'extras came back empty — retrying in ${delay.inSeconds}s '
-        '($_retriesLeft attempt(s) left)');
+            '($_retriesLeft attempt(s) left)');
     _retryTimer = Timer(delay, loadExtras);
   }
 
@@ -198,7 +200,8 @@ class GlobalExtrasProvider extends ChangeNotifier {
         }).toList();
       }
     } catch (e) {
-      Log.e('GlobalExtras', 'GlobalExtrasProvider: local cache load failed: $e');
+      Log.e(
+          'GlobalExtras', 'GlobalExtrasProvider: local cache load failed: $e');
     }
     return [];
   }
@@ -218,9 +221,10 @@ class GlobalExtrasProvider extends ChangeNotifier {
         final match = await db.query('restaurant',
             columns: ['id'], where: 'id = ?', whereArgs: [fromAuth], limit: 1);
         if (match.isNotEmpty) return fromAuth;
-        Log.w('GlobalExtras',
+        Log.w(
+            'GlobalExtras',
             'restaurantId "$fromAuth" from the session is not a local '
-            'restaurant row — using the local one instead');
+                'restaurant row — using the local one instead');
       }
       final rows = await db.query('restaurant', columns: ['id'], limit: 1);
       if (rows.isNotEmpty) return rows.first['id'] as String?;

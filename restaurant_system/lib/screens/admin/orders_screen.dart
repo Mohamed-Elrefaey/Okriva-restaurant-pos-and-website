@@ -862,8 +862,8 @@ class _OrdersScreenState extends State<OrdersScreen>
                     tooltip: shift.isActive
                         ? 'أنهِ الشيفت أولاً لحذفه'
                         : (shift.shiftId == '__orphan__'
-                            ? 'حذف الطلبات غير التابعة لشيفت'
-                            : 'حذف الشيفت'),
+                              ? 'حذف الطلبات غير التابعة لشيفت'
+                              : 'حذف الشيفت'),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
                       minWidth: 30,
@@ -1350,14 +1350,14 @@ class _OrdersScreenState extends State<OrdersScreen>
           content: Text(
             isOrphan
                 ? 'هل تريد حذف الطلبات غير التابعة لأي شيفت نهائياً؟\n\n'
-                  'سيتم حذف ${shift.orderCount} طلب، وستنقص الإيرادات '
-                  'والتقارير بقيمتها.\n\n'
-                  'لا يمكن التراجع عن هذا الإجراء.'
+                      'سيتم حذف ${shift.orderCount} طلب، وستنقص الإيرادات '
+                      'والتقارير بقيمتها.\n\n'
+                      'لا يمكن التراجع عن هذا الإجراء.'
                 : 'هل تريد حذف "${shift.displayName}" نهائياً؟\n\n'
-                  'سيتم حذف:\n'
-                  '• ${shift.orderCount} طلب\n'
-                  '• جميع المصروفات في هذه الفترة\n\n'
-                  'لا يمكن التراجع عن هذا الإجراء.',
+                      'سيتم حذف:\n'
+                      '• ${shift.orderCount} طلب\n'
+                      '• جميع المصروفات في هذه الفترة\n\n'
+                      'لا يمكن التراجع عن هذا الإجراء.',
           ),
           actionsAlignment: MainAxisAlignment.spaceBetween,
           actions: [
@@ -1390,9 +1390,7 @@ class _OrdersScreenState extends State<OrdersScreen>
         // No shift row exists behind this section, so the shift path would
         // look one up, find nothing, and return having deleted nothing at all
         // — which is exactly why these orders used to survive.
-        await LocalDatabase.deleteOrdersByIds(
-          orders.map((o) => o.id).toList(),
-        );
+        await LocalDatabase.deleteOrdersByIds(orders.map((o) => o.id).toList());
       } else {
         await ShiftService.deleteShiftWithOrders(shiftId);
       }
@@ -1412,7 +1410,7 @@ class _OrdersScreenState extends State<OrdersScreen>
                   : 'تم حذف الشيفت وجميع طلباته',
             ),
             backgroundColor: Colors.red,
-            duration: Duration(seconds: 3),
+            duration: const Duration(seconds: 3),
           ),
         );
         _loadData();

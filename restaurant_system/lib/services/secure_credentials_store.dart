@@ -52,20 +52,26 @@ class SecureCredentialsStore {
         (e) => e['userId'] == userId && e['restaurantSlug'] == restaurantSlug,
       );
       entries.add({
-        'userId':         userId,
-        'name':           name,
-        'username':       username,
-        'role':           role,
-        'restaurantId':   restaurantId,
+        'userId': userId,
+        'name': name,
+        'username': username,
+        'role': role,
+        'restaurantId': restaurantId,
         'restaurantSlug': restaurantSlug,
-        'pinHash':        pinHash,
-        'expiresAt':      expiresAt,
+        'pinHash': pinHash,
+        'expiresAt': expiresAt,
       });
 
       await _writeEntries(entries);
-      Log.d('SecureCredentialsS', 'SecureCredentialsStore: saved credential for $username ($role)');
+      Log.d(
+        'SecureCredentialsS',
+        'SecureCredentialsStore: saved credential for $username ($role)',
+      );
     } catch (e) {
-      Log.e('SecureCredentialsS', 'SecureCredentialsStore.saveCredential error: $e');
+      Log.e(
+        'SecureCredentialsS',
+        'SecureCredentialsStore.saveCredential error: $e',
+      );
     }
   }
 
@@ -76,7 +82,7 @@ class SecureCredentialsStore {
     required String restaurantSlug,
   }) async {
     try {
-      final now     = DateTime.now().millisecondsSinceEpoch;
+      final now = DateTime.now().millisecondsSinceEpoch;
       final entries = await _readEntries();
 
       bool dirty = false;
@@ -84,7 +90,10 @@ class SecureCredentialsStore {
 
       for (final e in entries) {
         final exp = e['expiresAt'] as int? ?? 0;
-        if (now > exp) { dirty = true; continue; }
+        if (now > exp) {
+          dirty = true;
+          continue;
+        }
         valid.add(e);
       }
       if (dirty) await _writeEntries(valid);
@@ -97,11 +106,11 @@ class SecureCredentialsStore {
         final match = await compute(_checkPin, [pin, hash]);
         if (match) {
           return OfflineCredential(
-            userId:         e['userId']         as String? ?? '',
-            name:           e['name']           as String? ?? '',
-            username:       e['username']       as String? ?? '',
-            role:           e['role']           as String? ?? '',
-            restaurantId:   e['restaurantId']   as String? ?? '',
+            userId: e['userId'] as String? ?? '',
+            name: e['name'] as String? ?? '',
+            username: e['username'] as String? ?? '',
+            role: e['role'] as String? ?? '',
+            restaurantId: e['restaurantId'] as String? ?? '',
             restaurantSlug: e['restaurantSlug'] as String? ?? '',
           );
         }
@@ -127,7 +136,7 @@ class SecureCredentialsStore {
       final cipher = file.readAsStringSync();
       if (cipher.isEmpty) return [];
       final plain = _encrypter.decrypt64(cipher, iv: _iv);
-      final list  = jsonDecode(plain) as List<dynamic>;
+      final list = jsonDecode(plain) as List<dynamic>;
       return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     } catch (_) {
       return [];
@@ -135,19 +144,17 @@ class SecureCredentialsStore {
   }
 
   static Future<void> _writeEntries(List<Map<String, dynamic>> entries) async {
-    final file   = await _credFile();
-    final plain  = jsonEncode(entries);
+    final file = await _credFile();
+    final plain = jsonEncode(entries);
     final cipher = _encrypter.encrypt(plain, iv: _iv).base64;
     await file.writeAsString(cipher, flush: true);
   }
 
   // ─── Isolate helpers ──────────────────────────────────────────────────────
 
-  static String _hashPin(String pin) =>
-      BCrypt.hashpw(pin, BCrypt.gensalt());
+  static String _hashPin(String pin) => BCrypt.hashpw(pin, BCrypt.gensalt());
 
-  static bool _checkPin(List<String> args) =>
-      BCrypt.checkpw(args[0], args[1]);
+  static bool _checkPin(List<String> args) => BCrypt.checkpw(args[0], args[1]);
 
   // ─── Utilities ────────────────────────────────────────────────────────────
 

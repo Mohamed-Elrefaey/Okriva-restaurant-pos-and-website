@@ -3,7 +3,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:quickserve_shared/utils/log_sink.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/providers/settings_provider.dart';
@@ -120,8 +119,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         OfflineDatabaseService.getPreference('last_restaurant_slug').then((
           slug,
         ) {
-          if (slug != null)
+          if (slug != null) {
             OfflineDatabaseService.updateWebOrdersStatus(slug, accepting);
+          }
         });
       }
     };
@@ -137,8 +137,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     for (final c in _phoneCtrlList) {
       c.dispose();
     }
-    if (_webOrdersCallback != null)
+    if (_webOrdersCallback != null) {
       SocketService.removeCallback(_webOrdersCallback!);
+    }
     super.dispose();
   }
 
@@ -343,7 +344,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  border: Border.all(color: AppTheme.textSecondary.withAlpha(60)),
+                  border: Border.all(
+                    color: AppTheme.textSecondary.withAlpha(60),
+                  ),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Text(
@@ -385,8 +388,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         IconButton(
                           tooltip: 'حذف',
-                          icon: const Icon(Icons.delete_outline,
-                              size: 18, color: AppTheme.errorColor),
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            size: 18,
+                            color: AppTheme.errorColor,
+                          ),
                           onPressed: () {
                             final next = [...lines]..removeAt(i);
                             _setAnnouncementLines(next);
@@ -416,12 +422,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(children: const [
-          Icon(Icons.article_outlined, size: 18),
-          SizedBox(width: 6),
-          Text('سجل التشخيص',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        ]),
+        const Row(
+          children: [
+            Icon(Icons.article_outlined, size: 18),
+            SizedBox(width: 6),
+            Text(
+              'سجل التشخيص',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+          ],
+        ),
         const SizedBox(height: 6),
         const Text(
           'ملف يسجّل الأخطاء والتحذيرات. أرسله عند الإبلاغ عن مشكلة.',
@@ -433,23 +443,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
           builder: (context, snapshot) {
             final path = snapshot.data;
             if (path == null) {
-              return const Text('— لم يُنشأ الملف بعد',
-                  style: TextStyle(fontSize: 11));
+              return const Text(
+                '— لم يُنشأ الملف بعد',
+                style: TextStyle(fontSize: 11),
+              );
             }
-            return Row(children: [
-              Expanded(
-                child: SelectableText(path,
-                    style: const TextStyle(fontSize: 11), maxLines: 2),
-              ),
-              TextButton.icon(
-                icon: const Icon(Icons.copy, size: 16),
-                label: const Text('نسخ'),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: path));
-                  _snack('تم نسخ مسار الملف');
-                },
-              ),
-            ]);
+            return Row(
+              children: [
+                Expanded(
+                  child: SelectableText(
+                    path,
+                    style: const TextStyle(fontSize: 11),
+                    maxLines: 2,
+                  ),
+                ),
+                TextButton.icon(
+                  icon: const Icon(Icons.copy, size: 16),
+                  label: const Text('نسخ'),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: path));
+                    _snack('تم نسخ مسار الملف');
+                  },
+                ),
+              ],
+            );
           },
         ),
       ],
@@ -1350,7 +1367,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
             const SizedBox(height: 10),
-            Text(
+            const Text(
               'يرفع كل البيانات المحفوظة على هذا الجهاز إلى السيرفر الحالي:\n'
               'اسم المطعم وأرقامه وشعاره، التصنيفات، الإضافات، المنتجات '
               '(بمقاساتها وصورها)، ومناطق التوصيل.\n\n'

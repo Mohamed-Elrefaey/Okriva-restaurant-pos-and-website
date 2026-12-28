@@ -17,7 +17,8 @@ class AreasProvider extends ChangeNotifier {
   String? get error => _error;
 
   Future<String?> _resolveRestaurantId() async {
-    final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+    final slug =
+        await OfflineDatabaseService.getPreference('last_restaurant_slug');
     if (slug != null) {
       final restaurant = await OfflineDatabaseService.getRestaurant(slug);
       if (restaurant != null) return restaurant['id'] as String?;
@@ -50,7 +51,8 @@ class AreasProvider extends ChangeNotifier {
     }
     final rows = await OfflineDatabaseService.getAllAreas(rid);
     _areas = rows.map(_areaFromRow).toList();
-    Log.d('Areas', 'AreasProvider: loaded ${_areas.length} areas from local cache');
+    Log.d('Areas',
+        'AreasProvider: loaded ${_areas.length} areas from local cache');
   }
 
   Future<void> loadAreas() async {
@@ -60,7 +62,8 @@ class AreasProvider extends ChangeNotifier {
     try {
       _areas = await _api.getAreas();
     } catch (e) {
-      Log.e('Areas', 'AreasProvider: loadAreas server failed ($e) — using local cache');
+      Log.e('Areas',
+          'AreasProvider: loadAreas server failed ($e) — using local cache');
       try {
         await _loadFromLocalCache();
       } catch (e2) {
@@ -81,7 +84,8 @@ class AreasProvider extends ChangeNotifier {
       notifyListeners();
       return area;
     } catch (e) {
-      Log.e('Areas', 'AreasProvider: create server failed ($e) — saving locally');
+      Log.e(
+          'Areas', 'AreasProvider: create server failed ($e) — saving locally');
       try {
         final rid = await _resolveRestaurantId() ?? '';
         final id = 'local-${DateTime.now().microsecondsSinceEpoch}';
@@ -109,7 +113,8 @@ class AreasProvider extends ChangeNotifier {
       notifyListeners();
       return area;
     } catch (e) {
-      Log.e('Areas', 'AreasProvider: update server failed ($e) — saving locally');
+      Log.e(
+          'Areas', 'AreasProvider: update server failed ($e) — saving locally');
       try {
         final rid = await _resolveRestaurantId() ?? '';
         final idx = _areas.indexWhere((a) => a.id == areaId);
@@ -147,7 +152,8 @@ class AreasProvider extends ChangeNotifier {
     try {
       await _api.deleteArea(areaId);
     } catch (e) {
-      Log.e('Areas', 'AreasProvider: delete server failed ($e) — deleting locally only');
+      Log.e('Areas',
+          'AreasProvider: delete server failed ($e) — deleting locally only');
     }
     try {
       await OfflineDatabaseService.deleteArea(areaId);

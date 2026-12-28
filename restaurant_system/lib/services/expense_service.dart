@@ -1,14 +1,13 @@
 import 'package:uuid/uuid.dart';
 import 'local_database.dart';
 
-
 class ExpenseCategory {
   static const rawMaterials = 'خامات';
-  static const rent         = 'إيجار';
-  static const maintenance  = 'صيانة';
-  static const salaries     = 'رواتب';
-  static const utilities    = 'فواتير';
-  static const other        = 'أخرى';
+  static const rent = 'إيجار';
+  static const maintenance = 'صيانة';
+  static const salaries = 'رواتب';
+  static const utilities = 'فواتير';
+  static const other = 'أخرى';
 
   static const all = [
     rawMaterials,
@@ -29,12 +28,12 @@ class ExpenseService {
     String? shiftId,
   }) async {
     await LocalDatabase.addExpense(
-      id:       const Uuid().v4(),
+      id: const Uuid().v4(),
       branchId: branchId,
-      name:     name,
-      amount:   amount,
+      name: name,
+      amount: amount,
       category: category,
-      shiftId:  shiftId,
+      shiftId: shiftId,
     );
   }
 
@@ -43,13 +42,12 @@ class ExpenseService {
     DateTime? startDate,
     DateTime? endDate,
     String? category,
-  }) =>
-      LocalDatabase.getExpenses(
-        branchId:  branchId,
-        startDate: startDate,
-        endDate:   endDate,
-        category:  category,
-      );
+  }) => LocalDatabase.getExpenses(
+    branchId: branchId,
+    startDate: startDate,
+    endDate: endDate,
+    category: category,
+  );
 
   /// For date-range reports (اليوم / أسبوع / شهر / مخصص).
   static Future<List<Map<String, dynamic>>> getExpensesByDateRange({
@@ -57,13 +55,12 @@ class ExpenseService {
     required DateTime startDate,
     required DateTime endDate,
     bool allBranches = false,
-  }) =>
-      LocalDatabase.getExpenses(
-        branchId:  branchId,
-        startDate: startDate,
-        endDate:   endDate,
-        allBranches: allBranches,
-      );
+  }) => LocalDatabase.getExpenses(
+    branchId: branchId,
+    startDate: startDate,
+    endDate: endDate,
+    allBranches: allBranches,
+  );
 
   /// For shift-specific reports — uses shift_id for exact match.
   static Future<List<Map<String, dynamic>>> getExpensesByShift({
@@ -71,21 +68,25 @@ class ExpenseService {
     required String shiftId,
     required int startedAtMs,
     int? endedAtMs,
-  }) =>
-      LocalDatabase.getExpensesInShiftRange(
-        branchId:    branchId,
-        startedAtMs: startedAtMs,
-        endedAtMs:   endedAtMs,
-        shiftId:     shiftId,
-      );
+  }) => LocalDatabase.getExpensesInShiftRange(
+    branchId: branchId,
+    startedAtMs: startedAtMs,
+    endedAtMs: endedAtMs,
+    shiftId: shiftId,
+  );
 
   static Future<void> updateExpense({
     required String id,
     required String name,
     required double amount,
     required String category,
-  }) =>
-      LocalDatabase.updateExpense(id: id, name: name, amount: amount, category: category);
+  }) => LocalDatabase.updateExpense(
+    id: id,
+    name: name,
+    amount: amount,
+    category: category,
+  );
 
-  static Future<void> deleteExpense(String id) => LocalDatabase.deleteExpense(id);
+  static Future<void> deleteExpense(String id) =>
+      LocalDatabase.deleteExpense(id);
 }

@@ -157,7 +157,10 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                   canReorder
                       ? '💡 اسحب ⠿ لأعلى/أسفل لتغيير ترتيب عرض الفئات'
                       : 'امسح البحث واستخدم الترتيب الافتراضي لتتمكن من السحب لإعادة الترتيب',
-                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary,
+                  ),
                 ),
               ),
             const Divider(height: 1),
@@ -249,7 +252,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                     if (filtered != total)
                       Text(
                         ' من $total',
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: AppTheme.textSecondary,
                           fontSize: 13,
                         ),
@@ -303,7 +306,10 @@ class _CategoriesScreenState extends State<CategoriesScreen>
               if (filtered != total)
                 Text(
                   ' من $total',
-                  style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                  style: const TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontSize: 13,
+                  ),
                 ),
               const SizedBox(width: 12),
               SizedBox(width: 260, child: _buildSearchField()),
@@ -372,13 +378,14 @@ class _CategoriesScreenState extends State<CategoriesScreen>
       if (result == null) return;
       final bytes = result.files.first.bytes;
       if (bytes == null) {
-        if (mounted)
+        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('فشل قراءة الملف'),
               backgroundColor: AppTheme.errorColor,
             ),
           );
+        }
         return;
       }
 
@@ -401,8 +408,9 @@ class _CategoriesScreenState extends State<CategoriesScreen>
             break;
           }
         }
-        if (sheet == null || sheet.rows.length < 2)
+        if (sheet == null || sheet.rows.length < 2) {
           throw Exception('الملف فارغ أو لا يحتوي على بيانات');
+        }
 
         // Build header map using direct text extraction (no CellValue type dispatch)
         final headers = <String, int>{};
@@ -534,17 +542,17 @@ class _CategoriesScreenState extends State<CategoriesScreen>
         sheet.appendRow([
           TextCellValue('مشروبات'),
           TextCellValue('Drinks'),
-          IntCellValue(1),
+          const IntCellValue(1),
         ]);
         sheet.appendRow([
           TextCellValue('وجبات رئيسية'),
           TextCellValue('Main Dishes'),
-          IntCellValue(2),
+          const IntCellValue(2),
         ]);
         sheet.appendRow([
           TextCellValue('مقبلات'),
           TextCellValue('Appetizers'),
-          IntCellValue(3),
+          const IntCellValue(3),
         ]);
       } else {
         for (final c in categories) {
@@ -677,12 +685,17 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                                 tooltip: 'اختيار ورفع صورة',
                                 icon: const Icon(Icons.upload_file),
                                 onPressed: () async {
+                                  // Read the service before any await, so we
+                                  // never touch BuildContext across an async gap.
+                                  final api = context
+                                      .read<RestaurantApiService>();
                                   final picked = await FilePicker.pickFiles(
                                     type: FileType.image,
                                     withData: true,
                                   );
-                                  if (picked == null || picked.files.isEmpty)
+                                  if (picked == null || picked.files.isEmpty) {
                                     return;
+                                  }
                                   final file = picked.files.first;
                                   final bytes =
                                       file.bytes ??
@@ -692,9 +705,10 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                                   if (bytes == null) return;
                                   setDialogState(() => isUploadingImage = true);
                                   try {
-                                    final url = await context
-                                        .read<RestaurantApiService>()
-                                        .uploadCatalogImage(bytes, file.name);
+                                    final url = await api.uploadCatalogImage(
+                                      bytes,
+                                      file.name,
+                                    );
                                     setDialogState(() {
                                       imageController.text = url;
                                       isUploadingImage = false;
@@ -798,11 +812,11 @@ class _CategoriesScreenState extends State<CategoriesScreen>
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Row(
+        title: const Row(
           children: [
             Icon(Icons.delete_forever, color: AppTheme.errorColor, size: 22),
-            const SizedBox(width: 8),
-            const Text('تأكيد الحذف النهائي'),
+            SizedBox(width: 8),
+            Text('تأكيد الحذف النهائي'),
           ],
         ),
         content: Column(
@@ -821,15 +835,15 @@ class _CategoriesScreenState extends State<CategoriesScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  const Row(
                     children: [
                       Icon(
                         Icons.warning_amber,
                         color: AppTheme.errorColor,
                         size: 18,
                       ),
-                      const SizedBox(width: 6),
-                      const Expanded(
+                      SizedBox(width: 6),
+                      Expanded(
                         child: Text(
                           'هذا الإجراء لا يمكن التراجع عنه',
                           style: TextStyle(
@@ -847,7 +861,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                       style: const TextStyle(fontSize: 13),
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    const Text(
                       'سجلات الطلبات الحالية لن تتأثر.',
                       style: TextStyle(
                         fontSize: 12,

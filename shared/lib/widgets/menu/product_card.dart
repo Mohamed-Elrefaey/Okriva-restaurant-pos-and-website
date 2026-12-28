@@ -63,7 +63,7 @@ class ProductCard extends StatelessWidget {
           if (!product.isAvailable)
             Container(
               color: Colors.black45,
-              child: Center(
+              child: const Center(
                 child: Text(
                   'غير متوفر',
                   style: TextStyle(
@@ -91,7 +91,7 @@ class ProductCard extends StatelessWidget {
         if (!product.isAvailable)
           Container(
             color: Colors.black45,
-            child: Center(
+            child: const Center(
               child: Text(
                 'غير متوفر',
                 style: TextStyle(
@@ -136,8 +136,7 @@ class ProductCard extends StatelessWidget {
       return (theme) => _badge('مقاسات', theme.colorScheme.secondary, theme);
     }
     if (product.hasExtras) {
-      return (theme) =>
-          _badge('إضافات', theme.colorScheme.error, theme);
+      return (theme) => _badge('إضافات', theme.colorScheme.error, theme);
     }
     return null;
   }
@@ -198,8 +197,8 @@ class ProductCard extends StatelessWidget {
               ),
               if (showBranchCount)
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 4, vertical: 1),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.secondaryContainer,
                     borderRadius: BorderRadius.circular(4),

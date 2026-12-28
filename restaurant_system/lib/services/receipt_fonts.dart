@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:quickserve_shared/utils/log.dart';
@@ -40,7 +39,10 @@ class ReceiptFonts {
     try {
       return pw.Font.ttf(await rootBundle.load(asset));
     } catch (e, st) {
-      Log.e('ReceiptFonts', '❌ ReceiptFonts: failed to load bundled font "$asset": $e\n$st');
+      Log.e(
+        'ReceiptFonts',
+        '❌ ReceiptFonts: failed to load bundled font "$asset": $e\n$st',
+      );
       rethrow;
     }
   }

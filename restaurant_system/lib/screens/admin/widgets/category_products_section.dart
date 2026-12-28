@@ -72,7 +72,7 @@ class CategoryProductsSection extends StatelessWidget {
     final icon = icons.entries
         .firstWhere(
           (e) => category.name.toLowerCase().contains(e.key.toLowerCase()),
-          orElse: () => MapEntry('', Icons.fastfood),
+          orElse: () => const MapEntry('', Icons.fastfood),
         )
         .value;
 
@@ -98,7 +98,7 @@ class CategoryProductsSection extends StatelessWidget {
                   ),
                   Text(
                     '${category.name} • ${products.length} منتج',
-                    style: TextStyle(
+                    style: const TextStyle(
                       color: AppTheme.textSecondary,
                       fontSize: 12,
                     ),
@@ -178,24 +178,24 @@ class CategoryProductsSection extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(color: Colors.grey.withAlpha(20)),
-      child: Row(
+      child: const Row(
         children: [
-          const SizedBox(
+          SizedBox(
             width: 40,
             child: Text('#', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
-          const Expanded(
+          Expanded(
             flex: 3,
             child: Text(
               'المنتج',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
           ),
-          const Expanded(
+          Expanded(
             flex: 4,
             child: Text('السعر', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
-          const SizedBox(
+          SizedBox(
             width: 110,
             child: Text(
               'الحالة',
@@ -203,7 +203,7 @@ class CategoryProductsSection extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
           ),
-          const SizedBox(
+          SizedBox(
             width: 100,
             child: Text(
               'الإجراءات',
@@ -251,7 +251,10 @@ class CategoryProductsSection extends StatelessWidget {
                 ),
                 Text(
                   product.name,
-                  style: TextStyle(color: AppTheme.textSecondary, fontSize: 11),
+                  style: const TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontSize: 11,
+                  ),
                 ),
               ],
             ),
@@ -347,7 +350,11 @@ class CategoryProductsSection extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            icon: const Icon(Icons.restore, size: 18, color: AppTheme.successColor),
+            icon: const Icon(
+              Icons.restore,
+              size: 18,
+              color: AppTheme.successColor,
+            ),
             tooltip: 'إعادة تفعيل',
             onPressed: () => onReactivate(product),
           ),
@@ -396,24 +403,39 @@ class CategoryProductsSection extends StatelessWidget {
             ),
             subtitle: Text(
               '${product.name}\n${prices.isNotEmpty ? prices : Formatters.formatCurrencyShort(product.displayPrice)}',
-              style: TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+              style: const TextStyle(
+                color: AppTheme.textSecondary,
+                fontSize: 12,
+              ),
             ),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (!product.isActive)
                   IconButton(
-                    icon: const Icon(Icons.restore, size: 16, color: AppTheme.successColor),
+                    icon: const Icon(
+                      Icons.restore,
+                      size: 16,
+                      color: AppTheme.successColor,
+                    ),
                     tooltip: 'إعادة تفعيل',
                     onPressed: () => onReactivate(product),
                   ),
                 IconButton(
-                  icon: const Icon(Icons.edit, size: 16, color: AppTheme.accentColor),
+                  icon: const Icon(
+                    Icons.edit,
+                    size: 16,
+                    color: AppTheme.accentColor,
+                  ),
                   onPressed: () => onEdit(product),
                 ),
                 if (product.isActive)
                   IconButton(
-                    icon: const Icon(Icons.delete, size: 16, color: AppTheme.errorColor),
+                    icon: const Icon(
+                      Icons.delete,
+                      size: 16,
+                      color: AppTheme.errorColor,
+                    ),
                     onPressed: () => onDelete(product),
                   ),
               ],

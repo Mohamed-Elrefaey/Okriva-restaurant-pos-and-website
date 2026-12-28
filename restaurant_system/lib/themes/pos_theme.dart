@@ -52,7 +52,7 @@ class PosTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
-      colorScheme: ColorScheme.light(
+      colorScheme: const ColorScheme.light(
         primary: posPrimary,
         secondary: posSecondary,
         surface: lightSurface,
@@ -238,7 +238,7 @@ class PosTheme {
           color: Color(0xFF757575),
           fontSize: 12,
         ),
-        indicatorColor: Color(0xFFFF6B35).withAlpha(25),
+        indicatorColor: const Color(0xFFFF6B35).withAlpha(25),
       ),
 
       dividerTheme: const DividerThemeData(
@@ -268,7 +268,7 @@ class PosTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      colorScheme: ColorScheme.dark(
+      colorScheme: const ColorScheme.dark(
         primary: posPrimary,
         secondary: posSecondary,
         surface: darkSurface,
@@ -451,7 +451,7 @@ class PosTheme {
           color: Color(0xFFA0A0A0),
           fontSize: 12,
         ),
-        indicatorColor: Color(0xFFFF6B35).withAlpha(77),
+        indicatorColor: const Color(0xFFFF6B35).withAlpha(77),
       ),
 
       dividerTheme: const DividerThemeData(

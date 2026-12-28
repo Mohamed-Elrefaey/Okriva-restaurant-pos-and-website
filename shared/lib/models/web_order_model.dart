@@ -38,25 +38,25 @@ class WebOrderItem {
       totalPrice: (json['totalPrice'] ?? 0).toDouble(),
       notes: json['notes'],
       extras: json['extras'] is List
-              ? (json['extras'] as List)
-                  .map((e) => WebOrderItemExtra.fromJson(e))
-                  .toList()
-              : [],
+          ? (json['extras'] as List)
+              .map((e) => WebOrderItemExtra.fromJson(e))
+              .toList()
+          : [],
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'productId': productId,
-    'productName': productName,
-    'sizeId': sizeId,
-    'sizeName': sizeName,
-    'sizePrice': sizePrice,
-    'quantity': quantity,
-    'unitPrice': unitPrice,
-    'totalPrice': totalPrice,
-    if (notes != null) 'notes': notes,
-    'extras': extras.map((e) => e.toJson()).toList(),
-  };
+        'productId': productId,
+        'productName': productName,
+        'sizeId': sizeId,
+        'sizeName': sizeName,
+        'sizePrice': sizePrice,
+        'quantity': quantity,
+        'unitPrice': unitPrice,
+        'totalPrice': totalPrice,
+        if (notes != null) 'notes': notes,
+        'extras': extras.map((e) => e.toJson()).toList(),
+      };
 }
 
 class WebOrderItemExtra {
@@ -85,12 +85,12 @@ class WebOrderItemExtra {
   }
 
   Map<String, dynamic> toJson() => {
-    'extraId': extraId,
-    'extraName': extraName,
-    'quantity': quantity,
-    'unitPrice': unitPrice,
-    'totalPrice': totalPrice,
-  };
+        'extraId': extraId,
+        'extraName': extraName,
+        'quantity': quantity,
+        'unitPrice': unitPrice,
+        'totalPrice': totalPrice,
+      };
 }
 
 class WebOrder {
@@ -160,11 +160,14 @@ class WebOrder {
 
   /// Extract customer name from either flat or nested format.
   static String _extractCustomerName(Map<String, dynamic> json) {
-    if (json.containsKey('customerName') && json['customerName'].toString().isNotEmpty) {
+    if (json.containsKey('customerName') &&
+        json['customerName'].toString().isNotEmpty) {
       return json['customerName'] as String;
     }
     final customer = json['customer'];
-    if (customer is Map && customer['name'] != null && customer['name'].toString().isNotEmpty) {
+    if (customer is Map &&
+        customer['name'] != null &&
+        customer['name'].toString().isNotEmpty) {
       return customer['name'] as String;
     }
     return '';
@@ -172,11 +175,14 @@ class WebOrder {
 
   /// Extract customer phone from either flat or nested format.
   static String _extractCustomerPhone(Map<String, dynamic> json) {
-    if (json.containsKey('customerPhone') && json['customerPhone'].toString().isNotEmpty) {
+    if (json.containsKey('customerPhone') &&
+        json['customerPhone'].toString().isNotEmpty) {
       return json['customerPhone'] as String;
     }
     final customer = json['customer'];
-    if (customer is Map && customer['phone'] != null && customer['phone'].toString().isNotEmpty) {
+    if (customer is Map &&
+        customer['phone'] != null &&
+        customer['phone'].toString().isNotEmpty) {
       return customer['phone'] as String;
     }
     return '';
@@ -184,7 +190,9 @@ class WebOrder {
 
   /// Extract delivery address from either flat or nested customer format.
   static String? _extractDeliveryAddress(Map<String, dynamic> json) {
-    if (json.containsKey('deliveryAddress')) return json['deliveryAddress'] as String?;
+    if (json.containsKey('deliveryAddress')) {
+      return json['deliveryAddress'] as String?;
+    }
     final customer = json['customer'];
     if (customer is Map) return customer['address'] as String?;
     return null;
@@ -227,10 +235,10 @@ class WebOrder {
     }
     List<WebOrderItem> parsedItems = [];
     if (json['items'] is List) {
-      parsedItems = (json['items'] as List)
-          .map((i) => WebOrderItem.fromJson(i))
-          .toList();
-    } else if (json['items'] is String && (json['items'] as String).isNotEmpty) {
+      parsedItems =
+          (json['items'] as List).map((i) => WebOrderItem.fromJson(i)).toList();
+    } else if (json['items'] is String &&
+        (json['items'] as String).isNotEmpty) {
       try {
         final decoded = jsonDecode(json['items'] as String);
         if (decoded is List) {
@@ -260,31 +268,35 @@ class WebOrder {
       rejectionReason: json['rejectionReason'],
       paymentMethod: json['paymentMethod'],
       isPaid: json['isPaid'] ?? false,
-      createdAt: json['createdAt'] != null ? DateTime.parse(json['createdAt']) : DateTime.now(),
-      updatedAt: json['updatedAt'] != null ? DateTime.parse(json['updatedAt']) : DateTime.now(),
+      createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'])
+          : DateTime.now(),
+      updatedAt: json['updatedAt'] != null
+          ? DateTime.parse(json['updatedAt'])
+          : DateTime.now(),
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'restaurantId': restaurantId,
-    'orderNumber': orderNumber,
-    'status': status,
-    'items': items.map((i) => i.toJson()).toList(),
-    'customerName': customerName,
-    'customerPhone': customerPhone,
-    'orderType': orderType,
-    'areaId': areaId,
-    'deliveryAddress': deliveryAddress,
-    'deliveryFee': deliveryFee,
-    'subtotal': subtotal,
-    'total': total,
-    'notes': notes,
-    'rejectionReason': rejectionReason,
-    'paymentMethod': paymentMethod,
-    'isPaid': isPaid,
-    'orderId': orderId,
-    'createdAt': createdAt.toIso8601String(),
-    'updatedAt': updatedAt.toIso8601String(),
-  };
+        'id': id,
+        'restaurantId': restaurantId,
+        'orderNumber': orderNumber,
+        'status': status,
+        'items': items.map((i) => i.toJson()).toList(),
+        'customerName': customerName,
+        'customerPhone': customerPhone,
+        'orderType': orderType,
+        'areaId': areaId,
+        'deliveryAddress': deliveryAddress,
+        'deliveryFee': deliveryFee,
+        'subtotal': subtotal,
+        'total': total,
+        'notes': notes,
+        'rejectionReason': rejectionReason,
+        'paymentMethod': paymentMethod,
+        'isPaid': isPaid,
+        'orderId': orderId,
+        'createdAt': createdAt.toIso8601String(),
+        'updatedAt': updatedAt.toIso8601String(),
+      };
 }

@@ -1,0 +1,19 @@
+# Static analysis config (Dart Lesson 21: code conventions).
+# Run `dart format lib` and `flutter analyze` before every commit.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+linter:
+  rules:
+    # Use debugPrint / a logger instead of print in shipped code.
+    avoid_print: true
+    # const objects are built once and reused: less work on every rebuild.
+    prefer_const_constructors: true
+    prefer_const_literals_to_create_immutables: true
+    prefer_const_declarations: true
+
+# More: https://dart.dev/tools/analysis

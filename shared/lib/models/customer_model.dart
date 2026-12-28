@@ -36,14 +36,19 @@ class CustomerAddress {
       label: json['label'],
       address: json['address'] ?? '',
       areaId: json['areaId'],
-      areaName: json['area']?['nameAr'] ?? json['area']?['name'] ?? json['areaName'],
-      areaDeliveryFee: (json['area']?['deliveryFee'] ?? json['areaDeliveryFee'] ?? 0).toDouble(),
+      areaName:
+          json['area']?['nameAr'] ?? json['area']?['name'] ?? json['areaName'],
+      areaDeliveryFee:
+          (json['area']?['deliveryFee'] ?? json['areaDeliveryFee'] ?? 0)
+              .toDouble(),
       building: json['building'],
       floor: json['floor'],
       apartment: json['apartment'],
       landmark: json['landmark'],
       isDefault: json['isDefault'] ?? false,
-      lastUsedAt: json['lastUsedAt'] != null ? DateTime.tryParse(json['lastUsedAt']) : null,
+      lastUsedAt: json['lastUsedAt'] != null
+          ? DateTime.tryParse(json['lastUsedAt'])
+          : null,
     );
   }
 
@@ -99,10 +104,15 @@ class Customer {
               ?.map((a) => CustomerAddress.fromJson(a))
               .toList() ??
           [],
-      totalOrders: (json['totalOrders'] ?? json['_count']?['orders'] ?? 0) as int,
+      totalOrders:
+          (json['totalOrders'] ?? json['_count']?['orders'] ?? 0) as int,
       totalSpent: (json['totalSpent'] ?? 0).toDouble(),
-      firstOrderAt: json['firstOrderAt'] != null ? DateTime.tryParse(json['firstOrderAt']) : null,
-      lastOrderAt: json['lastOrderAt'] != null ? DateTime.tryParse(json['lastOrderAt']) : null,
+      firstOrderAt: json['firstOrderAt'] != null
+          ? DateTime.tryParse(json['firstOrderAt'])
+          : null,
+      lastOrderAt: json['lastOrderAt'] != null
+          ? DateTime.tryParse(json['lastOrderAt'])
+          : null,
       // Falls back to totalOrders. `_count` is a Prisma shape that only some
       // server responses carry, so every locally-built customer left this at
       // zero — and the cart showed that zero beside a customer with a real
@@ -169,7 +179,9 @@ class StoredAddress {
       apartment: json['apartment'],
       landmark: json['landmark'],
       isDefault: json['isDefault'] ?? false,
-      lastUsedAt: json['lastUsedAt'] != null ? DateTime.tryParse(json['lastUsedAt']) : null,
+      lastUsedAt: json['lastUsedAt'] != null
+          ? DateTime.tryParse(json['lastUsedAt'])
+          : null,
     );
   }
 

@@ -63,7 +63,8 @@ class CheckoutProvider extends ChangeNotifier {
     if (type == OrderType.pickup) {
       _cart.setAreaId(null, deliveryFee: 0);
     } else if (_selectedArea != null) {
-      _cart.setAreaId(_selectedArea!.id, deliveryFee: _selectedArea!.deliveryFee);
+      _cart.setAreaId(_selectedArea!.id,
+          deliveryFee: _selectedArea!.deliveryFee);
     } else {
       _cart.setAreaId(null, deliveryFee: 0);
     }
@@ -73,7 +74,8 @@ class CheckoutProvider extends ChangeNotifier {
   Future<void> loadAvailableAreas({bool forceRefresh = false}) async {
     if (_isLoadingAreas) return;
     if (!forceRefresh && _availableAreas.isNotEmpty) {
-      Log.d('Checkout', 'CheckoutProvider: using cached areas (${_availableAreas.length})');
+      Log.d('Checkout',
+          'CheckoutProvider: using cached areas (${_availableAreas.length})');
       return;
     }
     _isLoadingAreas = true;
@@ -81,7 +83,8 @@ class CheckoutProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _availableAreas = await _api.getAllAreas();
-      Log.d('Checkout', 'CheckoutProvider: loaded ${_availableAreas.length} areas');
+      Log.d('Checkout',
+          'CheckoutProvider: loaded ${_availableAreas.length} areas');
     } catch (e) {
       _error = e.toString();
       Log.e('Checkout', 'CheckoutProvider: load areas error: $e');
@@ -196,7 +199,10 @@ class CheckoutProvider extends ChangeNotifier {
                 'totalPrice': i.totalPrice,
                 'notes': i.notes,
                 if (i.extras.isNotEmpty)
-                  'extras': i.extras.map((e) => <String, dynamic>{...e.toJson(), 'quantity': 1}).toList(),
+                  'extras': i.extras
+                      .map((e) =>
+                          <String, dynamic>{...e.toJson(), 'quantity': 1})
+                      .toList(),
               })
           .toList();
 
@@ -230,7 +236,9 @@ class CheckoutProvider extends ChangeNotifier {
       if (e is DioException && e.response?.data != null) {
         final body = e.response!.data;
         if (body is Map) {
-          message = body['error']?.toString() ?? body['message']?.toString() ?? message;
+          message = body['error']?.toString() ??
+              body['message']?.toString() ??
+              message;
         }
       }
       _error = message;

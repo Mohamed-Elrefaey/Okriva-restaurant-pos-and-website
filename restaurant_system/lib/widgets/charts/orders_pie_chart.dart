@@ -46,12 +46,14 @@ class _OrdersPieChartState extends State<OrdersPieChart> {
     final result = <_PieSection>[];
     widget.statusCounts.forEach((status, count) {
       if (count > 0) {
-        result.add(_PieSection(
-          status: status,
-          count: count,
-          color: _statusColors[status] ?? Colors.grey,
-          label: _statusLabels[status] ?? status,
-        ));
+        result.add(
+          _PieSection(
+            status: status,
+            count: count,
+            color: _statusColors[status] ?? Colors.grey,
+            label: _statusLabels[status] ?? status,
+          ),
+        );
       }
     });
     result.sort((a, b) => b.count.compareTo(a.count));
@@ -61,15 +63,21 @@ class _OrdersPieChartState extends State<OrdersPieChart> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark ? const Color(0xFFF9FAFB) : const Color(0xFF111827);
-    final textSecondary = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
+    final textPrimary = isDark
+        ? const Color(0xFFF9FAFB)
+        : const Color(0xFF111827);
+    final textSecondary = isDark
+        ? const Color(0xFF9CA3AF)
+        : const Color(0xFF6B7280);
 
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1F2937) : Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isDark ? const Color(0xFF374151) : const Color(0xFFE5E7EB)),
+        border: Border.all(
+          color: isDark ? const Color(0xFF374151) : const Color(0xFFE5E7EB),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -82,7 +90,11 @@ class _OrdersPieChartState extends State<OrdersPieChart> {
                   color: const Color(0xFF7C3AED).withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.pie_chart, color: Color(0xFF7C3AED), size: 18),
+                child: const Icon(
+                  Icons.pie_chart,
+                  color: Color(0xFF7C3AED),
+                  size: 18,
+                ),
               ),
               const SizedBox(width: 12),
               Text(
@@ -117,23 +129,27 @@ class _OrdersPieChartState extends State<OrdersPieChart> {
                       PieChartData(
                         pieTouchData: PieTouchData(
                           touchCallback: (event, response) {
-                            if (event is FlTapUpEvent || event is FlLongPressEnd) {
+                            if (event is FlTapUpEvent ||
+                                event is FlLongPressEnd) {
                               setState(() => _touchedIndex = null);
                               return;
                             }
-                            if (!event.isInterestedForInteractions || response == null) {
+                            if (!event.isInterestedForInteractions ||
+                                response == null) {
                               setState(() => _touchedIndex = null);
                               return;
                             }
                             final touchedSection = response.touchedSection;
-                            if (touchedSection != null && widget.onStatusTap != null) {
+                            if (touchedSection != null &&
+                                widget.onStatusTap != null) {
                               final index = touchedSection.touchedSectionIndex;
                               if (index >= 0 && index < _sections.length) {
                                 widget.onStatusTap!(_sections[index].status);
                               }
                             }
                             setState(() {
-                              _touchedIndex = response.touchedSection?.touchedSectionIndex;
+                              _touchedIndex =
+                                  response.touchedSection?.touchedSectionIndex;
                             });
                           },
                         ),
@@ -141,7 +157,8 @@ class _OrdersPieChartState extends State<OrdersPieChart> {
                           final isTouched = i == _touchedIndex;
                           final section = _sections[i];
                           final percentage = widget.totalOrders > 0
-                              ? (section.count / widget.totalOrders * 100).toStringAsFixed(0)
+                              ? (section.count / widget.totalOrders * 100)
+                                    .toStringAsFixed(0)
                               : '0';
                           return PieChartSectionData(
                             color: section.color,
@@ -171,7 +188,8 @@ class _OrdersPieChartState extends State<OrdersPieChart> {
                       children: List.generate(_sections.length, (i) {
                         final section = _sections[i];
                         final percentage = widget.totalOrders > 0
-                            ? (section.count / widget.totalOrders * 100).toStringAsFixed(0)
+                            ? (section.count / widget.totalOrders * 100)
+                                  .toStringAsFixed(0)
                             : '0';
                         return Padding(
                           padding: const EdgeInsets.symmetric(vertical: 3),
@@ -195,7 +213,10 @@ class _OrdersPieChartState extends State<OrdersPieChart> {
                                 Expanded(
                                   child: Text(
                                     section.label,
-                                    style: TextStyle(fontSize: 12, color: textSecondary),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: textSecondary,
+                                    ),
                                   ),
                                 ),
                                 Text(

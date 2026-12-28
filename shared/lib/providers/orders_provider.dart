@@ -292,14 +292,18 @@ class OrdersProvider extends ChangeNotifier {
         if (data.containsKey('type')) json['type'] = data['type'];
         if (data.containsKey('status')) json['status'] = data['status'];
         if (data.containsKey('isPaid')) json['isPaid'] = data['isPaid'];
-        if (data.containsKey('paymentMethod'))
+        if (data.containsKey('paymentMethod')) {
           json['paymentMethod'] = data['paymentMethod'];
-        if (data.containsKey('customerName'))
+        }
+        if (data.containsKey('customerName')) {
           json['customerName'] = data['customerName'];
-        if (data.containsKey('customerPhone'))
+        }
+        if (data.containsKey('customerPhone')) {
           json['customerPhone'] = data['customerPhone'];
-        if (data.containsKey('deliveryAddress'))
+        }
+        if (data.containsKey('deliveryAddress')) {
           json['deliveryAddress'] = data['deliveryAddress'];
+        }
         if (data.containsKey('areaId')) json['areaId'] = data['areaId'];
         json['deliveryFee'] = deliveryFee;
         json['discount'] = discount;

@@ -42,7 +42,9 @@ class TimeSettingsProvider extends ChangeNotifier {
 
   /// Returns the "current" time according to the active settings.
   DateTime now() {
-    if (_timeMode == 'manual' && _manualBaseTime != null && _manualBaseSetAt != null) {
+    if (_timeMode == 'manual' &&
+        _manualBaseTime != null &&
+        _manualBaseSetAt != null) {
       // Manual mode: frozen base + elapsed real time
       final elapsed = DateTime.now().difference(_manualBaseSetAt!);
       return _manualBaseTime!.add(elapsed);
@@ -198,7 +200,9 @@ class TimeHelper {
 
   static String formatTime(DateTime dt) {
     final local = dt.toLocal();
-    if ((_timeFormat ?? '24h') == '12h') return DateFormat('hh:mm a').format(local);
+    if ((_timeFormat ?? '24h') == '12h') {
+      return DateFormat('hh:mm a').format(local);
+    }
     return DateFormat('HH:mm').format(local);
   }
 
@@ -211,5 +215,6 @@ class TimeHelper {
     }
   }
 
-  static String formatDateTime(DateTime dt) => '${formatDate(dt)}  ${formatTime(dt)}';
+  static String formatDateTime(DateTime dt) =>
+      '${formatDate(dt)}  ${formatTime(dt)}';
 }

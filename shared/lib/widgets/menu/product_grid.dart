@@ -49,8 +49,7 @@ class _ProductGridState extends State<ProductGrid> {
     if (_searchQuery.isNotEmpty) {
       return widget.products
           .where((p) =>
-              p.nameAr.contains(_searchQuery) ||
-              p.name.contains(_searchQuery))
+              p.nameAr.contains(_searchQuery) || p.name.contains(_searchQuery))
           .toList();
     }
     if (widget.categories.isEmpty) return widget.products;
@@ -88,9 +87,7 @@ class _ProductGridState extends State<ProductGrid> {
           _selectedCategory!.details!.isNotEmpty)
         _buildDetailsNotesBanner(_selectedCategory!),
       Expanded(
-        child: products.isEmpty
-            ? _buildEmptyState()
-            : _buildGrid(products),
+        child: products.isEmpty ? _buildEmptyState() : _buildGrid(products),
       ),
     ]);
   }
@@ -112,7 +109,8 @@ class _ProductGridState extends State<ProductGrid> {
           Expanded(
             child: Text(
               category.details!,
-              style: TextStyle(fontSize: 13, color: Colors.green.shade800, height: 1.4),
+              style: TextStyle(
+                  fontSize: 13, color: Colors.green.shade800, height: 1.4),
               textDirection: TextDirection.rtl,
             ),
           ),
@@ -140,8 +138,8 @@ class _ProductGridState extends State<ProductGrid> {
             child: Container(
               decoration: BoxDecoration(
                 color: Colors.grey[200],
-                borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(12)),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(12)),
               ),
             ),
           ),
@@ -153,7 +151,8 @@ class _ProductGridState extends State<ProductGrid> {
                   height: 8,
                   width: 60,
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    color:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -162,7 +161,8 @@ class _ProductGridState extends State<ProductGrid> {
                   height: 8,
                   width: 40,
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    color:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -222,10 +222,9 @@ class _ProductGridState extends State<ProductGrid> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(category.nameAr),
-                  if (category.details != null &&
-                      category.details!.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4),
+                  if (category.details != null && category.details!.isNotEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 4),
                       child: Icon(Icons.info_outline,
                           size: 14, color: Colors.amber),
                     ),
@@ -270,8 +269,12 @@ class _ProductGridState extends State<ProductGrid> {
       itemBuilder: (context, index) {
         final product = products[index];
         final category = widget.categories.isNotEmpty
-            ? (widget.categories.where((c) => c.nameAr == product.categoryName).firstOrNull ??
-                widget.categories.where((c) => c.id == product.categoryId).firstOrNull)
+            ? (widget.categories
+                    .where((c) => c.nameAr == product.categoryName)
+                    .firstOrNull ??
+                widget.categories
+                    .where((c) => c.id == product.categoryId)
+                    .firstOrNull)
             : null;
         return ProductCard(
           product: product,

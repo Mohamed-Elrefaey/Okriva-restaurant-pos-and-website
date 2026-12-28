@@ -33,7 +33,8 @@ class CustomersProvider extends ChangeNotifier {
   List<Customer> get customers => _customers;
 
   Future<String?> _resolveRestaurantId() async {
-    final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+    final slug =
+        await OfflineDatabaseService.getPreference('last_restaurant_slug');
     if (slug != null) {
       final restaurant = await OfflineDatabaseService.getRestaurant(slug);
       if (restaurant != null) return restaurant['id'] as String?;
@@ -50,7 +51,8 @@ class CustomersProvider extends ChangeNotifier {
 
   /// Converts a local `customer` table row (snake_case) into a [Customer].
   Future<Customer> _customerFromRow(Map<String, dynamic> row) async {
-    final addrRows = await OfflineDatabaseService.getCustomerAddresses(row['id'] as String);
+    final addrRows =
+        await OfflineDatabaseService.getCustomerAddresses(row['id'] as String);
     return Customer.fromJson({
       'id': row['id'],
       'phone': row['phone'],
@@ -83,7 +85,8 @@ class CustomersProvider extends ChangeNotifier {
     try {
       _customers = await _apiService.getBranchCustomers(branchId);
     } catch (e) {
-      Log.e('Customers', 'CustomersProvider: loadCustomers server failed ($e) — using local cache');
+      Log.e('Customers',
+          'CustomersProvider: loadCustomers server failed ($e) — using local cache');
       final rid = await _resolveRestaurantId();
       if (rid != null) {
         final rows = await OfflineDatabaseService.searchCustomers(rid);
@@ -103,6 +106,7 @@ class CustomersProvider extends ChangeNotifier {
     }
     notifyListeners();
   }
+
   Customer? get selectedCustomer => _selectedCustomer;
   List<Order> get customerOrders => _customerOrders;
   bool get isLoading => _isLoading;
@@ -117,10 +121,12 @@ class CustomersProvider extends ChangeNotifier {
       notifyListeners();
       return _customers;
     } catch (e) {
-      Log.e('Customers', 'CustomersProvider: searchCustomers server failed ($e) — using local cache');
+      Log.e('Customers',
+          'CustomersProvider: searchCustomers server failed ($e) — using local cache');
       final rid = await _resolveRestaurantId();
       if (rid != null) {
-        final rows = await OfflineDatabaseService.searchCustomers(rid, query: query);
+        final rows =
+            await OfflineDatabaseService.searchCustomers(rid, query: query);
         _customers = await Future.wait(rows.map(_customerFromRow));
       } else {
         _error = e.toString();
@@ -141,12 +147,14 @@ class CustomersProvider extends ChangeNotifier {
     try {
       _selectedCustomer = await _apiService.getCustomerByPhone(phone);
       if (_selectedCustomer != null) {
-        _customerOrders = await _apiService.getCustomerOrders(_selectedCustomer!.id);
+        _customerOrders =
+            await _apiService.getCustomerOrders(_selectedCustomer!.id);
       }
       notifyListeners();
       return _selectedCustomer;
     } catch (e) {
-      Log.e('Customers', 'CustomersProvider: searchByPhone server failed ($e) — using local cache');
+      Log.e('Customers',
+          'CustomersProvider: searchByPhone server failed ($e) — using local cache');
       final row = await OfflineDatabaseService.getCustomerByPhone(phone);
       if (row != null) {
         _selectedCustomer = await _customerFromRow(row);
@@ -168,14 +176,17 @@ class CustomersProvider extends ChangeNotifier {
   /// without a connection. It'll sync up next time the server sync runs.
   Future<Customer?> findOrCreate(String phone, {String? name}) async {
     try {
-      _selectedCustomer = await _apiService.findOrCreateCustomer(phone, name: name);
+      _selectedCustomer =
+          await _apiService.findOrCreateCustomer(phone, name: name);
       notifyListeners();
       return _selectedCustomer;
     } catch (e) {
-      Log.e('Customers', 'CustomersProvider: findOrCreate server failed ($e) — saving locally');
+      Log.e('Customers',
+          'CustomersProvider: findOrCreate server failed ($e) — saving locally');
       final rid = await _resolveRestaurantId() ?? '';
       final existing = await OfflineDatabaseService.getCustomer(rid, phone);
-      final id = existing?['id'] as String? ?? 'local-${DateTime.now().microsecondsSinceEpoch}';
+      final id = existing?['id'] as String? ??
+          'local-${DateTime.now().microsecondsSinceEpoch}';
       await OfflineDatabaseService.saveCustomer({
         'id': id,
         'phone': phone,
@@ -195,7 +206,8 @@ class CustomersProvider extends ChangeNotifier {
       _selectedCustomer = await _apiService.getCustomer(customerId);
       _customerOrders = await _apiService.getCustomerOrders(customerId);
     } catch (e) {
-      Log.e('Customers', 'CustomersProvider: selectCustomer server failed ($e) — using local cache');
+      Log.e('Customers',
+          'CustomersProvider: selectCustomer server failed ($e) — using local cache');
       final row = await OfflineDatabaseService.getCustomerById(customerId);
       if (row != null) {
         _selectedCustomer = await _customerFromRow(row);
@@ -214,10 +226,13 @@ class CustomersProvider extends ChangeNotifier {
       await selectCustomer(id);
       return true;
     } catch (e) {
-      Log.e('Customers', 'CustomersProvider: updateCustomer server failed ($e) — saving locally');
+      Log.e('Customers',
+          'CustomersProvider: updateCustomer server failed ($e) — saving locally');
       try {
         final db = await OfflineDatabaseService.database;
-        final update = <String, dynamic>{'last_modified': DateTime.now().millisecondsSinceEpoch};
+        final update = <String, dynamic>{
+          'last_modified': DateTime.now().millisecondsSinceEpoch
+        };
         if (data.containsKey('name')) update['name'] = data['name'];
         await db.update('customer', update, where: 'id = ?', whereArgs: [id]);
         final row = await OfflineDatabaseService.getCustomerById(id);
@@ -248,7 +263,8 @@ class CustomersProvider extends ChangeNotifier {
       notifyListeners();
       return customer;
     } catch (e) {
-      Log.e('Customers', 'CustomersProvider: createCustomer server failed ($e) — saving locally');
+      Log.e('Customers',
+          'CustomersProvider: createCustomer server failed ($e) — saving locally');
       try {
         final rid = await _resolveRestaurantId() ?? '';
         final id = 'local-${DateTime.now().microsecondsSinceEpoch}';
@@ -281,7 +297,8 @@ class CustomersProvider extends ChangeNotifier {
     try {
       success = await _apiService.deleteCustomer(id);
     } catch (e) {
-      Log.e('Customers', 'CustomersProvider: deleteCustomer server failed ($e) — deleting locally only');
+      Log.e('Customers',
+          'CustomersProvider: deleteCustomer server failed ($e) — deleting locally only');
     }
     try {
       await OfflineDatabaseService.deleteCustomer(id);

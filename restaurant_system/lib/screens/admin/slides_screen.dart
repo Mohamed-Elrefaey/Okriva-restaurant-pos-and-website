@@ -335,7 +335,7 @@ class _SlidesScreenState extends State<SlidesScreen> {
         width: 100,
         height: 70,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => placeholder,
+        errorBuilder: (_, _, _) => placeholder,
       );
     }
     try {
@@ -344,7 +344,7 @@ class _SlidesScreenState extends State<SlidesScreen> {
         width: 100,
         height: 70,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => placeholder,
+        errorBuilder: (_, _, _) => placeholder,
       );
     } catch (_) {
       return placeholder;

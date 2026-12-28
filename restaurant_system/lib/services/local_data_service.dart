@@ -1,9 +1,9 @@
-import 'package:flutter/foundation.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:uuid/uuid.dart';
 
 import 'local_database.dart';
 import 'package:quickserve_shared/utils/log.dart';
+
 /// Single service for all local CRUD operations.
 ///
 /// All reads/writes go to the local SQLite database only.
@@ -32,8 +32,10 @@ class LocalDataService {
   // ── Categories ────────────────────────────────────────────────────────────
 
   /// [branchId] must match what ProductsProvider.loadData(branchId:) uses.
-  static Future<String> saveCategory(Map<String, dynamic> data,
-      {required String branchId}) async {
+  static Future<String> saveCategory(
+    Map<String, dynamic> data, {
+    required String branchId,
+  }) async {
     final key = branchId.isNotEmpty ? branchId : await _rid();
     final id = (data['id'] as String?)?.isNotEmpty == true
         ? data['id'] as String
@@ -51,13 +53,14 @@ class LocalDataService {
 
   // ── Products ──────────────────────────────────────────────────────────────
 
-  static Future<List<Map<String, dynamic>>> getProductSizes(
-          String productId) =>
+  static Future<List<Map<String, dynamic>>> getProductSizes(String productId) =>
       OfflineDatabaseService.getProductSizes(productId);
 
   /// [branchId] must match what ProductsProvider.loadData(branchId:) uses.
-  static Future<String> saveProduct(Map<String, dynamic> data,
-      {required String branchId}) async {
+  static Future<String> saveProduct(
+    Map<String, dynamic> data, {
+    required String branchId,
+  }) async {
     final key = branchId.isNotEmpty ? branchId : await _rid();
     final id = (data['id'] as String?)?.isNotEmpty == true
         ? data['id'] as String
@@ -121,8 +124,11 @@ class LocalDataService {
     }
     // current_session.branch_id — set during login, always the server UUID
     try {
-      final session = await db.query('current_session',
-          columns: ['branch_id'], limit: 1);
+      final session = await db.query(
+        'current_session',
+        columns: ['branch_id'],
+        limit: 1,
+      );
       if (session.isNotEmpty) {
         final id = session.first['branch_id'] as String?;
         if (id != null && id.isNotEmpty) ids.add(id);
@@ -132,8 +138,11 @@ class LocalDataService {
     }
     // local_users.branch_id as additional fallback
     try {
-      final users = await db.query('local_users',
-          columns: ['branch_id'], limit: 5);
+      final users = await db.query(
+        'local_users',
+        columns: ['branch_id'],
+        limit: 5,
+      );
       for (final r in users) {
         final id = r['branch_id'] as String?;
         if (id != null && id.isNotEmpty) ids.add(id);
@@ -146,7 +155,7 @@ class LocalDataService {
 
   /// Returns all areas regardless of which UUID was used to store them.
   static Future<List<Map<String, dynamic>>> getAreas() async {
-    final db  = await LocalDatabase.database;
+    final db = await LocalDatabase.database;
     final ids = await _allKnownIds();
     if (ids.isEmpty) return [];
     final placeholders = List.filled(ids.length, '?').join(',');
@@ -178,7 +187,7 @@ class LocalDataService {
   static Future<List<Map<String, dynamic>>> getCustomers({
     String? search,
   }) async {
-    final db  = await LocalDatabase.database;
+    final db = await LocalDatabase.database;
     final ids = await _allKnownIds();
     if (ids.isEmpty) return [];
     final placeholders = List.filled(ids.length, '?').join(',');
@@ -217,7 +226,7 @@ class LocalDataService {
 
   /// Returns all drivers regardless of which UUID was used to store them.
   static Future<List<Map<String, dynamic>>> getDrivers() async {
-    final db  = await LocalDatabase.database;
+    final db = await LocalDatabase.database;
     final ids = await _allKnownIds();
     if (ids.isEmpty) return [];
     final placeholders = List.filled(ids.length, '?').join(',');
@@ -230,7 +239,10 @@ class LocalDataService {
   /// Saves or updates a driver. When the data has no `id`, checks for an
   /// existing driver with the same phone number to prevent duplicates.
   /// Provide [restaurantId] to override the auto-resolved restaurant ID.
-  static Future<String> saveDriver(Map<String, dynamic> data, {String? restaurantId}) async {
+  static Future<String> saveDriver(
+    Map<String, dynamic> data, {
+    String? restaurantId,
+  }) async {
     final rid = restaurantId ?? await _rid();
     final phone = (data['phone'] as String?)?.trim() ?? '';
 
@@ -253,14 +265,19 @@ class LocalDataService {
 
   /// Finds an existing active driver by phone number. Returns the driver id
   /// or null if not found.
-  static Future<String?> _findDriverByPhone(String restaurantId, String phone) async {
+  static Future<String?> _findDriverByPhone(
+    String restaurantId,
+    String phone,
+  ) async {
     if (phone.isEmpty) return null;
     try {
       final db = await OfflineDatabaseService.database;
-      final rows = await db.query('driver',
-          where: 'restaurant_id = ? AND phone = ?',
-          whereArgs: [restaurantId, phone],
-          limit: 1);
+      final rows = await db.query(
+        'driver',
+        where: 'restaurant_id = ? AND phone = ?',
+        whereArgs: [restaurantId, phone],
+        limit: 1,
+      );
       if (rows.isNotEmpty) return rows.first['id'] as String?;
     } catch (e) {
       Log.w('LocalData', '_findDriverByPhone failed', e);

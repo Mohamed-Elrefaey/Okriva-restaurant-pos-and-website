@@ -53,7 +53,8 @@ class DriversProvider extends ChangeNotifier {
         notifyListeners();
       }
     } catch (e) {
-      Log.e('Drivers', 'DriversProvider: server refresh failed ($e) — using local cache');
+      Log.e('Drivers',
+          'DriversProvider: server refresh failed ($e) — using local cache');
     }
   }
 
@@ -61,27 +62,33 @@ class DriversProvider extends ChangeNotifier {
     try {
       final rid = await _resolveRestaurantId();
       if (rid == null || rid.isEmpty) {
-        Log.d('Drivers', 'DriversProvider: cannot load from cache — no restaurantId');
+        Log.d('Drivers',
+            'DriversProvider: cannot load from cache — no restaurantId');
         return;
       }
       final rows = await OfflineDatabaseService.getDrivers(rid);
       if (rows.isEmpty) {
-        Log.d('Drivers', 'DriversProvider: local cache is empty for restaurant $rid');
+        Log.d('Drivers',
+            'DriversProvider: local cache is empty for restaurant $rid');
         return;
       }
-      _drivers = rows.map((row) => Driver.fromJson({
-        'id': row['id'],
-        'restaurantId': row['restaurant_id'] ?? rid,
-        'name': row['name'] ?? '',
-        'nameAr': row['name_ar'] ?? row['name'] ?? '',
-        'phone': row['phone'] ?? '',
-        'isActive': (row['is_active'] as int?) == 1,
-        'totalDeliveries': row['total_deliveries'] ?? 0,
-        'totalCollected': (row['total_collected'] as num?)?.toDouble() ?? 0.0,
-        'createdAt': DateTime.now().toIso8601String(),
-        'updatedAt': DateTime.now().toIso8601String(),
-      })).toList();
-      Log.d('Drivers', 'DriversProvider: loaded ${_drivers.length} drivers from local cache');
+      _drivers = rows
+          .map((row) => Driver.fromJson({
+                'id': row['id'],
+                'restaurantId': row['restaurant_id'] ?? rid,
+                'name': row['name'] ?? '',
+                'nameAr': row['name_ar'] ?? row['name'] ?? '',
+                'phone': row['phone'] ?? '',
+                'isActive': (row['is_active'] as int?) == 1,
+                'totalDeliveries': row['total_deliveries'] ?? 0,
+                'totalCollected':
+                    (row['total_collected'] as num?)?.toDouble() ?? 0.0,
+                'createdAt': DateTime.now().toIso8601String(),
+                'updatedAt': DateTime.now().toIso8601String(),
+              }))
+          .toList();
+      Log.d('Drivers',
+          'DriversProvider: loaded ${_drivers.length} drivers from local cache');
     } catch (e) {
       Log.e('Drivers', 'DriversProvider: local cache load failed: $e');
     }
@@ -91,12 +98,14 @@ class DriversProvider extends ChangeNotifier {
     try {
       final rid = await _resolveRestaurantId();
       if (rid == null || rid.isEmpty) {
-        Log.d('Drivers', 'DriversProvider: cannot sync to cache — no restaurantId');
+        Log.d('Drivers',
+            'DriversProvider: cannot sync to cache — no restaurantId');
         return;
       }
       await OfflineDatabaseService.syncDrivers(
-        _drivers.map((d) => d.toJson()).toList(), rid);
-      Log.d('Drivers', 'DriversProvider: synced ${_drivers.length} drivers to local cache');
+          _drivers.map((d) => d.toJson()).toList(), rid);
+      Log.d('Drivers',
+          'DriversProvider: synced ${_drivers.length} drivers to local cache');
     } catch (e) {
       Log.e('Drivers', 'DriversProvider: cache sync failed: $e');
     }
@@ -104,7 +113,8 @@ class DriversProvider extends ChangeNotifier {
 
   Future<String?> _resolveRestaurantId() async {
     // Try slug preference first
-    final slug = await OfflineDatabaseService.getPreference('last_restaurant_slug');
+    final slug =
+        await OfflineDatabaseService.getPreference('last_restaurant_slug');
     if (slug != null) {
       final restaurant = await OfflineDatabaseService.getRestaurant(slug);
       if (restaurant != null) return restaurant['id'] as String?;
@@ -131,7 +141,8 @@ class DriversProvider extends ChangeNotifier {
       await _syncToLocalCache();
       notifyListeners();
     } catch (e) {
-      Log.e('Drivers', 'DriversProvider: addDriver server call failed ($e) — saving locally');
+      Log.e('Drivers',
+          'DriversProvider: addDriver server call failed ($e) — saving locally');
       final rid = await _resolveRestaurantId() ?? '';
       final now = DateTime.now();
       final driver = Driver(
@@ -162,12 +173,14 @@ class DriversProvider extends ChangeNotifier {
     if (index == -1) return;
     final current = _drivers[index];
     try {
-      final updated = await _api.updateDriver(id, name: name, phone: phone, isActive: isActive);
+      final updated = await _api.updateDriver(id,
+          name: name, phone: phone, isActive: isActive);
       _drivers[index] = updated;
       await _syncToLocalCache();
       notifyListeners();
     } catch (e) {
-      Log.e('Drivers', 'DriversProvider: updateDriver server call failed ($e) — saving locally');
+      Log.e('Drivers',
+          'DriversProvider: updateDriver server call failed ($e) — saving locally');
       final updated = Driver(
         id: current.id,
         restaurantId: current.restaurantId,
@@ -181,7 +194,8 @@ class DriversProvider extends ChangeNotifier {
       );
       _drivers[index] = updated;
       try {
-        await OfflineDatabaseService.saveDriver(updated.toJson(), updated.restaurantId);
+        await OfflineDatabaseService.saveDriver(
+            updated.toJson(), updated.restaurantId);
       } catch (e2) {
         Log.e('Drivers', 'DriversProvider: local save also failed: $e2');
       }
@@ -193,7 +207,8 @@ class DriversProvider extends ChangeNotifier {
     try {
       await _api.deleteDriver(id);
     } catch (e) {
-      Log.e('Drivers', 'DriversProvider: deleteDriver server call failed ($e) — deleting locally only');
+      Log.e('Drivers',
+          'DriversProvider: deleteDriver server call failed ($e) — deleting locally only');
     }
     _drivers.removeWhere((d) => d.id == id);
     try {
