@@ -5,6 +5,7 @@ import 'package:quickserve_shared/widgets/cart/cart_item_row.dart';
 class OrderSummary extends StatelessWidget {
   final List<CartItem> items;
   final double subtotal;
+  final double discount;
   final double deliveryFee;
   final double total;
   final bool showDeliveryFee;
@@ -14,6 +15,7 @@ class OrderSummary extends StatelessWidget {
     super.key,
     required this.items,
     required this.subtotal,
+    this.discount = 0,
     required this.deliveryFee,
     required this.total,
     this.showDeliveryFee = false,
@@ -67,9 +69,13 @@ class OrderSummary extends StatelessWidget {
         }),
         const Divider(),
         _row('المجموع الفرعي', subtotal),
+        if (discount > 0) ...[
+          const SizedBox(height: 2),
+          _row('الخصم', -discount),
+        ],
         if (showDeliveryFee && deliveryFee > 0) ...[
           const SizedBox(height: 2),
-          _row('رسوم التوصيل', deliveryFee),
+          _row('التوصيل', deliveryFee),
         ],
         const Divider(),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [

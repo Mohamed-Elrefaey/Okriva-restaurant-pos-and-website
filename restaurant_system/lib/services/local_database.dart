@@ -4118,9 +4118,11 @@ class LocalDatabase {
       'SELECT oi.product_name, SUM(oi.quantity) AS qty, '
       "COALESCE(MAX(c.name_ar), '') AS category_name "
       'FROM order_item oi '
+      'JOIN "order" o ON o.id = oi.order_id '
       'LEFT JOIN product p ON p.id = oi.product_id '
       'LEFT JOIN category c ON c.id = p.category_id '
       'WHERE oi.order_id IN ($placeholders) '
+      "AND UPPER(COALESCE(o.status, '')) NOT IN ('CANCELLED', 'REJECTED') "
       'GROUP BY oi.product_name '
       'ORDER BY category_name ASC, qty DESC',
       orderIds,

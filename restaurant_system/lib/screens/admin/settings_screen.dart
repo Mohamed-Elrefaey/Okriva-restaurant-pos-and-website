@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quickserve_shared/utils/log_sink.dart';
 import 'package:provider/provider.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
@@ -25,6 +26,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _isLoadingSettings = true;
   bool _isSaving = false;
+  bool _isSavingDiscount = false;
   bool _isUploadingToServer = false;
   Function(Map<String, dynamic>)? _webOrdersCallback;
 
@@ -35,6 +37,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _nameEnCtrl = TextEditingController();
   final _slugCtrl = TextEditingController();
   final _announcementCtrl = TextEditingController();
+  final _discountPercentageCtrl = TextEditingController();
   bool _announcementEnabled = false;
   String _announcementDirection = 'rtl';
   final List<TextEditingController> _phoneCtrlList = [];
@@ -134,6 +137,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _nameArCtrl.dispose();
     _nameEnCtrl.dispose();
     _announcementCtrl.dispose();
+    _discountPercentageCtrl.dispose();
     for (final c in _phoneCtrlList) {
       c.dispose();
     }
@@ -211,6 +215,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadSettings() async {
     setState(() => _isLoadingSettings = true);
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final discountPercentage = prefs.getDouble('discount_percentage') ?? 0;
       final profile = await LocalDatabase.getRestaurantProfile();
       if (!mounted) return;
 
@@ -223,6 +229,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final slugFromServer = await _loadSlugFromServer();
 
       setState(() {
+        _discountPercentageCtrl.text = discountPercentage
+            .toStringAsFixed(2)
+            .replaceAll(RegExp(r'\.00$'), '');
         _currentLogoBase64 = profile?['logo_base64'] as String?;
         _nameArCtrl.text = profile?['name_ar'] as String? ?? '';
         _nameEnCtrl.text = profile?['name_en'] as String? ?? '';
@@ -562,6 +571,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) _snack('خطأ: $e', error: true);
     } finally {
       if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _saveDiscountPercentage() async {
+    final discountPercentage =
+        double.tryParse(_discountPercentageCtrl.text.trim()) ?? -1;
+    if (discountPercentage < 0 || discountPercentage > 100) {
+      _snack('نسبة الخصم يجب أن تكون بين 0 و100', error: true);
+      return;
+    }
+
+    setState(() => _isSavingDiscount = true);
+    try {
+      await context.read<SettingsProvider>().updateSettings(
+        discountPercentage: discountPercentage,
+      );
+      if (mounted) _snack('تم حفظ نسبة الخصم محليًا على هذا الجهاز');
+    } catch (e) {
+      if (mounted) _snack('تعذر حفظ نسبة الخصم: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _isSavingDiscount = false);
     }
   }
 
@@ -1009,6 +1039,64 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ),
+          ),
+        ),
+
+        const SizedBox(height: 24),
+
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'خصم المنتجات',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text('تُحفظ النسبة على هذا الجهاز وتُطبق على طلبات الكاشير.'),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _discountPercentageCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'نسبة الخصم (%)',
+                    helperText: 'اكتب 0 لإلغاء الخصم، أو نسبة من 0 إلى 100',
+                    suffixText: '%',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    onPressed: _isSavingDiscount
+                        ? null
+                        : _saveDiscountPercentage,
+                    icon: _isSavingDiscount
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.save_outlined),
+                    label: const Text('حفظ الخصم محليًا'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
 

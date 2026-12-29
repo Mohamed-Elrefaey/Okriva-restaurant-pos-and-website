@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
@@ -1534,9 +1535,15 @@ try {
               // ── 16. Products subtotal ──────────────────────────────────
               _rxTotal('مجموع المنتجات', _formatPrice(order.subtotal)),
 
+              if (order.discount > 0)
+                _rxTotal(
+                  'الخصم (${(order.discount / order.subtotal * 100).toStringAsFixed(2).replaceAll(RegExp(r'\.00$'), '')}%)',
+                  '-${_formatPrice(order.discount)}',
+                ),
+
               // ── 17. Delivery fee (delivery only, > 0) ─────────────────
-              if (isDelivery && order.deliveryFee > 0)
-                _rxTotal('سعر التوصيل', _formatPrice(order.deliveryFee)),
+              if (order.deliveryFee > 0)
+                _rxTotal('التوصيل', _formatPrice(order.deliveryFee)),
 
               // ── 18. Grand total ────────────────────────────────────────
               pw.SizedBox(height: 2),

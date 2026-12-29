@@ -6,6 +6,7 @@ import 'package:quickserve_shared/models/area_model.dart';
 import 'package:quickserve_shared/models/customer_model.dart';
 import 'package:quickserve_shared/models/global_extra_model.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
+import 'package:quickserve_shared/providers/settings_provider.dart';
 import 'package:quickserve_shared/providers/time_settings_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/widgets/cart/cart_item_row.dart';
@@ -67,6 +68,7 @@ class UnifiedCartState extends State<UnifiedCart> {
   final _phoneController = TextEditingController();
   final _nameController = TextEditingController();
   final _tableNumberController = TextEditingController();
+  final _deliveryFeeController = TextEditingController();
   Timer? _searchDebounce;
   bool _isSearching = false;
   bool _isUserEditing = false;
@@ -91,6 +93,7 @@ class UnifiedCartState extends State<UnifiedCart> {
     _phoneController.dispose();
     _nameController.dispose();
     _tableNumberController.dispose();
+    _deliveryFeeController.dispose();
     _searchDebounce?.cancel();
     super.dispose();
   }
@@ -125,6 +128,12 @@ class UnifiedCartState extends State<UnifiedCart> {
     if (_tableNumberController.text != (cart.tableNumber ?? '')) {
       _tableNumberController.text = cart.tableNumber ?? '';
     }
+    final deliveryFeeText = cart.deliveryFee == 0
+        ? ''
+        : cart.deliveryFee.toStringAsFixed(2).replaceAll(RegExp(r'\.00$'), '');
+    if (_deliveryFeeController.text != deliveryFeeText) {
+      _deliveryFeeController.text = deliveryFeeText;
+    }
   }
 
   @override
@@ -141,6 +150,10 @@ class UnifiedCartState extends State<UnifiedCart> {
   }
 
   Widget _buildContent(CartProvider cart) {
+    final discountPercentage =
+        context.watch<SettingsProvider>().discountPercentage;
+    final discountAmount =
+        (cart.subtotal * discountPercentage).roundToDouble() / 100;
     if (!widget.showDineIn && cart.isDineIn) {
       WidgetsBinding.instance
           .addPostFrameCallback((_) => cart.setOrderType('TAKEAWAY'));
@@ -167,6 +180,10 @@ class UnifiedCartState extends State<UnifiedCart> {
             children: [
               _buildOrderTypeSelector(cart),
               const SizedBox(height: 16),
+              if (cart.isTakeaway || cart.isDelivery) ...[
+                _buildDeliveryFeeField(cart),
+                const SizedBox(height: 12),
+              ],
               if (widget.showDineIn && cart.isDineIn) ...[
                 _buildTableNumberField(cart),
               ] else if (cart.isTakeaway) ...[
@@ -222,9 +239,10 @@ class UnifiedCartState extends State<UnifiedCart> {
               OrderSummary(
                 items: cart.items,
                 subtotal: cart.subtotal,
+                discount: discountAmount,
                 deliveryFee: cart.deliveryFee,
-                total: cart.total,
-                showDeliveryFee: cart.isDelivery && cart.deliveryFee > 0,
+                total: cart.subtotal - discountAmount + cart.deliveryFee,
+                showDeliveryFee: cart.deliveryFee > 0,
                 compact: true,
               ),
               const SizedBox(height: 12),
@@ -452,6 +470,42 @@ class UnifiedCartState extends State<UnifiedCart> {
         ),
       ),
     ]);
+  }
+
+  Widget _buildDeliveryFeeField(CartProvider cart) {
+    return TextField(
+      controller: _deliveryFeeController,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+      decoration: const InputDecoration(
+        labelText: 'مبلغ التوصيل (اختياري)',
+        hintText: 'سعر المنطقة تلقائيًا؛ اكتب هنا لاستبداله',
+        suffixText: 'ج.م',
+        isDense: true,
+        border: OutlineInputBorder(),
+      ),
+      onChanged: (value) {
+        _isUserEditing = true;
+        final amount = double.tryParse(value.trim());
+        if (amount != null && amount >= 0) {
+          cart.setDeliveryFee(amount);
+        } else if (value.trim().isEmpty) {
+          Area? area;
+          for (final candidate in widget.areas ?? const <Area>[]) {
+            if (candidate.id == cart.areaId) {
+              area = candidate;
+              break;
+            }
+          }
+          if (cart.isDelivery && area != null) {
+            cart.setAreaId(area.id, deliveryFee: area.deliveryFee);
+          } else {
+            cart.setDeliveryFee(0);
+          }
+        }
+        _isUserEditing = false;
+      },
+    );
   }
 
   Widget _buildTableNumberField(CartProvider cart) {

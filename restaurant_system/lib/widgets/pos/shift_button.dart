@@ -334,16 +334,20 @@ class _ShiftButtonState extends State<ShiftButton> {
     int cashierHall = 0, cashierDelivery = 0;
     int webTotal = 0, webPickup = 0, webDelivery = 0;
     double totalRevenue = 0, paidRevenue = 0, deliveryFeeTotal = 0;
+    double totalDiscount = 0;
+    int deliveryFeeOrderCount = 0;
 
     for (final o in orders) {
       final t = (o['type'] as String? ?? '').toUpperCase();
       final src = (o['source'] as String? ?? 'POS').toUpperCase();
+      final s = (o['status'] as String? ?? '').toUpperCase();
+      final isCancelled = s == 'CANCELLED' || s == 'REJECTED';
+      final isPaid = (o['is_paid'] as int?) == 1 || s == 'COMPLETED';
 
       if (src == 'WEB') {
         webTotal++;
         if (t == 'DELIVERY') {
           webDelivery++;
-          deliveryFeeTotal += (o['delivery_fee'] as num?)?.toDouble() ?? 0;
         } else if (t.contains('PICKUP')) {
           webPickup++;
         }
@@ -351,9 +355,12 @@ class _ShiftButtonState extends State<ShiftButton> {
         cashierTotal++;
         if (t == 'DELIVERY') {
           cashierDelivery++;
-          deliveryFeeTotal += (o['delivery_fee'] as num?)?.toDouble() ?? 0;
         } else if (t == 'PICKUP_UNPAID') {
-          cashierPickupUnpaid++;
+          if (isPaid) {
+            cashierPickup++;
+          } else {
+            cashierPickupUnpaid++;
+          }
         } else if (t == 'PICKUP' || t == 'PICKUP_PAID') {
           cashierPickup++;
         } else if (t == 'DINE_IN') {
@@ -361,17 +368,22 @@ class _ShiftButtonState extends State<ShiftButton> {
         }
       }
 
-      final s = (o['status'] as String? ?? '').toUpperCase();
-      final isCancelled = s == 'CANCELLED' || s == 'REJECTED';
       if (!isCancelled) {
         final tot = (o['total'] as num?)?.toDouble() ?? 0;
         totalRevenue += tot;
-        final isPaid = (o['is_paid'] as int?) == 1 || s == 'COMPLETED';
-        if (isPaid) paidRevenue += tot;
+        final subtotal = (o['subtotal'] as num?)?.toDouble() ?? 0;
+        final deliveryFee = (o['delivery_fee'] as num?)?.toDouble() ?? 0;
+        totalDiscount +=
+            (subtotal + deliveryFee - tot).clamp(0.0, double.infinity).toDouble();
+        if (isPaid) {
+          paidRevenue += tot;
+          if (deliveryFee > 0) {
+            deliveryFeeTotal += deliveryFee;
+            deliveryFeeOrderCount++;
+          }
+        }
       }
     }
-
-    final totalDelivery = cashierDelivery + webDelivery;
 
     final startedAt = DateTime.fromMillisecondsSinceEpoch(
       shiftMap['started_at'] as int,
@@ -397,10 +409,11 @@ class _ShiftButtonState extends State<ShiftButton> {
       webDelivery: webDelivery,
       orderLines: const [],
       totalRevenue: totalRevenue,
+      totalDiscount: totalDiscount,
       paidRevenue: paidRevenue,
       unpaidRevenue: totalRevenue - paidRevenue,
-      hasDelivery: totalDelivery > 0,
-      deliveryOrderCount: totalDelivery,
+      hasDelivery: deliveryFeeOrderCount > 0,
+      deliveryOrderCount: deliveryFeeOrderCount,
       deliveryFeeTotal: deliveryFeeTotal,
       totalExpenses: report.totalExpenses,
       netProfit: paidRevenue - deliveryFeeTotal - report.totalExpenses,

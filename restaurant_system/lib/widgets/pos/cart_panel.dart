@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import 'package:quickserve_shared/models/models.dart';
 import 'package:quickserve_shared/providers/auth_provider.dart';
 import 'package:quickserve_shared/providers/cart_provider.dart';
+import 'package:quickserve_shared/providers/settings_provider.dart';
 import 'package:quickserve_shared/providers/global_extras_provider.dart';
 import 'package:quickserve_shared/services/offline_database_service.dart';
 import 'package:quickserve_shared/widgets/cart/unified_cart.dart';
@@ -222,6 +223,9 @@ class _CartPanelState extends State<CartPanel> {
       final api = context.read<RestaurantApiService>();
       final auth = context.read<AuthProvider>();
       final cart = context.read<CartProvider>();
+      final discountPercentage = context
+          .read<SettingsProvider>()
+          .discountPercentage;
       final printService = context.read<PrintService>();
       // Fall back to LocalAuthService when offline (AuthProvider.currentUser is null)
       final offlineUser = LocalAuthService.currentUser;
@@ -301,6 +305,16 @@ class _CartPanelState extends State<CartPanel> {
           'restaurantId': customerRestaurantId,
         if (branchId.isNotEmpty) 'branchId': branchId,
       };
+      final productSubtotal =
+          (payload['subtotal'] as num?)?.toDouble() ?? cart.subtotal;
+      final deliveryFee =
+          (payload['deliveryFee'] as num?)?.toDouble() ?? cart.deliveryFee;
+      final discountAmount =
+          (productSubtotal * discountPercentage).roundToDouble() / 100;
+      orderData['subtotal'] = productSubtotal;
+      orderData['discount'] = discountAmount;
+      orderData['discountPercentage'] = discountPercentage;
+      orderData['total'] = productSubtotal - discountAmount + deliveryFee;
       if (activeShiftId != null) {
         orderData['shiftId'] = activeShiftId;
       }
@@ -467,6 +481,7 @@ class _CartPanelState extends State<CartPanel> {
       tableNumber: orderData['tableNumber'] as String?,
       subtotal: (orderData['subtotal'] as num?)?.toDouble() ?? 0,
       total: (orderData['total'] as num?)?.toDouble() ?? 0,
+      discount: (orderData['discount'] as num?)?.toDouble() ?? 0,
       items: items,
       createdAt: now,
       updatedAt: now,
@@ -530,6 +545,8 @@ class _CartPanelState extends State<CartPanel> {
       tableNumber: orderData['tableNumber'] as String?,
       subtotal: (orderData['subtotal'] as num?)?.toDouble() ?? 0,
       total: (orderData['total'] as num?)?.toDouble() ?? 0,
+      deliveryFee: (orderData['deliveryFee'] as num?)?.toDouble() ?? 0,
+      discount: (orderData['discount'] as num?)?.toDouble() ?? 0,
       items: items,
       createdAt: now,
       updatedAt: now,

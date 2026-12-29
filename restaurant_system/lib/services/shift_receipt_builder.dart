@@ -43,6 +43,7 @@ class ShiftReceiptBuilder {
     required List<({String number, String type, int total, String status})>
     orderLines,
     required double totalRevenue,
+    double? totalDiscount,
     required double paidRevenue,
     required double unpaidRevenue,
     required bool hasDelivery,
@@ -66,6 +67,7 @@ class ShiftReceiptBuilder {
       webDelivery: webDelivery,
       orderLines: orderLines,
       totalRevenue: totalRevenue,
+      totalDiscount: totalDiscount,
       paidRevenue: paidRevenue,
       unpaidRevenue: unpaidRevenue,
       hasDelivery: hasDelivery,
@@ -115,6 +117,7 @@ class ShiftReceiptBuilder {
     required List<({String number, String type, int total, String status})>
     orderLines,
     required double totalRevenue,
+    double? totalDiscount,
     required double paidRevenue,
     required double unpaidRevenue,
     required bool hasDelivery,
@@ -149,7 +152,12 @@ class ShiftReceiptBuilder {
               webPickup: webPickup,
               webDelivery: webDelivery,
             ),
-            _buildRevenue(totalRevenue, paidRevenue, unpaidRevenue),
+            _buildRevenue(
+              totalRevenue,
+              totalDiscount,
+              paidRevenue,
+              unpaidRevenue,
+            ),
             if (hasDelivery && deliveryFeeTotal > 0)
               _buildDelivery(deliveryOrderCount, deliveryFeeTotal),
             if (totalExpenses > 0) _buildExpenses(totalExpenses),
@@ -463,6 +471,7 @@ class ShiftReceiptBuilder {
 
   static pw.Widget _buildRevenue(
     double totalRevenue,
+    double? totalDiscount,
     double paidRevenue,
     double unpaidRevenue,
   ) {
@@ -473,6 +482,8 @@ class ShiftReceiptBuilder {
         _thinSep(),
         pw.SizedBox(height: 2),
         _infoRow('إجمالي المبيعات', _fmtNum(totalRevenue)),
+        if (totalDiscount != null)
+          _infoRow('إجمالي الخصومات', _fmtNum(totalDiscount)),
         _infoRow('مدفوع', _fmtNum(paidRevenue)),
         if (unpaidRevenue > 0.5) _infoRow('غير مدفوع', _fmtNum(unpaidRevenue)),
         pw.SizedBox(height: 3),

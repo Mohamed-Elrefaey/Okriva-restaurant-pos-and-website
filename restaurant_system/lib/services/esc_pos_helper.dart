@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:quickserve_shared/models/order_model.dart';
 
 class EscPosHelper {
@@ -207,8 +208,20 @@ class EscPosHelper {
     bytes.addAll(utf8Bytes(_formatPrice(order.subtotal).padLeft(10)));
     bytes.add(0x0A);
 
-    if (isDelivery && order.deliveryFee > 0) {
-      bytes.addAll(utf8Bytes('سعر التوصيل'));
+    if (order.discount > 0) {
+      final percentage = order.subtotal > 0
+          ? order.discount / order.subtotal * 100
+          : 0.0;
+      final percentText = percentage
+          .toStringAsFixed(2)
+          .replaceAll(RegExp(r'\.00$'), '');
+      bytes.addAll(utf8Bytes('الخصم ($percentText%)'));
+      bytes.addAll(utf8Bytes('-${_formatPrice(order.discount)}'.padLeft(10)));
+      bytes.add(0x0A);
+    }
+
+    if (order.deliveryFee > 0) {
+      bytes.addAll(utf8Bytes('التوصيل'));
       bytes.addAll(utf8Bytes(_formatPrice(order.deliveryFee).padLeft(10)));
       bytes.add(0x0A);
     }

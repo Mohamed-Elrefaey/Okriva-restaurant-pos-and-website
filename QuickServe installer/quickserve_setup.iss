@@ -4,14 +4,15 @@
 
 #define MyAppName "RestoPOS"
 #define MyAppNameAr "RestoPOS"
-#define MyAppVersion "1.0.66"
+#define MyAppVersion "2.0.0.1"
 #define MyAppPublisher "Cortex Studio"
 #define MyAppURL "https://cortexstudio.com"
 #define MyAppExeName "restaurant_system.exe"
 
 ; Path to the Flutter release build
-#define BuildDir "D:\projectss\QuickServe\pos resturant - only\restaurant_system\build\windows\x64\runner\Release"
-#define IconFile "D:\projectss\QuickServe\pos resturant - only\QuickServe installer\installer_icon.ico"
+#define ProjectRoot "D:\projectss\QuickServe\Okriva-restaurant-pos-and-website"
+#define BuildDir ProjectRoot + "\restaurant_system\build\windows\x64\runner\Release"
+#define IconFile ProjectRoot + "\QuickServe installer\installer_icon.ico"
 
 [Setup]
 ; App identity
@@ -28,7 +29,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 
 ; Output installer file
-OutputDir=D:\projectss\QuickServe\pos resturant - only\QuickServe installer\output
+OutputDir={#ProjectRoot}\QuickServe installer\output
 ; Derived from MyAppVersion â€” it was hardcoded to 1.0.30, so every later build
 ; kept overwriting a file named after an older version.
 OutputBaseFilename=RestoPOS_Setup_{#MyAppVersion}
@@ -72,7 +73,7 @@ Name: "autostart";    Description: "ØªØ´ØºÙŠÙ„ ØªÙ„Ù‚Ø§Ø¦
 ; Copy ALL files from Flutter release build
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; VC++ 2015-2022 Redistributable â€” extracted to {tmp}, deleted after install
-Source: "D:\projectss\QuickServe\pos resturant - only\QuickServe installer\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "{#ProjectRoot}\QuickServe installer\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
 ; Desktop shortcut

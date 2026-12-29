@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../utils/log.dart';
 
 class SettingsProvider extends ChangeNotifier {
   double _taxPercentage = 0.0;
+  double _discountPercentage = 0.0;
   String _currencySymbol = 'ج.م';
   String _restaurantName = 'RestoPOS';
   String? _logoUrl; // base64 data URI or external URL
@@ -15,6 +18,7 @@ class SettingsProvider extends ChangeNotifier {
   bool _webOrdersEnabled = true;
 
   double get taxPercentage => _taxPercentage;
+  double get discountPercentage => _discountPercentage;
   String get currencySymbol => _currencySymbol;
   String get restaurantName => _restaurantName;
   String? get logoUrl => _logoUrl;
@@ -59,6 +63,7 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
     _taxPercentage = prefs.getDouble('tax_percentage') ?? 0.0;
+    _discountPercentage = prefs.getDouble('discount_percentage') ?? 0.0;
     _currencySymbol = prefs.getString('currency_symbol') ?? 'ج.م';
     _restaurantName = prefs.getString('restaurant_name') ?? 'RestoPOS';
     _logoUrl = prefs.getString('logo_url');
@@ -79,6 +84,7 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> updateSettings({
     String? restaurantName,
     double? taxPercentage,
+    double? discountPercentage,
     String? currencySymbol,
     String? logoUrl,
     String? nameAr,
@@ -94,6 +100,10 @@ class SettingsProvider extends ChangeNotifier {
     if (taxPercentage != null) {
       _taxPercentage = taxPercentage;
       await prefs.setDouble('tax_percentage', taxPercentage);
+    }
+    if (discountPercentage != null) {
+      _discountPercentage = discountPercentage.clamp(0.0, 100.0).toDouble();
+      await prefs.setDouble('discount_percentage', _discountPercentage);
     }
     if (currencySymbol != null) {
       _currencySymbol = currencySymbol;
